@@ -7,6 +7,28 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "contract:lint": "spectral lint openapi.yaml --ruleset .spectral.yaml --fail-severity=error",
+    "contract:selftest": "node scripts/selftest.mjs",
+    "contract:gen": "openapi-typescript openapi.yaml -o generated/index.ts",
+    "contract:check-apps": "node scripts/check-apps.mjs"
+  },
+  "devDependencies": {
+    "@stoplight/spectral-cli": "^6.17.1",
+    "@stoplight/spectral-core": "^1.24.1",
+    "@stoplight/spectral-functions": "^1.11.1",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "openapi-typescript": "^7.13.0",
+    "yaml": "^2.9.1"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts"
+    },
+    "./validator": {
+      "default": "./src/validator.mjs",
+      "types": "./src/validator.d.mts"
+    }
   }
 }

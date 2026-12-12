@@ -9,9 +9,10 @@
   "scripts": {
     "db:up": "node scripts/stub.mjs T-006",
     "db:down": "node scripts/stub.mjs T-006",
-    "contract:lint": "node scripts/stub.mjs T-003",
-    "contract:selftest": "node scripts/stub.mjs T-003",
-    "contract:gen": "node scripts/stub.mjs T-003",
+    "contract:lint": "pnpm --filter @tahub/contracts contract:lint",
+    "contract:selftest": "pnpm --filter @tahub/contracts contract:selftest",
+    "contract:gen": "pnpm --filter @tahub/contracts contract:gen",
+    "contract:check-apps": "pnpm --filter @tahub/contracts contract:check-apps",
     "stack:up": "node scripts/stub.mjs T-011",
     "e2e": "node scripts/stub.mjs T-011",
     "workflow-graph": "node scripts/stub.mjs T-004",

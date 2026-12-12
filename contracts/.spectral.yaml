@@ -1,0 +1,89 @@
+# T-003 Contract rules (BE-041, NFR-001, TC-096, TC-119). Run: pnpm contract:lint
+extends: [[spectral:oas, recommended]]
+functions: [errorResponsesUseError, flowStepIds]
+functionsDir: ./functions
+rules:
+  # Built-in OAS rules kept as errors where the plan names them.
+  operation-operationId: error
+  # Style-only OAS rules that do not affect the contract's meaning (the contract is frozen, so
+  # they are reported as hints and not as failures).
+  operation-tag-defined: off
+  info-contact: off
+  oas3-unused-component: warn
+
+  operation-id-present:
+    description: Every operation has an operationId (BE-041).
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then: { field: operationId, function: truthy }
+
+  operation-requirements-present:
+    description: Every operation lists the requirement IDs it implements (`x-requirements`).
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      field: x-requirements
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          items: { type: string, pattern: '^(BR|BE|FE|INT|NFR)-\d{3}$' }
+          uniqueItems: true
+
+  x-roles-required:
+    description: Every operation has `x-roles`, a non-empty list of PUBLIC | ADMIN | RECRUITER | INTERNAL.
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      field: x-roles
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { enum: [PUBLIC, ADMIN, RECRUITER, INTERNAL] }
+
+  x-flow-steps-required:
+    description: Every operation names the flow step(s) that call it (`x-flow-steps`, TC-119), e.g. INT-001.2 or INT-001.5x.
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      field: x-flow-steps
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, pattern: '^INT-\d{3}\.\d+[a-z]?$' }
+
+  x-roles-consistent:
+    description: PUBLIC and INTERNAL stand alone; ADMIN and RECRUITER may combine.
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      field: x-roles
+      function: schema
+      functionOptions:
+        schema:
+          oneOf:
+            - { const: [PUBLIC] }
+            - { const: [INTERNAL] }
+            - { type: array, items: { enum: [ADMIN, RECRUITER] } }
+
+  internal-operations-marked:
+    description: An INTERNAL operation is marked `x-internal` (excluded from the frontend flows, TC-119) and the reverse.
+    severity: error
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      function: flowStepIds
+
+  error-responses-use-error:
+    description: Every 4xx/5xx response of a browser-facing operation (inline or in components.responses) is the `Error` schema; a 503 carries `Retry-After`. `x-internal` operations (worker callbacks answered to Cloud Tasks / Scheduler) are exempt.
+    severity: error
+    resolved: false
+    given: $.paths[*][get,put,post,delete,patch]
+    then:
+      function: errorResponsesUseError
