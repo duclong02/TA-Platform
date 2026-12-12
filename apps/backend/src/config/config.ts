@@ -7,6 +7,13 @@ export type AppEnv = (typeof APP_ENVS)[number];
 export const QUEUE_ADAPTERS = ['cloud-tasks', 'memory', 'faulty'] as const;
 export type QueueAdapter = (typeof QUEUE_ADAPTERS)[number];
 
+/** Which half of the backend this process is (ADR-0002): `api` behind the Worker, `worker` IAM-only. */
+export const ROLES = ['api', 'worker'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
 export const PARSER_IMPLS = ['rules', 'hang', 'crash', 'fixed'] as const;
 export type ParserImpl = (typeof PARSER_IMPLS)[number];
 
@@ -16,7 +23,16 @@ const PROTECTED_ENVS: readonly AppEnv[] = ['staging', 'production'];
 
 export interface AppConfig {
   appEnv: AppEnv;
+  /** ROLE (T-005). Default api. */
+  role: Role;
   port: number;
+  /** The frontend origin that state-changing requests must send as `Origin` (CSRF, ADR-0015). */
+  frontendOrigin: string;
+  /** Git SHA of the image, returned by getHealth (INT-013.1). */
+  gitSha: string;
+  /** Path of the mounted secret file (ADR-0012 round 3). Secrets are never read from the environment. */
+  secretsFile: string | undefined;
+  logLevel: LogLevel;
   /** Mounts /__test/* routes and swaps in the TestClock. Refused in staging and production. */
   enableTestHooks: boolean;
   parserImpl: ParserImpl;
@@ -164,9 +180,34 @@ export function loadConfig(env: Env = process.env): AppConfig {
     );
   }
 
+  const frontendOrigin = url(
+    env,
+    'FRONTEND_ORIGIN',
+    isProtected ? undefined : 'http://localhost:8787',
+  );
+  if (frontendOrigin === undefined) {
+    throw new ConfigError('FRONTEND_ORIGIN', `is required when APP_ENV is ${appEnv}`);
+  }
+  if (new URL(frontendOrigin).origin !== frontendOrigin) {
+    throw new ConfigError('FRONTEND_ORIGIN', 'must be an origin (scheme://host[:port], no path)');
+  }
+  const secretsFile = raw(env, 'SECRETS_FILE');
+  if (isProtected && secretsFile === undefined) {
+    throw new ConfigError('SECRETS_FILE', `is required when APP_ENV is ${appEnv}`);
+  }
+  const gitSha = raw(env, 'GIT_SHA') ?? 'dev';
+  if (!/^[0-9A-Za-z._-]{1,64}$/.test(gitSha)) {
+    throw new ConfigError('GIT_SHA', 'must be 1-64 characters of [0-9A-Za-z._-]');
+  }
+
   const config: AppConfig = {
     appEnv,
+    role: oneOf(env, 'ROLE', ROLES, 'api'),
     port: int(env, 'PORT', 8080, 1, 65535),
+    frontendOrigin,
+    gitSha,
+    secretsFile,
+    logLevel: oneOf(env, 'LOG_LEVEL', LOG_LEVELS, 'info'),
     enableTestHooks,
     parserImpl,
     queueAdapter,

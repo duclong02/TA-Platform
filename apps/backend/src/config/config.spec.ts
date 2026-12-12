@@ -94,4 +94,59 @@ describe('loadConfig', () => {
       expect((e as Error).message).not.toContain('s3cret-token');
     }
   });
+
+  describe('T-005 settings', () => {
+    it('defaults: ROLE api, local frontend origin, version dev, no secret file, info logs', () => {
+      expect(loadConfig(base)).toMatchObject({
+        role: 'api',
+        frontendOrigin: 'http://localhost:8787',
+        gitSha: 'dev',
+        secretsFile: undefined,
+        logLevel: 'info',
+      });
+    });
+
+    it('reads ROLE, FRONTEND_ORIGIN, GIT_SHA, SECRETS_FILE and LOG_LEVEL', () => {
+      expect(
+        loadConfig({
+          ...base,
+          ROLE: 'worker',
+          FRONTEND_ORIGIN: 'https://tahub-stg.example.workers.dev',
+          GIT_SHA: '0123abc',
+          SECRETS_FILE: '/secrets/api.json',
+          LOG_LEVEL: 'debug',
+        }),
+      ).toMatchObject({
+        role: 'worker',
+        frontendOrigin: 'https://tahub-stg.example.workers.dev',
+        gitSha: '0123abc',
+        secretsFile: '/secrets/api.json',
+        logLevel: 'debug',
+      });
+    });
+
+    it.each([
+      ['ROLE', 'jobs'],
+      ['FRONTEND_ORIGIN', 'not a url'],
+      ['FRONTEND_ORIGIN', 'https://tahub.example.dev/app'],
+      ['GIT_SHA', 'has spaces'],
+      ['LOG_LEVEL', 'trace'],
+    ])('refuses a bad %s', (key, value) => {
+      expect(() => loadConfig({ ...base, [key]: value })).toThrow(new RegExp(key));
+    });
+
+    it.each(['staging', 'production'])('%s requires FRONTEND_ORIGIN and SECRETS_FILE', (env) => {
+      expect(() => loadConfig({ APP_ENV: env, SECRETS_FILE: '/s' })).toThrow(/FRONTEND_ORIGIN/);
+      expect(() =>
+        loadConfig({ APP_ENV: env, FRONTEND_ORIGIN: 'https://tahub.example.dev' }),
+      ).toThrow(/SECRETS_FILE/);
+      expect(
+        loadConfig({
+          APP_ENV: env,
+          FRONTEND_ORIGIN: 'https://tahub.example.dev',
+          SECRETS_FILE: '/s',
+        }).appEnv,
+      ).toBe(env);
+    });
+  });
 });

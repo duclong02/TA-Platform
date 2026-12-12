@@ -1,11 +1,16 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
+import { configureApp } from './bootstrap.js';
 import { ConfigError, loadConfig, type AppConfig } from './config/config.js';
+import { loadSecrets, type AppSecrets } from './config/secrets.js';
 
-function configOrExit(): AppConfig {
+function startupOrExit(): { config: AppConfig; secrets: AppSecrets } {
   try {
-    return loadConfig(process.env);
+    const config = loadConfig(process.env);
+    // Read once, from the mounted file only (ADR-0012 round 3); never from the environment.
+    return { config, secrets: loadSecrets(config.secretsFile) };
   } catch (e) {
     if (e instanceof ConfigError) {
       // Names the setting only; no values, so no secrets are printed (TC-143).
@@ -17,8 +22,13 @@ function configOrExit(): AppConfig {
 }
 
 async function bootstrap(): Promise<void> {
-  const config = configOrExit();
-  const app = await NestFactory.create(AppModule.forRoot(config));
+  const { config, secrets } = startupOrExit();
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.forRoot(config, { secrets }),
+    { bodyParser: false, bufferLogs: true },
+  );
+  configureApp(app);
+  app.enableShutdownHooks();
   await app.listen(config.port);
 }
 
