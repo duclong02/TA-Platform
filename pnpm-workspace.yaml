@@ -1,0 +1,5 @@
+packages:
+  - apps/*
+  - contracts
+  - tests/e2e
+  - tests/tools/*

@@ -1,0 +1,46 @@
+{
+  "name": "tahub",
+  "private": true,
+  "version": "0.0.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "node scripts/stub.mjs T-006",
+    "db:down": "node scripts/stub.mjs T-006",
+    "contract:lint": "node scripts/stub.mjs T-003",
+    "contract:selftest": "node scripts/stub.mjs T-003",
+    "contract:gen": "node scripts/stub.mjs T-003",
+    "stack:up": "node scripts/stub.mjs T-011",
+    "e2e": "node scripts/stub.mjs T-011",
+    "workflow-graph": "node scripts/stub.mjs T-004",
+    "synthdata": "node scripts/stub.mjs T-063",
+    "fixtures:verify": "node scripts/stub.mjs T-063",
+    "guard:repo": "node scripts/stub.mjs T-066",
+    "hooks:selftest": "node scripts/stub.mjs T-002",
+    "scan:deps": "node scripts/stub.mjs T-065",
+    "scan:image": "node scripts/stub.mjs T-065",
+    "smoke:proxy": "node scripts/stub.mjs T-067",
+    "neon:usage": "node scripts/stub.mjs T-068",
+    "iam:check": "node scripts/stub.mjs T-010",
+    "perf:seed": "node scripts/stub.mjs T-072",
+    "perf:search": "node scripts/stub.mjs T-072",
+    "perf:db-size": "node scripts/stub.mjs T-072",
+    "perf:parse": "node scripts/stub.mjs T-073",
+    "benchmark:synthetic": "node scripts/stub.mjs T-064",
+    "benchmark:real-cv": "node scripts/stub.mjs T-042",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

@@ -1,0 +1,13 @@
+node_modules
+dist
+.next
+out
+coverage
+pnpm-lock.yaml
+contracts/openapi.yaml
+contracts/generated
+docs
+.claude
+CLAUDE.md
+CONTEXT.md
+README.md
