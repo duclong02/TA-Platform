@@ -99,6 +99,22 @@ function SkipLink() {
   );
 }
 
+/** Skip link, header, navigation and main landmark; needs a LocaleProvider above it. */
+export function ShellFrame({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <SkipLink />
+      <Header />
+      <div className="app-body">
+        <Nav />
+        <main id="main" className="app-main">
+          {children}
+        </main>
+      </div>
+    </>
+  );
+}
+
 export function AppShell({
   children,
   initialLocale,
@@ -108,14 +124,7 @@ export function AppShell({
 }) {
   return (
     <LocaleProvider initialLocale={initialLocale}>
-      <SkipLink />
-      <Header />
-      <div className="app-body">
-        <Nav />
-        <main id="main" className="app-main">
-          {children}
-        </main>
-      </div>
+      <ShellFrame>{children}</ShellFrame>
     </LocaleProvider>
   );
 }
