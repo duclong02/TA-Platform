@@ -1,0 +1,37 @@
+{
+  "app": {
+    "name": "TA Talent Hub",
+    "skipToContent": "Skip to main content"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "home": "Home",
+    "health": "System health"
+  },
+  "header": {
+    "signOut": "Sign out",
+    "signingOut": "Signing out…",
+    "language": "Language",
+    "languageVi": "Tiếng Việt",
+    "languageEn": "English"
+  },
+  "home": {
+    "title": "Welcome to TA Talent Hub"
+  },
+  "states": {
+    "loading": "Loading…",
+    "empty": "Nothing here yet.",
+    "errorTitle": "Something went wrong",
+    "errorNetwork": "Could not reach the server. Please try again.",
+    "retry": "Try again",
+    "permissionDeniedTitle": "Access denied",
+    "permissionDenied": "You do not have permission to view this page.",
+    "unavailable": "Service temporarily unavailable, please try again in a minute."
+  },
+  "health": {
+    "title": "System health",
+    "status": "Status",
+    "version": "Version",
+    "ok": "Running normally"
+  }
+}
