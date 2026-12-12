@@ -1,1 +1,1 @@
-export type * from '../generated/index';
+export type * from '../generated/index.js';

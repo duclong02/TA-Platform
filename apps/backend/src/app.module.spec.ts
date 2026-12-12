@@ -1,5 +1,6 @@
+import 'reflect-metadata';
 import { Test } from '@nestjs/testing';
-import { AppModule } from './app.module';
+import { AppModule } from './app.module.js';
 
 describe('AppModule', () => {
   it('compiles', async () => {
