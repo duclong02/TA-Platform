@@ -1,0 +1,4 @@
+{
+  "$comment": "Accepted vulnerability exceptions (P-08, TC-112). Each needs id (GHSA/CVE), scope (deps|image), owner, reason and expires (YYYY-MM-DD, inclusive). An expired entry is ignored and the finding fails the scan again.",
+  "exceptions": []
+}
