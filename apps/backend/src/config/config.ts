@@ -1,0 +1,200 @@
+// Typed, validated configuration (T-061). One place reads process.env; everything else gets AppConfig.
+// Errors name the setting and never print its value, so a mistyped secret-like value is not leaked.
+
+export const APP_ENVS = ['local', 'ci', 'staging', 'production'] as const;
+export type AppEnv = (typeof APP_ENVS)[number];
+
+export const QUEUE_ADAPTERS = ['cloud-tasks', 'memory', 'faulty'] as const;
+export type QueueAdapter = (typeof QUEUE_ADAPTERS)[number];
+
+export const PARSER_IMPLS = ['rules', 'hang', 'crash', 'fixed'] as const;
+export type ParserImpl = (typeof PARSER_IMPLS)[number];
+
+/** Settings that only make sense in tests (TC-143). */
+const TEST_PARSER_IMPLS: readonly ParserImpl[] = ['hang', 'crash', 'fixed'];
+const PROTECTED_ENVS: readonly AppEnv[] = ['staging', 'production'];
+
+export interface AppConfig {
+  appEnv: AppEnv;
+  port: number;
+  /** Mounts /__test/* routes and swaps in the TestClock. Refused in staging and production. */
+  enableTestHooks: boolean;
+  parserImpl: ParserImpl;
+  queueAdapter: QueueAdapter;
+  resendBaseUrl: string;
+  /** Unset = the real R2 endpoint derived from the account (set by the storage task). */
+  storageEndpoint: string | undefined;
+  neonApiBaseUrl: string;
+  rateLimitEmailPerHour: number;
+  rateLimitIpPerHour: number;
+  parseStuckTimeoutMs: number;
+  parseBudgetBaseMs: number;
+  parseBudgetPerPageMs: number;
+  parseBudgetMaxMs: number;
+  signedPutTtlS: number;
+  signedGetTtlS: number;
+  uploadExpiryH: number;
+  freeDbLimitBytes: number;
+  freeStorageLimitBytes: number;
+  neonEgressLimitBytes: number;
+  neonCuHoursLimit: number;
+  /** Percent of a free limit at which Admins are alerted (Q-047: 70; 90 again, TC-124). */
+  alertLevels: number[];
+  /** Hour of day (Asia/Ho_Chi_Minh) of the daily database maintenance window (ADR-0009). */
+  maintenanceDbHour: number;
+  photoMaxMegapixels: number;
+  pageMaxMegapixels: number;
+  pdfMaxPages: number;
+}
+
+export type Env = Record<string, string | undefined>;
+
+export class ConfigError extends Error {
+  constructor(
+    readonly setting: string,
+    problem: string,
+  ) {
+    super(`Invalid configuration: ${setting} ${problem}`);
+    this.name = 'ConfigError';
+  }
+}
+
+function raw(env: Env, key: string): string | undefined {
+  const v = env[key];
+  return v === undefined || v.trim() === '' ? undefined : v.trim();
+}
+
+function int(
+  env: Env,
+  key: string,
+  fallback: number,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  const v = env[key];
+  if (v === undefined) return fallback;
+  if (!/^\d+$/.test(v.trim())) throw new ConfigError(key, 'must be a whole number');
+  const n = Number(v.trim());
+  if (!Number.isSafeInteger(n) || n < min || n > max) {
+    throw new ConfigError(key, `must be between ${min} and ${max}`);
+  }
+  return n;
+}
+
+function url(env: Env, key: string, fallback: string | undefined): string | undefined {
+  const v = raw(env, key);
+  if (v === undefined) return fallback;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    throw new ConfigError(key, 'must be an http(s) URL');
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:')
+    throw new ConfigError(key, 'must be an http(s) URL');
+  return v.replace(/\/+$/, '');
+}
+
+function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], fallback: T): T {
+  const v = raw(env, key);
+  if (v === undefined) return fallback;
+  if (!(allowed as readonly string[]).includes(v))
+    throw new ConfigError(key, `must be one of ${allowed.join(', ')}`);
+  return v as T;
+}
+
+function bool(env: Env, key: string): boolean {
+  const v = raw(env, key);
+  if (v === undefined || v === 'false') return false;
+  if (v === 'true') return true;
+  throw new ConfigError(key, 'must be true or false');
+}
+
+function levels(env: Env, key: string, fallback: number[]): number[] {
+  const v = env[key];
+  if (v === undefined) return fallback;
+  const parts = v.split(',').map((p) => p.trim());
+  if (parts.some((p) => !/^\d+$/.test(p)))
+    throw new ConfigError(key, 'must be a comma-separated list of percentages');
+  const out = parts.map(Number);
+  if (out.some((n) => n < 1 || n > 100))
+    throw new ConfigError(key, 'percentages must be between 1 and 100');
+  return [...new Set(out)].sort((a, b) => a - b);
+}
+
+const GIB = 1024 ** 3;
+
+/**
+ * Read and validate the process environment. Throws ConfigError (naming the setting) on the first problem.
+ * The test-hook guard (TC-143) is part of loading, so no process can start with it violated.
+ */
+export function loadConfig(env: Env = process.env): AppConfig {
+  const appEnv = ((): AppEnv => {
+    const v = raw(env, 'APP_ENV');
+    if (v === undefined)
+      throw new ConfigError('APP_ENV', `is required (one of ${APP_ENVS.join(', ')})`);
+    if (!(APP_ENVS as readonly string[]).includes(v))
+      throw new ConfigError('APP_ENV', `must be one of ${APP_ENVS.join(', ')}`);
+    return v as AppEnv;
+  })();
+
+  const enableTestHooks = bool(env, 'ENABLE_TEST_HOOKS');
+  const parserImpl = oneOf(env, 'PARSER_IMPL', PARSER_IMPLS, 'rules');
+  const queueAdapter = oneOf(env, 'QUEUE_ADAPTER', QUEUE_ADAPTERS, 'cloud-tasks');
+
+  // TC-143: nothing that fakes behaviour may run where real data lives, whatever else is set.
+  const isProtected = PROTECTED_ENVS.includes(appEnv);
+  if (isProtected && enableTestHooks) {
+    throw new ConfigError('ENABLE_TEST_HOOKS', `must not be true when APP_ENV is ${appEnv}`);
+  }
+  if (TEST_PARSER_IMPLS.includes(parserImpl) && (isProtected || !enableTestHooks)) {
+    throw new ConfigError(
+      'PARSER_IMPL',
+      isProtected
+        ? `must not be a test parser when APP_ENV is ${appEnv}`
+        : 'is a test parser and needs ENABLE_TEST_HOOKS=true',
+    );
+  }
+  if (queueAdapter === 'faulty' && (isProtected || !enableTestHooks)) {
+    throw new ConfigError(
+      'QUEUE_ADAPTER',
+      isProtected
+        ? `faulty queue must not be used when APP_ENV is ${appEnv}`
+        : 'faulty needs ENABLE_TEST_HOOKS=true',
+    );
+  }
+
+  const config: AppConfig = {
+    appEnv,
+    port: int(env, 'PORT', 8080, 1, 65535),
+    enableTestHooks,
+    parserImpl,
+    queueAdapter,
+    resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
+    storageEndpoint: url(env, 'STORAGE_ENDPOINT', undefined),
+    neonApiBaseUrl: url(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2') as string,
+    rateLimitEmailPerHour: int(env, 'RATE_LIMIT_EMAIL_PER_HOUR', 5, 0),
+    rateLimitIpPerHour: int(env, 'RATE_LIMIT_IP_PER_HOUR', 20, 0),
+    parseStuckTimeoutMs: int(env, 'PARSE_STUCK_TIMEOUT_MS', 5 * 60_000, 1),
+    parseBudgetBaseMs: int(env, 'PARSE_BUDGET_BASE_MS', 30_000, 0),
+    parseBudgetPerPageMs: int(env, 'PARSE_BUDGET_PER_PAGE_MS', 6_000, 0),
+    parseBudgetMaxMs: int(env, 'PARSE_BUDGET_MAX_MS', 110_000, 1),
+    signedPutTtlS: int(env, 'SIGNED_PUT_TTL_S', 600, 1),
+    signedGetTtlS: int(env, 'SIGNED_GET_TTL_S', 300, 1),
+    uploadExpiryH: int(env, 'UPLOAD_EXPIRY_H', 24, 1),
+    freeDbLimitBytes: int(env, 'FREE_DB_LIMIT_BYTES', GIB, 1),
+    freeStorageLimitBytes: int(env, 'FREE_STORAGE_LIMIT_BYTES', 10 * GIB, 1),
+    neonEgressLimitBytes: int(env, 'NEON_EGRESS_LIMIT_BYTES', 5 * GIB, 1),
+    neonCuHoursLimit: int(env, 'NEON_CU_HOURS_LIMIT', 100, 1),
+    alertLevels: levels(env, 'ALERT_LEVELS', [70, 90]),
+    maintenanceDbHour: int(env, 'MAINTENANCE_DB_HOUR', 2, 0, 23),
+    photoMaxMegapixels: int(env, 'PHOTO_MAX_MEGAPIXELS', 40, 1),
+    pageMaxMegapixels: int(env, 'PAGE_MAX_MEGAPIXELS', 40, 1),
+    pdfMaxPages: int(env, 'PDF_MAX_PAGES', 20, 1),
+  };
+
+  if (config.parseBudgetBaseMs > config.parseBudgetMaxMs) {
+    throw new ConfigError('PARSE_BUDGET_MAX_MS', 'must be at least PARSE_BUDGET_BASE_MS');
+  }
+  return config;
+}
