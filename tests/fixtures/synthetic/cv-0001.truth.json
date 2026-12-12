@@ -1,0 +1,41 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0001",
+  "file": "cv-0001.pdf",
+  "layout": "two-column",
+  "language": "vi",
+  "textLayer": "present",
+  "format": "pdf",
+  "pages": 1,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "nfc",
+  "nameDisplayed": "Nguyễn Xuân Toàn",
+  "name": "Nguyễn Xuân Toàn",
+  "nameFull": "Nguyễn Xuân Toàn",
+  "phones": [
+    "+84320000002"
+  ],
+  "emails": [
+    "nguyen.xuan.toan.1@example.com"
+  ],
+  "birth": {
+    "iso": "1996-08-26",
+    "precision": "year"
+  },
+  "experienceCount": 3,
+  "firstExperienceTitle": "Chuyên viên tuyển dụng",
+  "educationCount": 2,
+  "firstEducationMajor": "Ngôn ngữ Anh",
+  "wordsExcludingMarker": 181,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq1z14e",
+    "phone": "+84320000002",
+    "sentence": "Canary sentence a797b7f355 for synthetic talent 1."
+  }
+}

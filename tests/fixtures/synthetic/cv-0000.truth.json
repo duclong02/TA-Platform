@@ -1,0 +1,40 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0000",
+  "file": "cv-0000.pdf",
+  "layout": "single",
+  "language": "vi",
+  "textLayer": "present",
+  "format": "pdf",
+  "pages": 1,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "nfc",
+  "nameDisplayed": "Ngô Phúc Đức",
+  "name": "Ngô Phúc Đức",
+  "nameFull": "Ngô Phúc Đức",
+  "phones": [
+    "+84320000000",
+    "+84320000001"
+  ],
+  "emails": [],
+  "birth": {
+    "iso": "1977-08-25",
+    "precision": "day"
+  },
+  "experienceCount": 6,
+  "firstExperienceTitle": "Nhân viên kinh doanh",
+  "educationCount": 1,
+  "firstEducationMajor": "Công nghệ thông tin",
+  "wordsExcludingMarker": 304,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq0zcfd",
+    "phone": "+84320000000",
+    "sentence": "Canary sentence 53e64d3c51 for synthetic talent 0."
+  }
+}

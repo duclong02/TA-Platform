@@ -1,0 +1,42 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0004",
+  "file": "cv-0004.pdf",
+  "layout": "long",
+  "language": "vi",
+  "textLayer": "present",
+  "format": "pdf",
+  "pages": 4,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "nfc",
+  "nameDisplayed": "Lê Gia Thanh",
+  "name": "Lê Gia Thanh",
+  "nameFull": "Lê Gia Thanh",
+  "phones": [
+    "+84320000008"
+  ],
+  "emails": [
+    "le.gia.thanh.4@mail.invalid",
+    "le.gia.thanh.4b@example.test"
+  ],
+  "birth": {
+    "iso": "1986-09-17",
+    "precision": "day"
+  },
+  "experienceCount": 8,
+  "firstExperienceTitle": "Trưởng nhóm vận hành",
+  "educationCount": 2,
+  "firstEducationMajor": "Marketing",
+  "wordsExcludingMarker": 1836,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq4z91d",
+    "phone": "+84320000008",
+    "sentence": "Canary sentence b6bb9c21f4 for synthetic talent 4."
+  }
+}

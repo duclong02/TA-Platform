@@ -1,0 +1,134 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "generator": "@tahub/synthdata",
+  "generatorVersion": "1.0.0",
+  "command": "cvs",
+  "seed": 20201211,
+  "count": 6,
+  "files": [
+    {
+      "path": "cv-0000.draw.json",
+      "sha256": "5c7bc8300069cf39c6a5d41afb9d1af149d77919deee93febf0cc4efbd340a45",
+      "bytes": 4741,
+      "kind": "draw-list",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0000.pdf",
+      "sha256": "5561c9d8ace242a685aa589160e5aff78e637cfad0bbe50553f13f45b5b40dce",
+      "bytes": 57727,
+      "kind": "cv-pdf",
+      "marker": "pdf-info",
+      "textLayer": "present"
+    },
+    {
+      "path": "cv-0000.truth.json",
+      "sha256": "cce744f05d4a1c61796830ebb227e08c83e3844c556d58bcd7fabf775b2ce3a0",
+      "bytes": 908,
+      "kind": "truth",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0001.draw.json",
+      "sha256": "4cb4830c0e53527a646e31cc2557a0ed19b650a28e60b955325829bd52a6f9a1",
+      "bytes": 3267,
+      "kind": "draw-list",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0001.pdf",
+      "sha256": "fbf4c70d7f71fa7f56c06408ae662b5f5192ff82a01e41cea7c8624da2dd93c4",
+      "bytes": 57661,
+      "kind": "cv-pdf",
+      "marker": "pdf-info",
+      "textLayer": "present"
+    },
+    {
+      "path": "cv-0001.truth.json",
+      "sha256": "e54d22a287bdbd61a1d10a9d8a9f7aa3f4ad23d24a1ee31edab58c3e3056f684",
+      "bytes": 940,
+      "kind": "truth",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0002.draw.json",
+      "sha256": "d0dbced5b999e0d363dccc400f1355fd05b24afe934b748db219971276a9e5b2",
+      "bytes": 6226,
+      "kind": "draw-list",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0002.pdf",
+      "sha256": "51ba39b7e3e7ea85a361bfee3809f3a4d15e6c65d9e68408813a1b8de154391a",
+      "bytes": 58554,
+      "kind": "cv-pdf",
+      "marker": "pdf-info",
+      "textLayer": "present"
+    },
+    {
+      "path": "cv-0002.truth.json",
+      "sha256": "167b491dbea761bef6e9537db465adcba9ac5148c1342ab76888171bb88c8530",
+      "bytes": 998,
+      "kind": "truth",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0003.draw.json",
+      "sha256": "15547790df63fc0c00b9873e83d4aea80925770032aa12ecf5c7d278a83d464b",
+      "bytes": 2353,
+      "kind": "draw-list",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0003.pdf",
+      "sha256": "6336e3cbb739ff85fe279d744ed641ca6377604933e45eb49aeaecc74aa6a3b1",
+      "bytes": 56905,
+      "kind": "cv-pdf",
+      "marker": "pdf-info",
+      "textLayer": "present"
+    },
+    {
+      "path": "cv-0003.truth.json",
+      "sha256": "8fe14feb4e800f9886ad561c11104fcfbf53d63fa78aa98c2046425bb205bbf7",
+      "bytes": 911,
+      "kind": "truth",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0004.draw.json",
+      "sha256": "94f351081abd83f49b437f3de65c09d41c65fa4375f222e2acc4865f658e8609",
+      "bytes": 21178,
+      "kind": "draw-list",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0004.pdf",
+      "sha256": "a4d01df25e953b5621081460075da03afc8e88d51057665aab57c3222e4127a1",
+      "bytes": 61408,
+      "kind": "cv-pdf",
+      "marker": "pdf-info",
+      "textLayer": "present"
+    },
+    {
+      "path": "cv-0004.truth.json",
+      "sha256": "34d78fcf579cf74163496002363f02b601dd1a1a856ef38431ae942cc304372b",
+      "bytes": 939,
+      "kind": "truth",
+      "marker": "json-field"
+    },
+    {
+      "path": "cv-0005.docx",
+      "sha256": "34e67d9d32675e64482b3289223cb4cb82a662f5e30c4bd2f80ff6ad7a54abdc",
+      "bytes": 1921,
+      "kind": "cv-docx",
+      "marker": "docx-core"
+    },
+    {
+      "path": "cv-0005.truth.json",
+      "sha256": "dba5971e1c495cdb757c2c8391d02da5308872173739a9613aa8f11440442f2f",
+      "bytes": 902,
+      "kind": "truth",
+      "marker": "json-field"
+    }
+  ]
+}
