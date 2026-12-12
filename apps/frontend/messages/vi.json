@@ -1,0 +1,37 @@
+{
+  "app": {
+    "name": "TA Talent Hub",
+    "skipToContent": "Chuyển đến nội dung chính"
+  },
+  "nav": {
+    "label": "Điều hướng chính",
+    "home": "Trang chủ",
+    "health": "Tình trạng hệ thống"
+  },
+  "header": {
+    "signOut": "Đăng xuất",
+    "signingOut": "Đang đăng xuất…",
+    "language": "Ngôn ngữ",
+    "languageVi": "Tiếng Việt",
+    "languageEn": "English"
+  },
+  "home": {
+    "title": "Chào mừng đến với TA Talent Hub"
+  },
+  "states": {
+    "loading": "Đang tải…",
+    "empty": "Chưa có dữ liệu.",
+    "errorTitle": "Đã xảy ra lỗi",
+    "errorNetwork": "Không thể kết nối tới máy chủ. Vui lòng thử lại.",
+    "retry": "Thử lại",
+    "permissionDeniedTitle": "Không có quyền truy cập",
+    "permissionDenied": "Bạn không có quyền xem trang này.",
+    "unavailable": "Dịch vụ tạm thời không khả dụng, vui lòng thử lại sau một phút."
+  },
+  "health": {
+    "title": "Tình trạng hệ thống",
+    "status": "Trạng thái",
+    "version": "Phiên bản",
+    "ok": "Hoạt động bình thường"
+  }
+}

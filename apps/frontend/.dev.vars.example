@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `wrangler dev`. Synthetic value; never commit the real secret.
+PROXY_AUTH_SECRET=local-dev-proxy-secret

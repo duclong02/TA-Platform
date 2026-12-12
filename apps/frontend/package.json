@@ -5,21 +5,31 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "eslint . && node ../../scripts/check-boundaries.mjs",
+    "lint": "eslint . && node ../../scripts/check-boundaries.mjs && node scripts/i18n-check.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests",
-    "test:edge": "node ../../scripts/stub.mjs T-010"
+    "test": "node scripts/vitest.mjs",
+    "test:edge": "node scripts/vitest.mjs --config edge/vitest.config.mts",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "dev:edge": "wrangler dev"
   },
   "dependencies": {
+    "@tahub/contracts": "workspace:*",
     "next": "^16.5.1",
+    "next-intl": "^4.17.2",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@next/eslint-plugin-next": "^16.5.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "vitest": "^5.1.2"
+    "jsdom": "^31.2.0",
+    "msw": "^3.0.10",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }

@@ -1,3 +1,5 @@
+import { HomeView } from '@/features/HomeView';
+
 export default function HomePage() {
-  return <main>TA Talent Hub</main>;
+  return <HomeView />;
 }
