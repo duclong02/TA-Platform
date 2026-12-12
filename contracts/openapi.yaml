@@ -1,0 +1,1995 @@
+openapi: 3.1.0
+info:
+  title: TA Talent Hub API
+  version: 1.0.0
+  summary: Backend <-> frontend contract for Milestone 1 (owner Agent 3 until the CTO freezes it).
+  contact: { name: 'Agent 3 (delivery-planner), see docs/plan/IMPLEMENTATION_PLAN.md' }
+  description: |
+    Derived from docs/requirements/interactions.md (INT-001..INT-014, round 4).
+    operationIds match the operation names in interactions.md. Every operation is
+    named in a flow step (`x-flow-steps`); there are no contract-only operations
+    (G2-02, D-14 closed by the CTO).
+
+    Round-2 changes (G2 review 1) and round-3 changes (G2 review 2: `ParseItem.pagesRead`
+    / `totalPages`, `Retry-After: 60`, 400 `VALIDATION_FAILED` for a bad merge target,
+    `IMAGE_TOO_LARGE` / `UPLOAD_UNREADABLE` photo details, Q-054 multi-match text) and
+    G2 review 3 (R3-03: `ParseItemSummary.pagesRead` / `totalPages` required, nullable):
+    see the change log at the top of docs/plan/IMPLEMENTATION_PLAN.md (§0).
+
+    Roles (`x-roles`, required on EVERY operation; Spectral rule `x-roles-required`, T-003):
+    - `[PUBLIC]`: no session needed (sign-in operations and `getHealth`). Still reached
+      only through the edge Worker, which adds the proxy secret (ADR-0008); a direct
+      call to the Cloud Run URL without `X-Proxy-Auth` gets 403 `FORBIDDEN` on every
+      `/api` path (documented once, on `getHealth`; tested by TC-121).
+    - `[ADMIN, RECRUITER]`: any signed-in user (shared talent pool, BR-003).
+    - `[ADMIN]`: Admin only; a Recruiter gets 403 `FORBIDDEN` (BE-003 AC1).
+    - `[INTERNAL]`: worker service only, Google OIDC (`googleOidc`), never via the Worker
+      and never called by the browser (`x-internal: true`).
+
+    Conventions (interactions.md "Conventions"):
+    - One origin: the frontend's Cloudflare Worker serves the app and forwards `/api/*`
+      to the backend (ADR-0008). All browser calls are same-origin; auth is the
+      first-party session cookie `__Host-tahub_session` (ADR-0015).
+    - JSON over HTTPS. Request bodies are `application/json` only. Non-GET requests
+      must carry the frontend `Origin` (CSRF check, ADR-0015).
+    - Errors: `Error` schema `{code, message_vi, message_en, details?, requestId?}`.
+      `details` is required and typed for `VALIDATION_FAILED`, `VERSION_CONFLICT` and
+      `DUPLICATE_DECISION_REQUIRED` (if/then on `code`, G2-03). `Error.examples` holds
+      one valid example per code; the contract self-test (T-003) validates them.
+    - 503 `SERVICE_UNAVAILABLE`: the database is unreachable or suspended (Neon Free
+      quota, SQLSTATE 53000, ADR-0012) or the photo-combine slot is busy (ADR-0011).
+      Every 503 carries `Retry-After: 60` (seconds) in M1. The FE shows the bilingual
+      banner "Service temporarily unavailable, please try again in a minute", retries
+      the failed call once after `Retry-After`, then shows the error with a "Try again"
+      button (FE-020 AC7); a 503 while polling `getParseItem` does not pause the
+      2-minute limit (FE-020 AC4). Admins are alerted (Q-049).
+    - No personal data in URLs: search text travels in a POST body
+      (`POST /talents/search`), never in a query string, so it cannot reach the
+      Cloud Run request log (G2-05). Path parameters are opaque UUIDs only.
+    - Lists: `page` (1-based), `pageSize` (default 25, max 100); responses carry
+      `{items, page, pageSize, total}`.
+    - Concurrency: mutable resources carry an integer `version`. Updates send the
+      `version` they were based on; a stale one gets 409 `VERSION_CONFLICT` with
+      `details.current` = who/when changed it.
+    - File bytes never pass through this API: uploads and previews use short-lived
+      presigned R2 URLs (ADR-0010).
+    - Times are RFC 3339 UTC; dates are `YYYY-MM-DD`.
+  x-traceability:
+    requirements: [BR-001, BR-002, BR-003, BR-004, BR-005, BR-006, BR-007, BR-008, BR-010, BR-011, BR-012, BR-013, BR-014, BR-015, BE-041, NFR-008]
+servers:
+  - url: /api/v1
+    description: Same origin as the frontend (Cloudflare Worker forwards to Cloud Run `tahub-api`).
+security:
+  - sessionCookie: []
+tags:
+  - name: auth
+  - name: users
+  - name: me
+  - name: talents
+  - name: positions
+  - name: lists
+  - name: uploads
+  - name: parse-items
+  - name: files
+  - name: admin
+  - name: internal
+  - name: ops
+
+paths:
+  # ---------------------------------------------------------------- auth (INT-001, INT-002)
+  /auth/sign-in-links:
+    post:
+      operationId: requestSignInLink
+      tags: [auth]
+      summary: Request a magic sign-in link (always 202).
+      description: |
+        INT-001.2. Always returns 202 with the same body, whether or not the email is
+        invited, active or rate-limited (BE-002 AC2, AC5). If allowed, the backend emails
+        a single-use link valid 1 hour (INT-001.3). Rate limits: 5 per email per hour,
+        20 per client IP per hour (IP from the Worker's `X-Client-IP`).
+      security: []
+      x-roles: [PUBLIC]
+      x-requirements: [BR-004, BE-002]
+      x-flow-steps: [INT-001.2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '202':
+          description: Accepted (identical for every email).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ACCEPTED }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /auth/sessions:
+    post:
+      operationId: confirmSignInLink
+      tags: [auth]
+      summary: Confirm a sign-in link and create a session.
+      description: |
+        INT-001.5. Consumes the token (single use, 1 hour). Called only when the user
+        presses "Sign in" on the confirm page, never on page load (BE-002, FE-002 AC2).
+        Sets `__Host-tahub_session` (Secure; HttpOnly; SameSite=Lax; Path=/). Session
+        ends at the earlier of 23:59:59 Asia/Ho_Chi_Minh and 12 h after sign-in.
+      security: []
+      x-roles: [PUBLIC]
+      x-requirements: [BR-004, BE-002, FE-002]
+      x-flow-steps: [INT-001.5, INT-001.5x]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: { type: string, minLength: 32, maxLength: 128 }
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: '`__Host-tahub_session=<opaque>; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=<s>`'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401':
+          description: '`LINK_INVALID` — token invalid, expired, already used, or user not active.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /auth/sessions/current:
+    get:
+      operationId: getCurrentSession
+      tags: [auth]
+      summary: Current user, role, language and session expiry.
+      description: |
+        INT-012.1. Called once per app load (not on every client-side route change) to
+        restore the signed-in state, role-based menus and language (FE-002, FE-003 AC2,
+        FE-001). 401 → FE shows the sign-in page (INT-012.1x).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-002, FE-001, FE-002, FE-003]
+      x-flow-steps: [INT-012.1, INT-012.1x]
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      operationId: signOut
+      tags: [auth]
+      summary: End the session immediately.
+      description: INT-002.1. Deletes the session row and clears the cookie (BE-002 AC6).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-002, FE-002]
+      x-flow-steps: [INT-002.1]
+      responses:
+        '204':
+          description: Session deleted; cookie cleared.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  # ---------------------------------------------------------------- users (INT-003)
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List TA users.
+      description: |
+        INT-003.1 (Admin user-management page) and INT-004.5 (owner picker, FE-011 AC2).
+        Readable by every signed-in user, including the full fields (names, emails, roles,
+        status): Q-051, BE-001 AC5. Managing users (`inviteUser`, `updateUser`) stays
+        Admin-only (BR-002).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-001, BE-001, FE-003, FE-011]
+      x-flow-steps: [INT-003.1, INT-004.5]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/UserStatus' }
+      responses:
+        '200':
+          description: Page of users.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      operationId: inviteUser
+      tags: [users]
+      summary: Invite a user (Admin). Sends the first sign-in link.
+      description: INT-003.2 and INT-003.3. Creates the user with status `invited` (BE-001 AC1) and emails the first link (Default (Agent 1)).
+      x-roles: [ADMIN]
+      x-requirements: [BR-001, BR-002, BE-001, BE-003, FE-003]
+      x-flow-steps: [INT-003.2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, displayName, role]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                displayName: { type: string, minLength: 1, maxLength: 120 }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201':
+          description: Invited.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`EMAIL_ALREADY_EXISTS`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Change a user's role, name or status (Admin).
+      description: INT-003.4. Deactivating or demoting the last active Admin → 409 `LAST_ADMIN` (INT-003.4x, BE-001 AC4).
+      x-roles: [ADMIN]
+      x-requirements: [BE-001, BE-003, FE-003]
+      x-flow-steps: [INT-003.4, INT-003.4x]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              additionalProperties: false
+              minProperties: 2
+              properties:
+                version: { type: integer, minimum: 1 }
+                role: { $ref: '#/components/schemas/Role' }
+                status: { type: string, enum: [active, deactivated] }
+                displayName: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`LAST_ADMIN` or `VERSION_CONFLICT`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ---------------------------------------------------------------- me (INT-011.1)
+  /me/preferences:
+    patch:
+      operationId: updateMyPreferences
+      tags: [me]
+      summary: Save the signed-in user's UI language.
+      description: INT-011.1. Stored on the account so it follows the user to other devices (FE-001 AC1).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-005, FE-001]
+      x-flow-steps: [INT-011.1]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              additionalProperties: false
+              properties:
+                language: { $ref: '#/components/schemas/Language' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  # ---------------------------------------------------------------- talents (INT-004, INT-005, INT-009)
+  /talents/search:
+    post:
+      operationId: listTalents
+      tags: [talents]
+      summary: Paginated talent list with simple search (search text in the body).
+      description: |
+        INT-004.1. A read-only, idempotent query sent as POST so that the search text
+        (names, phone numbers, emails) is never part of a URL and never lands in the
+        Cloud Run or Cloudflare request logs (G2-05, NFR-005, CLAUDE.md rule 6). Sorted
+        by `updatedAt` desc. `q` matches name with or without diacritics (including đ),
+        a phone in any BE-011 format, or an email (BE-013). An empty or missing `q`
+        lists all talents. p95 < 1 s at 20,000 talents (NFR-006). The FE keeps the
+        search text in component state, not in the page URL.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-003, BE-013, FE-010, NFR-005]
+      x-flow-steps: [INT-004.1]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TalentSearchRequest' }
+      responses:
+        '200':
+          description: Page of talents.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/TalentSummary' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /talents:
+    post:
+      operationId: createTalent
+      tags: [talents]
+      summary: Create a talent manually (runs the possible-duplicate check).
+      description: |
+        INT-005.1 / INT-005.2. Without `duplicateDecision`, a phone/email match returns 409
+        `DUPLICATE_DECISION_REQUIRED` with `details.matches` (INT-005.1d, BE-012 AC4,
+        BE-035). With `decision = MERGE`, `mergeIntoTalentId` is required and must be one of
+        the current matches; a missing target or one that is not a match → 400
+        `VALIDATION_FAILED` (`details.fields[0].path = duplicateDecision.mergeIntoTalentId`,
+        rule `merge_target_missing` or `merge_target_not_a_match`; BE-035 AC1, Default
+        (CTO)). Records consent `given` with the chosen source (BE-010 consent rules).
+        Owner = caller (Q-034).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-010, BE-011, BE-012, BE-035, FE-012, BR-012]
+      x-flow-steps: [INT-005.1, INT-005.1d, INT-005.2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [talent, consent]
+              additionalProperties: false
+              properties:
+                talent: { $ref: '#/components/schemas/TalentInput' }
+                consent: { $ref: '#/components/schemas/ConsentInput' }
+                applications:
+                  type: array
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/ApplicationInput' }
+                duplicateDecision: { $ref: '#/components/schemas/DuplicateDecision' }
+      responses:
+        '201':
+          description: Created (or merged into an existing talent when decision = MERGE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Talent' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '409': { $ref: '#/components/responses/DuplicateOrConflict' }
+
+  /talents/{talentId}:
+    parameters:
+      - $ref: '#/components/parameters/TalentId'
+    get:
+      operationId: getTalent
+      tags: [talents]
+      summary: Full talent profile.
+      description: INT-004.2.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-010, BE-012, FE-011]
+      x-flow-steps: [INT-004.2]
+      responses:
+        '200':
+          description: Talent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Talent' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateTalent
+      tags: [talents]
+      summary: Edit a talent (any signed-in user), including owner and consent withdrawal.
+      description: |
+        INT-004.3. Sends the `version` it was based on; stale → 409 `VERSION_CONFLICT`
+        (INT-004.3x, BE-012 AC3). Every change is written to the edit history (BE-012).
+        Repeating groups are replaced as whole lists when present (add/edit/remove,
+        FE-011 AC2); items keep their `id` when edited. `consentWithdrawal` sets consent
+        status `withdrawn` (BE-010 AC4). Changing a phone/email to one that belongs to
+        another talent is allowed: no duplicate check on edit (Q-053, D-22).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-003, BE-010, BE-011, BE-012, FE-011]
+      x-flow-steps: [INT-004.3, INT-004.3x]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TalentPatch' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Talent' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+    delete:
+      operationId: deleteTalent
+      tags: [talents]
+      summary: Permanently delete a talent and its files (Admin).
+      description: |
+        INT-009. Deletes contacts, related records, consents, applications, CV files in
+        storage, linked parse items and old/new values in its history; writes an audit
+        entry with the talent ID only (BE-014). CV files shared with another talent
+        (same SHA-256 via merge) are kept for that talent.
+      x-roles: [ADMIN]
+      x-requirements: [BR-002, BE-003, BE-014, BE-040, FE-011]
+      x-flow-steps: [INT-009.1]
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /talents/{talentId}/history:
+    parameters:
+      - $ref: '#/components/parameters/TalentId'
+    get:
+      operationId: listTalentHistory
+      tags: [talents]
+      summary: Edit history of a talent (who, when, field, old → new), newest first.
+      description: INT-004.4, when the History tab is opened.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-003, BE-012, FE-011]
+      x-flow-steps: [INT-004.4]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page of history entries.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/HistoryEntry' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- positions & lists (INT-010)
+  /positions:
+    get:
+      operationId: listPositions
+      tags: [positions]
+      summary: Positions catalogue (everyone).
+      description: |
+        INT-010.1, marked `ambient: true` in flows.yaml (R2-01): the position picker on the
+        profile, manual create, review and manual-resolve screens loads it inside other
+        flows' steps, and the generator never counts it as an extra call there. The FE
+        loads it once per app session together with INT-010.0 (T-031). `q` filters
+        position titles/codes only (catalogue data, never personal data), so it may stay
+        in the query string.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-011, BE-020, FE-030]
+      x-flow-steps: [INT-010.1]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/Page'
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        '200':
+          description: Page of positions.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items, levels, departments]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/Position' }
+                      levels:
+                        type: array
+                        items: { $ref: '#/components/schemas/CodeMeaning' }
+                      departments:
+                        type: array
+                        items: { $ref: '#/components/schemas/CodeMeaning' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /positions/{positionId}:
+    parameters:
+      - name: positionId
+        in: path
+        required: true
+        description: Client-generated UUID for a new position; existing id to edit.
+        schema: { type: string, format: uuid }
+    put:
+      operationId: upsertPosition
+      tags: [positions]
+      summary: Add or edit a position (Admin).
+      description: INT-010.2. Create when the id is new (no `version`); edit with `version` otherwise. `departmentCode` may be null (unmapped, BE-020 AC2).
+      x-roles: [ADMIN]
+      x-requirements: [BE-003, BE-020, FE-030]
+      x-flow-steps: [INT-010.2]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PositionInput' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Position' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Position' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/VersionConflict' }
+
+  /value-lists:
+    get:
+      operationId: listValueLists
+      tags: [lists]
+      summary: Application status and channel lists (VI/EN labels), for pickers.
+      description: INT-010.0, with `listProvinces`, when a talent or application form opens (the FE caches both for the app session).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-015, BE-010, FE-011, FE-040]
+      x-flow-steps: [INT-010.0]
+      responses:
+        '200':
+          description: Both lists.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, channel]
+                properties:
+                  status: { $ref: '#/components/schemas/ValueList' }
+                  channel: { $ref: '#/components/schemas/ValueList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /value-lists/{kind}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: { type: string, enum: [status, channel] }
+    put:
+      operationId: updateValueList
+      tags: [lists]
+      summary: Replace a value list (Admin). Values in use can be renamed or hidden, not deleted.
+      description: INT-010.3. Omitting a value that is used by an application → 409 `VALUE_IN_USE` (BE-010 AC5).
+      x-roles: [ADMIN]
+      x-requirements: [BR-015, BE-003, BE-010, FE-040]
+      x-flow-steps: [INT-010.3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, values]
+              additionalProperties: false
+              properties:
+                version: { type: integer, minimum: 1 }
+                values:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/ValueListItemInput' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValueList' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`VALUE_IN_USE` or `VERSION_CONFLICT`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /provinces:
+    get:
+      operationId: listProvinces
+      tags: [lists]
+      summary: Official post-2025 province list (Q-043).
+      description: INT-010.0 (`extraOperationIds` of that step, with `listValueLists`).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-015, BE-010]
+      x-flow-steps: [INT-010.0]
+      responses:
+        '200':
+          description: Provinces.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Province' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  # ---------------------------------------------------------------- uploads (INT-006)
+  /cv-uploads:
+    post:
+      operationId: createCvUpload
+      tags: [uploads]
+      summary: Start an upload; returns presigned PUT targets (one per file/photo).
+      description: |
+        INT-006.2. One document (`files` length 1) or a capture session of 1–10 photos
+        (in TA's order, BE-030 AC4). Allowed types: PDF, DOC, DOCX, JPEG, PNG, HEIC/HEIF
+        (`AllowedMimeType`). Max 10 MB per file/photo. The type/size/page rules are
+        checked by the backend and answered with the **specific** codes below; the
+        request schema deliberately has no enum, maximum size or 10-item limit that
+        would pre-empt them with `VALIDATION_FAILED` (G2-19). `VALIDATION_FAILED` is
+        only for structural errors (missing fields, wrong JSON types, `sizeBytes` < 1,
+        more than 50 entries).
+        - `mimeType` not in `AllowedMimeType` → 400 `UPLOAD_TYPE_NOT_ALLOWED`. When the
+          browser reports an empty `File.type` (common for HEIC on desktop), the FE sends
+          `""` and the backend picks the type from the file extension; magic bytes at
+          `completeCvUpload` stay authoritative.
+        - `sizeBytes` > 10,485,760 → 400 `UPLOAD_TOO_LARGE`.
+        - `kind=photos` with more than 10 files, or `kind=document` with more than one
+          → 400 `TOO_MANY_PAGES`.
+        Each target is a presigned R2 PUT valid 10 minutes (ADR-0010). The FE sends the
+        returned `Content-Type` header exactly and the unmodified `File` as the body;
+        `Content-Length` is a forbidden header in browser `fetch`, so the browser sets
+        it from the body; it equals the declared `sizeBytes` that was signed. The
+        upload expires 24 h after creation if not completed.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-006, BR-012, BR-014, BE-030, BE-043, FE-020, NFR-006, NFR-008]
+      x-flow-steps: [INT-006.2, INT-006.2x]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUploadRequest' }
+      responses:
+        '201':
+          description: Upload created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateUploadResponse' }
+        '400':
+          description: '`VALIDATION_FAILED`, `UPLOAD_TYPE_NOT_ALLOWED`, `UPLOAD_TOO_LARGE` or `TOO_MANY_PAGES` (INT-006.2x).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /cv-uploads/{uploadId}/complete:
+    parameters:
+      - name: uploadId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: completeCvUpload
+      tags: [uploads]
+      summary: Verify uploaded bytes, de-duplicate by SHA-256, create the parse item and enqueue parsing.
+      description: |
+        INT-006.4. Checks size and magic bytes; computes SHA-256. Images (a photo
+        capture, or a single JPEG/PNG/HEIC document) are combined here, in the API, into
+        one PDF (Q-050), and the file identity is the SHA-256 of that combined PDF. The
+        combine step runs in an isolated child process with header-checked pixel caps,
+        memory/CPU limits and a timeout, one at a time per API instance (ADR-0011), and
+        its output is deterministic (no timestamps), so the same photos give the same
+        SHA-256. Rejections (incoming objects are deleted, INT-006.4r):
+        `UPLOAD_TYPE_NOT_ALLOWED` (magic bytes), `UPLOAD_TOO_LARGE` (stored size),
+        `IMAGE_TOO_LARGE` (a photo above the pixel cap; `details.photoIndex` and
+        `details.megapixels` name the photo, so the FE keeps the other thumbnails and TA
+        retakes only that one, FE-020 AC6), `UPLOAD_UNREADABLE` (a photo that cannot be
+        decoded, with `details.photoIndex` when one photo is at fault, or the combine
+        step hit its time/memory limit, without `details`). Same
+        SHA-256 already stored → 200 `DUPLICATE_FILE` pointing to the existing item or
+        talent, incoming objects deleted, no new parse (INT-006.4s, BE-030 AC1). Otherwise
+        202 with a `PROCESSING` parse item; parsing runs in the background (ADR-0009).
+        503 `SERVICE_UNAVAILABLE` (retryable, nothing deleted) when the instance's combine
+        slot stays busy for more than 20 s. Idempotent: calling it again for a completed
+        upload returns the same result.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-006, BR-014, BE-030, BE-042, BE-043, FE-020]
+      x-flow-steps: [INT-006.4, INT-006.4r, INT-006.4s]
+      responses:
+        '202':
+          description: Parse item created and queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompleteUploadResponse' }
+        '200':
+          description: Duplicate file; existing item/talent returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompleteUploadResponse' }
+        '400':
+          description: '`UPLOAD_INCOMPLETE`, `UPLOAD_TOO_LARGE`, `UPLOAD_TYPE_NOT_ALLOWED`, `IMAGE_TOO_LARGE`, `UPLOAD_UNREADABLE` or `UPLOAD_EXPIRED`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- parse items (INT-006.6, INT-007, INT-008)
+  /parse-items:
+    get:
+      operationId: listParseItems
+      tags: [parse-items]
+      summary: Review queue (PARSED) or failed list (FAILED), newest first.
+      description: |
+        INT-007.1 (`status=PARSED`), INT-008.1 (`status=FAILED`). Resolved/approved items
+        are excluded (BE-034 AC1). Items stuck in PROCESSING for more than 5 minutes are
+        turned into FAILED/PARSER_ERROR before the read (ADR-0009).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-006, BR-007, BE-032, BE-033, BE-034, FE-021, FE-022]
+      x-flow-steps: [INT-007.1, INT-008.1]
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: { type: string, enum: [PARSED, FAILED, PROCESSING] }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page of parse items.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageMeta'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/ParseItemSummary' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /parse-items/{parseItemId}:
+    parameters:
+      - $ref: '#/components/parameters/ParseItemId'
+    get:
+      operationId: getParseItem
+      tags: [parse-items]
+      summary: Parse item with status, reasons, draft, default consent and possible duplicates.
+      description: |
+        INT-006.6 (poll every 3 s, max 2 min, FE-020 AC4) and INT-007.2. Possible
+        duplicates are computed at read time against current talents (BE-035). Polling
+        repeats this call; flows.yaml marks INT-006.6 `repeat: true` (Agent 1/4).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-032, BE-033, BE-035, BE-042, FE-020, FE-021, FE-022]
+      x-flow-steps: [INT-006.6, INT-007.2]
+      responses:
+        '200':
+          description: Parse item.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParseItem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /parse-items/{parseItemId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/ParseItemId'
+    post:
+      operationId: approveParseItem
+      tags: [parse-items]
+      summary: Approve a PARSED draft (after edits) → create or merge the talent (`checked`).
+      description: |
+        INT-007.4. Re-runs the duplicate check (BE-035 AC3). Matches not acknowledged in
+        `duplicateDecision.acknowledgedMatchIds` → 409 `DUPLICATE_DECISION_REQUIRED`
+        (INT-007.4d). Stale/second approval → 409 `VERSION_CONFLICT` (INT-007.4v). A MERGE
+        without `mergeIntoTalentId`, or with one that is not among the current matches →
+        400 `VALIDATION_FAILED` (rules `merge_target_missing`, `merge_target_not_a_match`;
+        BE-035 AC1, Default (CTO)); nothing changes.
+        Creates talent (review status `checked`), consent (`given`) and an application
+        linked to the CV file; provenance "CV parse, approved by <user>" (BE-033 AC2).
+        Item becomes `APPROVED`. Application defaults (Q-053, D-19): position and channel
+        optional, status `NEW` when omitted, applied date = upload date when omitted.
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-006, BR-008, BR-012, BR-013, BE-033, BE-035, FE-021]
+      x-flow-steps: [INT-007.4, INT-007.4d, INT-007.4v]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveParseItemRequest' }
+      responses:
+        '200':
+          description: Approved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParseItemOutcome' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateOrConflict' }
+
+  /parse-items/{parseItemId}/resolve-manually:
+    parameters:
+      - $ref: '#/components/parameters/ParseItemId'
+    post:
+      operationId: resolveParseItemManually
+      tags: [parse-items]
+      summary: Resolve a FAILED item by entering the talent by hand.
+      description: |
+        INT-008.3. Same duplicate rule as approval (INT-008.3d), including 400
+        `VALIDATION_FAILED` for a missing or non-matching merge target. Already resolved by
+        someone else → 409 `VERSION_CONFLICT` with `details.current.updatedBy`
+        (INT-008.3v, FE-022 AC5); nothing is created (BE-034 AC4). Item becomes
+        `RESOLVED_MANUALLY`; talent review status `checked`. Same application defaults as
+        approval (Q-053, D-19).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BR-007, BR-008, BR-012, BE-034, BE-035, FE-022]
+      x-flow-steps: [INT-008.3, INT-008.3d, INT-008.3v]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveParseItemRequest' }
+      responses:
+        '200':
+          description: Resolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParseItemOutcome' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateOrConflict' }
+
+  # ---------------------------------------------------------------- files (INT-007.3, INT-008.2)
+  /cv-files/{cvFileId}/link:
+    parameters:
+      - name: cvFileId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getCvFileLink
+      tags: [files]
+      summary: Short-lived presigned GET link for preview/download (signed-in users only).
+      description: |
+        INT-007.3, INT-008.2, and the CV link on a talent's application (FE-011 AC1).
+        Returns a PDF rendition when one exists (DOC/DOCX, photo sets), else the
+        original. `previewable=false` when the file cannot be opened (BE-034 AC2).
+      x-roles: [ADMIN, RECRUITER]
+      x-requirements: [BE-030, BE-034, FE-021, FE-022, NFR-005, NFR-008]
+      x-flow-steps: [INT-007.3, INT-008.2]
+      responses:
+        '200':
+          description: Link.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CvFileLink' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- admin (INT-011.2)
+  /admin/usage:
+    get:
+      operationId: getUsage
+      tags: [admin]
+      summary: Database and file-storage usage against free limits (warning at 80%).
+      description: INT-011.2. Limits come from configuration (Q-053; Neon Free is 1 GB today, R2 10 GB).
+      x-roles: [ADMIN]
+      x-requirements: [BE-003, BE-044, BE-045, FE-040, NFR-004]
+      x-flow-steps: [INT-011.2]
+      responses:
+        '200':
+          description: Usage.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ---------------------------------------------------------------- ops
+  /health:
+    get:
+      operationId: getHealth
+      tags: [ops]
+      summary: Minimal liveness, no session, no database call, no data.
+      description: |
+        INT-013.1. Used by the post-deploy smoke tests and the FE health page. Returns
+        only `status` and the image's git SHA; it never touches the database, so uptime
+        checks cannot wake Neon or spend CU-hours (ADR-0004, ADR-0009). Exposure (G2-09,
+        TC-106): no session is needed, but like every `/api` path it is served only
+        through the edge Worker; a direct call to the Cloud Run URL without the proxy
+        secret gets 403. Database health is observed through the error metrics and the
+        Neon quota guard instead (ADR-0012). Note for Agent 1: interactions.md INT-013
+        says "backend and database are reachable"; the contract deliberately checks the
+        backend only (change request listed in the plan §0).
+      security: []
+      x-roles: [PUBLIC]
+      x-requirements: [BE-041, NFR-006]
+      x-flow-steps: [INT-013.1]
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, const: ok }
+                  version: { type: string, description: git SHA of the deployed image }
+        '403':
+          description: '`FORBIDDEN` — called without the proxy secret (direct Cloud Run URL).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ---------------------------------------------------------------- internal (worker service only; never called by FE)
+  /internal/parse-jobs:
+    servers:
+      - url: https://tahub-worker-{env}.a.run.app
+        variables:
+          env: { default: stg }
+    post:
+      operationId: runParseJob
+      tags: [internal]
+      summary: Cloud Tasks push target that parses one item (idempotent).
+      description: |
+        INT-006.5 (QUEUE → BE). Authenticated by Cloud Run IAM (OIDC token of the queue's
+        service account). Returns 2xx when finished (PARSED or FAILED written in one
+        transaction) or when the item is no longer PROCESSING; 5xx to request a retry
+        (max 3 attempts, then FAILED/PARSER_ERROR). See ADR-0009.
+      x-internal: true
+      x-roles: [INTERNAL]
+      x-requirements: [BE-031, BE-032, BE-035, BE-042, BE-043]
+      x-flow-steps: [INT-006.5]
+      security:
+        - googleOidc: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parseItemId]
+              additionalProperties: false
+              properties:
+                parseItemId: { type: string, format: uuid }
+      responses:
+        '200': { description: Done or nothing to do. }
+        '500': { description: Transient failure; Cloud Tasks retries. }
+
+  /internal/maintenance:
+    servers:
+      - url: https://tahub-worker-{env}.a.run.app
+        variables:
+          env: { default: stg }
+    post:
+      operationId: runMaintenance
+      tags: [internal]
+      summary: Maintenance (Cloud Scheduler hourly; database part once a day).
+      description: |
+        INT-014.1. Called hourly by Cloud Scheduler (production and staging, ADR-0010,
+        ADR-0017). Every run does the storage-only work, which does not wake Neon: delete
+        `incoming/` objects older than 24 h (BE-030 AC5). Round 3 (R2-04): the Neon usage
+        read, the 70%/90% alerts, the alert-recipient cache and the Cloud Monitoring
+        channel sync are **not** done here; they run in the separate Cloud Run job
+        `tahub-ops` (ADR-0012), so the worker holds no Neon API key, no monitoring or
+        billing rights and no access to the ops or backups buckets. The database part
+        runs only in the daily window (`MAINTENANCE_DB_HOUR`, default 02 Asia/Ho_Chi_Minh,
+        right after the backup has woken Neon) or when `scope=full`: turn PROCESSING items
+        older than 5 min into FAILED/PARSER_ERROR (BE-032 AC3; reads already sweep, so no
+        user ever sees a stuck item), purge expired sessions, sign-in links and
+        rate-limit events, retry failed R2 deletes from the outbox (BE-014) and record the
+        database and storage sizes for BE-044 (the 80% email is sent by `tahub-ops`). This
+        keeps scheduled Neon wake-ups at one per day (CU-hour budget in ADR-0009).
+      x-internal: true
+      x-roles: [INTERNAL]
+      x-requirements: [BE-030, BE-032, BE-002, BE-014, BE-044]
+      x-flow-steps: [INT-014.1]
+      security:
+        - googleOidc: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scope:
+                  type: string
+                  enum: [auto, storage, full]
+                  default: auto
+                  description: '`auto` = storage every run, database part only in the daily window; `storage` = never touch the database; `full` = both now (tests, manual runs).'
+      responses:
+        '200':
+          description: Summary counts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [databasePartRan]
+                properties:
+                  databasePartRan: { type: boolean }
+                  incomingDeleted: { type: integer }
+                  staleParseItemsFailed: { type: integer }
+                  sessionsPurged: { type: integer }
+                  storageDeletesRetried: { type: integer }
+        '500': { description: Transient failure; the next scheduled run repeats the work (idempotent). }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-tahub_session
+      description: Opaque session id set by confirmSignInLink (ADR-0015). First-party via the one-origin Worker (ADR-0008).
+    googleOidc:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Google-signed OIDC ID token, verified by Cloud Run IAM on `tahub-worker`
+        (`roles/run.invoker`). Callers: the Cloud Tasks queue service account
+        (`runParseJob`), the Cloud Scheduler service account (`runMaintenance`), and
+        the CI deploy identity through Workload Identity Federation for manual staging
+        runs (G2-18 rename from `oidcFromCloudTasks`).
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TalentId:
+      name: talentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ParseItemId:
+      name: parseItemId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` with `details.fields`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthenticated:
+      description: '`UNAUTHENTICATED` — no session, session expired (23:59 local / 12 h) or user deactivated.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: '`FORBIDDEN` — Admin-only operation (BE-003 AC1).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: '`NOT_FOUND`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    VersionConflict:
+      description: '`VERSION_CONFLICT` — `details.current` says who changed it and when.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServiceUnavailable:
+      description: |
+        `SERVICE_UNAVAILABLE` — the database is unreachable or suspended (for example the
+        Neon Free quota is used up: SQLSTATE 53000), or a busy combine slot. Retry later;
+        Admins have been alerted (ADR-0012, Q-049). `details.retryable` is true.
+      headers:
+        Retry-After:
+          required: true
+          description: Seconds to wait before the one automatic retry. Always 60 in M1 (FE-020 AC7, Default (CTO)).
+          schema: { type: integer, minimum: 1, example: 60 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    DuplicateOrConflict:
+      description: |
+        `DUPLICATE_DECISION_REQUIRED` (details.matches = all current matches) or
+        `VERSION_CONFLICT` (details.current) or `INVALID_STATE` (item not in the
+        required status).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # ------------------------------------------------------------ errors & paging
+    Error:
+      type: object
+      required: [code, message_vi, message_en]
+      description: |
+        `details` is typed by `code` (G2-03): the `anyOf` gives the generated FE types,
+        and the `allOf` of if/then rules makes `details` required and exact for
+        `VALIDATION_FAILED`, `VERSION_CONFLICT`, `DUPLICATE_DECISION_REQUIRED`,
+        `SERVICE_UNAVAILABLE` and `IMAGE_TOO_LARGE`, and exact when present for
+        `UPLOAD_UNREADABLE`. Every other code may carry a free `details` object (or none).
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message_vi: { type: string }
+        message_en: { type: string }
+        details:
+          anyOf:
+            - $ref: '#/components/schemas/ErrorDetailsValidation'
+            - $ref: '#/components/schemas/ErrorDetailsVersionConflict'
+            - $ref: '#/components/schemas/ErrorDetailsDuplicates'
+            - $ref: '#/components/schemas/ErrorDetailsRetry'
+            - $ref: '#/components/schemas/ErrorDetailsPhoto'
+            - type: object
+        requestId: { type: string, description: Echo of X-Request-Id for support. }
+      allOf:
+        - if: { required: [code], properties: { code: { const: VALIDATION_FAILED } } }
+          then: { required: [details], properties: { details: { $ref: '#/components/schemas/ErrorDetailsValidation' } } }
+        - if: { required: [code], properties: { code: { const: VERSION_CONFLICT } } }
+          then: { required: [details], properties: { details: { $ref: '#/components/schemas/ErrorDetailsVersionConflict' } } }
+        - if: { required: [code], properties: { code: { const: DUPLICATE_DECISION_REQUIRED } } }
+          then: { required: [details], properties: { details: { $ref: '#/components/schemas/ErrorDetailsDuplicates' } } }
+        - if: { required: [code], properties: { code: { const: SERVICE_UNAVAILABLE } } }
+          then: { required: [details], properties: { details: { $ref: '#/components/schemas/ErrorDetailsRetry' } } }
+        - if: { required: [code], properties: { code: { const: IMAGE_TOO_LARGE } } }
+          then: { required: [details], properties: { details: { $ref: '#/components/schemas/ErrorDetailsPhoto', required: [photoIndex, megapixels] } } }
+        - if: { required: [code, details], properties: { code: { const: UPLOAD_UNREADABLE } } }
+          then: { properties: { details: { $ref: '#/components/schemas/ErrorDetailsPhoto' } } }
+      examples:
+        - { code: VALIDATION_FAILED, message_vi: Dữ liệu không hợp lệ., message_en: Invalid input., details: { fields: [ { path: 'talent.contacts[0].value', rule: phone_invalid } ] }, requestId: req-1 }
+        - { code: VALIDATION_FAILED, message_vi: Hồ sơ được chọn để gộp không nằm trong danh sách trùng., message_en: The talent chosen for the merge is not one of the possible duplicates., details: { fields: [ { path: duplicateDecision.mergeIntoTalentId, rule: merge_target_not_a_match } ] } }
+        - { code: UNAUTHENTICATED, message_vi: Vui lòng đăng nhập., message_en: Please sign in. }
+        - { code: FORBIDDEN, message_vi: Bạn không có quyền., message_en: You do not have permission. }
+        - { code: NOT_FOUND, message_vi: Không tìm thấy., message_en: Not found. }
+        - { code: LINK_INVALID, message_vi: Liên kết không hợp lệ hoặc đã hết hạn., message_en: The link is invalid or has expired. }
+        - { code: EMAIL_ALREADY_EXISTS, message_vi: Email đã tồn tại., message_en: This email already exists. }
+        - { code: LAST_ADMIN, message_vi: Phải còn ít nhất một Admin., message_en: At least one active Admin must remain. }
+        - { code: VERSION_CONFLICT, message_vi: Dữ liệu đã được người khác thay đổi., message_en: Someone else changed this., details: { current: { version: 4, updatedAt: '2026-12-12T03:00:00Z', updatedBy: { id: 6f1c1e7e-1b7a-4a39-9c51-0d2f1b5d2a11, displayName: Test User } } } }
+        - { code: DUPLICATE_DECISION_REQUIRED, message_vi: Có hồ sơ trùng., message_en: Possible duplicates found., details: { matches: [ { talentId: 0b7f2b8e-3e8a-4f63-a1f2-6d6c8c1c2b33, fullName: Nguyễn Văn A, matchedOn: [ { type: phone, value: '+84900000001' } ] } ] } }
+        - { code: INVALID_STATE, message_vi: Trạng thái không cho phép thao tác này., message_en: The item is not in a state that allows this. }
+        - { code: VALUE_IN_USE, message_vi: Giá trị đang được dùng., message_en: This value is in use. }
+        - { code: UPLOAD_TYPE_NOT_ALLOWED, message_vi: Loại tệp không được phép., message_en: File type not allowed. }
+        - { code: UPLOAD_TOO_LARGE, message_vi: Tệp lớn hơn 10 MB., message_en: File is larger than 10 MB. }
+        - { code: TOO_MANY_PAGES, message_vi: Tối đa 10 ảnh., message_en: At most 10 photos. }
+        - { code: UPLOAD_INCOMPLETE, message_vi: Tải lên chưa hoàn tất., message_en: Upload is incomplete. }
+        - { code: UPLOAD_EXPIRED, message_vi: Phiên tải lên đã hết hạn., message_en: The upload has expired. }
+        - { code: IMAGE_TOO_LARGE, message_vi: 'Ảnh quá lớn (trên 40 megapixel). Hãy chuyển camera sang chế độ chụp thường và chụp lại.', message_en: 'Photo is too large (over 40 megapixels). Switch the camera to its normal photo mode and retake it.', details: { photoIndex: 1, megapixels: 48.0 } }
+        - { code: UPLOAD_UNREADABLE, message_vi: Không đọc được ảnh, hãy chụp lại., message_en: The photo cannot be read; please take it again., details: { photoIndex: 2 } }
+        - { code: UPLOAD_UNREADABLE, message_vi: Không đọc được ảnh, hãy chụp lại., message_en: The photo cannot be read; please take it again. }
+        - { code: SERVICE_UNAVAILABLE, message_vi: Hệ thống tạm thời không khả dụng., message_en: The system is temporarily unavailable., details: { retryable: true } }
+        - { code: INTERNAL_ERROR, message_vi: Lỗi hệ thống., message_en: Internal error., requestId: req-2 }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - NOT_FOUND
+        - LINK_INVALID
+        - EMAIL_ALREADY_EXISTS
+        - LAST_ADMIN
+        - VERSION_CONFLICT
+        - DUPLICATE_DECISION_REQUIRED
+        - INVALID_STATE
+        - VALUE_IN_USE
+        - UPLOAD_TYPE_NOT_ALLOWED
+        - UPLOAD_TOO_LARGE
+        - TOO_MANY_PAGES
+        - UPLOAD_INCOMPLETE
+        - UPLOAD_EXPIRED
+        - IMAGE_TOO_LARGE
+        - UPLOAD_UNREADABLE
+        - SERVICE_UNAVAILABLE
+        - INTERNAL_ERROR
+    ErrorDetailsValidation:
+      type: object
+      required: [fields]
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [path, rule]
+            properties:
+              path: { type: string, example: 'talent.contacts[0].value' }
+              rule: { type: string, example: phone_invalid }
+    ErrorDetailsVersionConflict:
+      type: object
+      required: [current]
+      properties:
+        current:
+          type: object
+          required: [version, updatedAt]
+          properties:
+            version: { type: integer }
+            status: { type: string, description: For parse items, the current status (e.g. APPROVED, RESOLVED_MANUALLY). }
+            updatedAt: { type: string, format: date-time }
+            updatedBy: { $ref: '#/components/schemas/UserRef' }
+    ErrorDetailsDuplicates:
+      type: object
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DuplicateMatch' }
+    ErrorDetailsRetry:
+      type: object
+      required: [retryable]
+      properties:
+        retryable: { type: boolean }
+        reason: { type: string, enum: [DATABASE_UNAVAILABLE, DATABASE_QUOTA, BUSY] }
+    ErrorDetailsPhoto:
+      type: object
+      description: |
+        Which photo of a capture was refused (FE-020 AC6, R2-10). `photoIndex` is the
+        0-based index into `files[]` of `createCvUpload` (= `UploadTarget.index`, TA's page
+        order). Required with `megapixels` for `IMAGE_TOO_LARGE`; `photoIndex` alone for
+        an `UPLOAD_UNREADABLE` caused by one photo.
+      required: [photoIndex]
+      properties:
+        photoIndex: { type: integer, minimum: 0, maximum: 9 }
+        megapixels: { type: number, minimum: 0, description: 'Width × height / 1 000 000, read from the image header.' }
+    PageMeta:
+      type: object
+      required: [page, pageSize, total]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+
+    # ------------------------------------------------------------ users & session
+    Role:
+      type: string
+      enum: [ADMIN, RECRUITER]
+    UserStatus:
+      type: string
+      enum: [invited, active, deactivated]
+    Language:
+      type: string
+      enum: [vi, en]
+    UserRef:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+    User:
+      type: object
+      required: [id, email, displayName, role, status, language, version, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        language: { $ref: '#/components/schemas/Language' }
+        lastSignInAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        expiresAt: { type: string, format: date-time }
+
+    # ------------------------------------------------------------ talents
+    ReviewStatus:
+      type: string
+      enum: [checked, unchecked]
+    ConsentStatus:
+      type: string
+      enum: [given, unknown, withdrawn]
+    ConsentSource:
+      type: string
+      enum: [job_portal, email, form, other]
+    Gender:
+      type: string
+      enum: [male, female, unspecified]
+    DatePrecision:
+      type: string
+      enum: [day, month, year, unknown]
+    EducationLevel:
+      type: string
+      description: Enum from data-discovery §2 (Q-028).
+      enum: [THCS, THPT, TRUNG_CAP, CAO_DANG, DAI_HOC, SAU_DAI_HOC, SHORT_COURSE, OTHER]
+    SkillCategory:
+      type: string
+      enum: [hard, soft, tool, language]
+    ItemKind:
+      type: string
+      enum: [certificate, award]
+    Provenance:
+      type: object
+      description: Where a value came from (BR-010, BE-010).
+      required: [source, at]
+      properties:
+        source: { type: string, enum: [cv_parse, manual, merge] }
+        approvedBy: { $ref: '#/components/schemas/UserRef' }
+        cvFileId: { type: [string, 'null'], format: uuid }
+        at: { type: string, format: date-time }
+    Contact:
+      type: object
+      required: [type, value]
+      properties:
+        id: { type: string, format: uuid, description: Present on existing records; omit to add. }
+        type: { type: string, enum: [phone, email] }
+        value: { type: string, maxLength: 254, description: 'Input: as typed. Output: normalised (E.164 / lower-case), BE-011.' }
+        isPrimary: { type: boolean, default: false }
+    Experience:
+      type: object
+      required: [company]
+      properties:
+        id: { type: string, format: uuid }
+        company: { type: string, maxLength: 200 }
+        title: { type: [string, 'null'], maxLength: 200 }
+        startMonth: { type: [string, 'null'], pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        endMonth: { type: [string, 'null'], pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        datePrecision: { $ref: '#/components/schemas/DatePrecision' }
+        isCurrent: { type: boolean, default: false }
+        bullets:
+          type: array
+          maxItems: 50
+          items: { type: string, maxLength: 1000 }
+    Education:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        level: { $ref: '#/components/schemas/EducationLevel' }
+        school: { type: [string, 'null'], maxLength: 200 }
+        major: { type: [string, 'null'], maxLength: 200 }
+        startMonth: { type: [string, 'null'], pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+        endMonth: { type: [string, 'null'], pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+    Skill:
+      type: object
+      required: [rawText]
+      properties:
+        id: { type: string, format: uuid }
+        rawText: { type: string, maxLength: 200 }
+        canonicalName: { type: [string, 'null'], maxLength: 200 }
+        category: { $ref: '#/components/schemas/SkillCategory' }
+        level: { type: [string, 'null'], maxLength: 100 }
+    TalentItem:
+      type: object
+      required: [kind, name]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/ItemKind' }
+        name: { type: string, maxLength: 300 }
+        issuer: { type: [string, 'null'], maxLength: 200 }
+        year: { type: [integer, 'null'], minimum: 1950, maximum: 2100 }
+    ConsentInput:
+      type: object
+      required: [source]
+      additionalProperties: false
+      properties:
+        source: { $ref: '#/components/schemas/ConsentSource' }
+        grantedDate: { type: string, format: date, description: Defaults to today (Asia/Ho_Chi_Minh). }
+        evidenceNote: { type: [string, 'null'], maxLength: 1000 }
+    ConsentWithdrawalInput:
+      type: object
+      required: [withdrawnDate]
+      additionalProperties: false
+      properties:
+        withdrawnDate: { type: string, format: date }
+        note: { type: [string, 'null'], maxLength: 1000 }
+    Consent:
+      type: object
+      required: [id, purpose, source, grantedDate]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { type: string, const: recruitment }
+        source: { $ref: '#/components/schemas/ConsentSource' }
+        grantedDate: { type: [string, 'null'], format: date }
+        withdrawnDate: { type: [string, 'null'], format: date }
+        evidenceNote: { type: [string, 'null'] }
+    ApplicationInput:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        positionId: { type: [string, 'null'], format: uuid }
+        appliedDate: { type: string, format: date, description: 'Defaults to the upload date (approval/resolve) or today (manual create).' }
+        channelCode: { type: [string, 'null'], description: 'Code from the channel value list; optional (Q-053).' }
+        statusCode: { type: string, description: 'Code from the status value list; default `NEW` (Q-053, D-19).' }
+    Application:
+      type: object
+      required: [id, statusCode, appliedDate]
+      properties:
+        id: { type: string, format: uuid }
+        position: { oneOf: [ { $ref: '#/components/schemas/Position' }, { type: 'null' } ] }
+        appliedDate: { type: string, format: date }
+        channelCode: { type: [string, 'null'] }
+        statusCode: { type: string }
+        cvFileId: { type: [string, 'null'], format: uuid }
+    TalentInput:
+      type: object
+      required: [fullName]
+      additionalProperties: false
+      description: Fields TA can enter or edit (BE-010). No hobbies, bank, social-insurance or health fields (NFR-005, BE-010 AC2).
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        headline: { type: [string, 'null'], maxLength: 300 }
+        summary: { type: [string, 'null'], maxLength: 5000 }
+        birthDate: { type: [string, 'null'], format: date, description: 'With precision month/year, use the 1st day/month.' }
+        birthDatePrecision: { $ref: '#/components/schemas/DatePrecision' }
+        gender: { $ref: '#/components/schemas/Gender' }
+        provinceCode: { type: [string, 'null'] }
+        wardDistrictText: { type: [string, 'null'], maxLength: 300 }
+        locationText: { type: [string, 'null'], maxLength: 500 }
+        selfIntroduction: { type: [string, 'null'], maxLength: 5000 }
+        sourceChannelCode: { type: [string, 'null'] }
+        ownerId: { type: string, format: uuid, description: Defaults to the caller on create. }
+        contacts:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Contact' }
+        experiences:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Experience' }
+        educations:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/Education' }
+        skills:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/Skill' }
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/TalentItem' }
+    TalentPatch:
+      type: object
+      required: [version]
+      additionalProperties: false
+      description: Only present properties change. Arrays replace the whole group.
+      properties:
+        version: { type: integer, minimum: 1 }
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        headline: { type: [string, 'null'], maxLength: 300 }
+        summary: { type: [string, 'null'], maxLength: 5000 }
+        birthDate: { type: [string, 'null'], format: date }
+        birthDatePrecision: { $ref: '#/components/schemas/DatePrecision' }
+        gender: { $ref: '#/components/schemas/Gender' }
+        provinceCode: { type: [string, 'null'] }
+        wardDistrictText: { type: [string, 'null'], maxLength: 300 }
+        locationText: { type: [string, 'null'], maxLength: 500 }
+        selfIntroduction: { type: [string, 'null'], maxLength: 5000 }
+        sourceChannelCode: { type: [string, 'null'] }
+        ownerId: { type: string, format: uuid }
+        contacts: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Contact' } }
+        experiences: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Experience' } }
+        educations: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/Education' } }
+        skills: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/Skill' } }
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/TalentItem' } }
+        applications: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ApplicationInput' } }
+        consentWithdrawal: { $ref: '#/components/schemas/ConsentWithdrawalInput' }
+    TalentSearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        q: { type: string, maxLength: 200, description: 'Name (any diacritics), phone (any BE-011 format) or email. Never logged (redacted like other personal data).' }
+        reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+        page: { type: integer, minimum: 1, default: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    TalentSummary:
+      type: object
+      description: Row of the talent list (FE-010 AC1).
+      required: [id, fullName, reviewStatus, consentStatus, owner, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        headline: { type: [string, 'null'] }
+        primaryPhone: { type: [string, 'null'] }
+        primaryEmail: { type: [string, 'null'] }
+        provinceCode: { type: [string, 'null'] }
+        owner: { $ref: '#/components/schemas/UserRef' }
+        reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+        consentStatus: { $ref: '#/components/schemas/ConsentStatus' }
+        updatedAt: { type: string, format: date-time }
+    Talent:
+      allOf:
+        - $ref: '#/components/schemas/TalentInput'
+        - type: object
+          required: [id, version, owner, reviewStatus, consentStatus, consents, applications, createdAt, updatedAt]
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            owner: { $ref: '#/components/schemas/UserRef' }
+            reviewStatus: { $ref: '#/components/schemas/ReviewStatus' }
+            consentStatus: { $ref: '#/components/schemas/ConsentStatus' }
+            consents:
+              type: array
+              items: { $ref: '#/components/schemas/Consent' }
+            applications:
+              type: array
+              items: { $ref: '#/components/schemas/Application' }
+            provenance:
+              type: object
+              description: Field name → provenance.
+              additionalProperties: { $ref: '#/components/schemas/Provenance' }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            updatedBy: { $ref: '#/components/schemas/UserRef' }
+    HistoryEntry:
+      type: object
+      required: [id, at, actor, action]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actor: { $ref: '#/components/schemas/UserRef' }
+        action: { type: string, enum: [create, update, merge, owner_change, consent_withdrawal, approve, resolve_manually] }
+        field: { type: [string, 'null'], example: 'contacts[1].value' }
+        oldValue: { description: JSON value before. }
+        newValue: { description: JSON value after. }
+
+    # ------------------------------------------------------------ duplicates
+    DuplicateMatch:
+      type: object
+      required: [talentId, fullName, matchedOn]
+      properties:
+        talentId: { type: string, format: uuid }
+        fullName: { type: string }
+        primaryPhone: { type: [string, 'null'] }
+        primaryEmail: { type: [string, 'null'] }
+        matchedOn:
+          type: array
+          items:
+            type: object
+            required: [type, value]
+            properties:
+              type: { type: string, enum: [phone, email] }
+              value: { type: string }
+        updatedAt: { type: string, format: date-time }
+    DuplicateDecision:
+      type: object
+      required: [decision, acknowledgedMatchIds]
+      additionalProperties: false
+      description: |
+        TA's choice for the listed matches (BE-035). `acknowledgedMatchIds` must equal the
+        current match set at save time, otherwise 409 DUPLICATE_DECISION_REQUIRED again
+        (covers a talent created between parse and approval, BE-035 AC3). MERGE adds the
+        application + CV to `mergeIntoTalentId` and applies the fields listed in
+        `takeFields` from the submitted data (FE-021 AC3). When several talents match
+        (Q-054): TA picks exactly one of them as `mergeIntoTalentId`; the other matches stay
+        separate and are not changed (no talent↔talent merge in M1). `mergeIntoTalentId` is
+        required for MERGE and must be in the current match set, otherwise 400
+        `VALIDATION_FAILED` (`merge_target_missing` / `merge_target_not_a_match`, BE-035
+        AC1, Default (CTO)).
+      properties:
+        decision: { type: string, enum: [MERGE, KEEP_SEPARATE] }
+        acknowledgedMatchIds:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+        mergeIntoTalentId: { type: string, format: uuid }
+        mergeIntoVersion: { type: integer, description: Version of the merge target the TA saw. }
+        takeFields:
+          type: array
+          description: Top-level TalentInput property names whose submitted value replaces the target's; repeating groups are appended (contacts de-duplicated by normalised value).
+          items: { type: string }
+
+    # ------------------------------------------------------------ positions & lists
+    CodeMeaning:
+      type: object
+      required: [code, meaning]
+      properties:
+        code: { type: string, example: CVCC }
+        meaning: { type: string, example: Chuyên viên cao cấp }
+    Position:
+      type: object
+      required: [id, levelCode, title, version]
+      properties:
+        id: { type: string, format: uuid }
+        levelCode: { type: string, example: CVCC }
+        departmentCode: { type: [string, 'null'], example: KTQT }
+        title: { type: string, example: Chuyên viên cao cấp Kế toán quản trị }
+        version: { type: integer }
+    PositionInput:
+      type: object
+      required: [levelCode, title]
+      additionalProperties: false
+      properties:
+        levelCode: { type: string, maxLength: 20 }
+        departmentCode: { type: [string, 'null'], maxLength: 20 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        version: { type: integer, minimum: 1, description: Required when editing. }
+    ValueListItem:
+      type: object
+      required: [code, label_vi, label_en, hidden, inUse]
+      properties:
+        code: { type: string, example: NOT_DECIDED }
+        label_vi: { type: string, example: Chưa quyết định }
+        label_en: { type: string, example: Not decided }
+        hidden: { type: boolean }
+        inUse: { type: boolean }
+        sortOrder: { type: integer }
+    ValueListItemInput:
+      type: object
+      required: [code, label_vi, label_en]
+      additionalProperties: false
+      properties:
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,39}$' }
+        label_vi: { type: string, minLength: 1, maxLength: 100 }
+        label_en: { type: string, minLength: 1, maxLength: 100 }
+        hidden: { type: boolean, default: false }
+    ValueList:
+      type: object
+      required: [kind, version, values]
+      properties:
+        kind: { type: string, enum: [status, channel] }
+        version: { type: integer }
+        values:
+          type: array
+          items: { $ref: '#/components/schemas/ValueListItem' }
+    Province:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string, example: Thành phố Hồ Chí Minh }
+
+    # ------------------------------------------------------------ uploads
+    AllowedMimeType:
+      type: string
+      enum:
+        - application/pdf
+        - application/msword
+        - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+        - image/jpeg
+        - image/png
+        - image/heic
+        - image/heif
+      description: |
+        The allowed types (BE-030). Used as documentation and by the backend check; the
+        request field `mimeType` is a plain string so that a type outside this list gets
+        the specific 400 `UPLOAD_TYPE_NOT_ALLOWED`, not a schema error (G2-19). An empty
+        string means "browser did not say"; the backend then maps the extension
+        (.pdf .doc .docx .jpg .jpeg .png .heic .heif).
+    CreateUploadRequest:
+      type: object
+      required: [kind, files, consentSource]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [document, photos]
+          description: '`document` = exactly one PDF/DOC/DOCX/image file; `photos` = 1–10 photos of one paper CV in page order (BR-014).'
+        files:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: 'Structural bound only (50). The 10-photo / 1-document rule answers 400 `TOO_MANY_PAGES`.'
+          items:
+            type: object
+            required: [fileName, mimeType, sizeBytes]
+            additionalProperties: false
+            properties:
+              fileName: { type: string, maxLength: 255, description: 'Display only; never used in storage keys (keys are generated).' }
+              mimeType:
+                description: 'Browser `File.type`, or "" when empty. Allowed values are `AllowedMimeType`; any other string → 400 `UPLOAD_TYPE_NOT_ALLOWED`.'
+                anyOf:
+                  - $ref: '#/components/schemas/AllowedMimeType'
+                  - { type: string, maxLength: 127 }
+              sizeBytes: { type: integer, minimum: 1, description: 'Above 10,485,760 → 400 `UPLOAD_TOO_LARGE`.' }
+        consentSource: { $ref: '#/components/schemas/ConsentSource' }
+    UploadTarget:
+      type: object
+      required: [index, method, url, headers, expiresAt]
+      properties:
+        index: { type: integer, minimum: 0 }
+        method: { type: string, const: PUT }
+        url: { type: string, format: uri, description: Presigned R2 S3-API URL (incoming area). }
+        headers:
+          type: object
+          description: |
+            Signed headers. The browser sends `Content-Type` exactly as returned.
+            `Content-Length` is listed for information only: it is a forbidden header in
+            browser `fetch`, so the browser sets it from the body; sending the unmodified
+            `File` makes it equal to the signed, declared `sizeBytes` (G2-19).
+          additionalProperties: { type: string }
+        expiresAt: { type: string, format: date-time }
+    CreateUploadResponse:
+      type: object
+      required: [uploadId, targets, expiresAt]
+      properties:
+        uploadId: { type: string, format: uuid }
+        targets:
+          type: array
+          items: { $ref: '#/components/schemas/UploadTarget' }
+        expiresAt: { type: string, format: date-time, description: Upload must be completed before this (24 h). }
+    CompleteUploadResponse:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [PROCESSING, DUPLICATE_FILE] }
+        parseItemId: { type: string, format: uuid, description: New item (PROCESSING) or the existing item for a duplicate file. }
+        cvFileId: { type: string, format: uuid }
+        existingTalentId: { type: [string, 'null'], format: uuid, description: Set when the duplicate file already belongs to a talent. }
+        existingStatus: { $ref: '#/components/schemas/ParseStatus' }
+
+    # ------------------------------------------------------------ parse items
+    ParseStatus:
+      type: string
+      enum: [PROCESSING, PARSED, FAILED, APPROVED, RESOLVED_MANUALLY]
+    FailedReasonCode:
+      type: string
+      enum: [FILE_UNREADABLE, FILE_TOO_LONG, PARSER_ERROR, NAME_MISSING, CONTACT_MISSING]
+      description: |
+        BE-032. `FILE_TOO_LONG` = a PDF (or converted DOC/DOCX) with more than 20 pages
+        (Q-052, BE-032 AC4); TA enters it by hand. A file that hits a conversion/OCR time
+        or memory limit, or a bomb limit, is `FILE_UNREADABLE` (deterministic, not
+        retried); `PARSER_ERROR` is for unexpected failures after 3 attempts and for the
+        5-minute stuck rule (ADR-0009, ADR-0011).
+    FailedReason:
+      type: object
+      required: [code, message_vi, message_en]
+      properties:
+        code: { $ref: '#/components/schemas/FailedReasonCode' }
+        message_vi: { type: string }
+        message_en: { type: string }
+    CvFileInfo:
+      type: object
+      required: [id, mimeType, sizeBytes, pages]
+      properties:
+        id: { type: string, format: uuid }
+        originalFileName: { type: [string, 'null'] }
+        mimeType: { type: string }
+        sizeBytes: { type: integer }
+        pages: { type: [integer, 'null'] }
+        hasTextLayer: { type: [boolean, 'null'] }
+    TalentDraft:
+      type: object
+      description: Fields extracted by the parser (not talent data, CONTEXT "Draft"). Same shape as TalentInput but every field optional.
+      properties:
+        fullName: { type: [string, 'null'] }
+        headline: { type: [string, 'null'] }
+        summary: { type: [string, 'null'] }
+        birthDate: { type: [string, 'null'], format: date }
+        birthDatePrecision: { $ref: '#/components/schemas/DatePrecision' }
+        gender: { $ref: '#/components/schemas/Gender' }
+        provinceCode: { type: [string, 'null'] }
+        wardDistrictText: { type: [string, 'null'] }
+        locationText: { type: [string, 'null'] }
+        contacts: { type: array, items: { $ref: '#/components/schemas/Contact' } }
+        experiences: { type: array, items: { $ref: '#/components/schemas/Experience' } }
+        educations: { type: array, items: { $ref: '#/components/schemas/Education' } }
+        skills: { type: array, items: { $ref: '#/components/schemas/Skill' } }
+        items: { type: array, items: { $ref: '#/components/schemas/TalentItem' } }
+    ParseItemSummary:
+      type: object
+      required: [id, status, createdAt, uploadedBy, version, pagesRead, totalPages]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ParseStatus' }
+        draftFullName: { type: [string, 'null'] }
+        reasons:
+          type: array
+          items: { $ref: '#/components/schemas/FailedReason' }
+        hasPossibleDuplicates: { type: boolean }
+        pagesRead: { type: [integer, 'null'], minimum: 0, description: 'Same as `ParseItem.pagesRead`: required, null while `PROCESSING` or when the pages could not be counted (G2 review 3, R3-03).' }
+        totalPages: { type: [integer, 'null'], minimum: 0, description: 'Same as `ParseItem.totalPages`: required, nullable (R3-03).' }
+        uploadedBy: { $ref: '#/components/schemas/UserRef' }
+        createdAt: { type: string, format: date-time }
+        version: { type: integer }
+    ParseItem:
+      type: object
+      required: [id, status, version, cvFile, reasons, consentDefault, possibleDuplicates, uploadedBy, createdAt, pagesRead, totalPages]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ParseStatus' }
+        version: { type: integer }
+        cvFile: { $ref: '#/components/schemas/CvFileInfo' }
+        totalPages:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Page count of the CV file the parser worked on (equals `cvFile.pages`). Null while
+            `PROCESSING` and when the file failed before its pages could be counted
+            (e.g. `FILE_UNREADABLE` on open).
+        pagesRead:
+          type: [integer, 'null']
+          minimum: 0
+          description: |
+            Pages whose text the parser used, `pagesRead <= totalPages` (FE-021 AC4, Q-056,
+            ADR-0009). Equal to `totalPages` when every page was read (text layer, DOC/DOCX,
+            or OCR that finished); lower when OCR stopped at the time budget. Null exactly
+            when `totalPages` is null. Stored in the same transaction as the result (T-035,
+            T-037). The review screen shows "Only pages 1–N were read; check the rest by
+            hand" ("Only page 1 was read…" when N = 1) when `pagesRead < totalPages`. A page
+            count, not personal data.
+        reasons:
+          type: array
+          description: Non-empty only for FAILED.
+          items: { $ref: '#/components/schemas/FailedReason' }
+        draft: { oneOf: [ { $ref: '#/components/schemas/TalentDraft' }, { type: 'null' } ] }
+        consentDefault:
+          type: object
+          required: [source]
+          description: Consent source chosen at upload (default job_portal, Q-036).
+          properties:
+            source: { $ref: '#/components/schemas/ConsentSource' }
+        possibleDuplicates:
+          type: array
+          items: { $ref: '#/components/schemas/DuplicateMatch' }
+        uploadedBy: { $ref: '#/components/schemas/UserRef' }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        resolvedBy: { oneOf: [ { $ref: '#/components/schemas/UserRef' }, { type: 'null' } ] }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        talentId: { type: [string, 'null'], format: uuid, description: Set once APPROVED or RESOLVED_MANUALLY. }
+    ApproveParseItemRequest:
+      type: object
+      required: [version, talent, consent]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: Parse item version the TA reviewed. }
+        talent: { $ref: '#/components/schemas/TalentInput' }
+        consent: { $ref: '#/components/schemas/ConsentInput' }
+        application: { $ref: '#/components/schemas/ApplicationInput' }
+        duplicateDecision: { $ref: '#/components/schemas/DuplicateDecision' }
+    ResolveParseItemRequest:
+      type: object
+      required: [version, talent, consent]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        talent: { $ref: '#/components/schemas/TalentInput' }
+        consent: { $ref: '#/components/schemas/ConsentInput' }
+        application: { $ref: '#/components/schemas/ApplicationInput' }
+        duplicateDecision: { $ref: '#/components/schemas/DuplicateDecision' }
+    ParseItemOutcome:
+      type: object
+      required: [parseItemId, status, talentId, merged]
+      properties:
+        parseItemId: { type: string, format: uuid }
+        status: { type: string, enum: [APPROVED, RESOLVED_MANUALLY] }
+        talentId: { type: string, format: uuid }
+        merged: { type: boolean }
+
+    # ------------------------------------------------------------ files & usage
+    CvFileLink:
+      type: object
+      required: [previewable]
+      properties:
+        url: { type: [string, 'null'], format: uri, description: Presigned GET, ~5 minutes. Null when nothing can be served. }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        rendition: { type: string, enum: [original, pdf] }
+        mimeType: { type: string }
+        previewable: { type: boolean, description: False → FE shows "file cannot be previewed" (BE-034 AC2). }
+    UsageMeter:
+      type: object
+      required: [usedBytes, limitBytes, ratio, warning]
+      properties:
+        usedBytes: { type: integer }
+        limitBytes: { type: integer, description: Free limit from configuration (ADR-0004/0005; D-15). }
+        ratio: { type: number, minimum: 0 }
+        warning: { type: boolean, description: True at ratio >= 0.8. }
+    Usage:
+      type: object
+      required: [database, storage, measuredAt]
+      properties:
+        database: { $ref: '#/components/schemas/UsageMeter' }
+        storage:
+          allOf:
+            - $ref: '#/components/schemas/UsageMeter'
+            - type: object
+              properties:
+                breakdown:
+                  type: object
+                  properties:
+                    cvFilesBytes: { type: integer }
+                    backupsBytes: { type: integer }
+                    incomingBytes: { type: integer }
+        lastBackupAt: { type: [string, 'null'], format: date-time }
+        measuredAt: { type: string, format: date-time }

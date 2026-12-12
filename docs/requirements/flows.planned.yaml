@@ -1,0 +1,159 @@
+# Machine-readable twin of interactions.md (round 3). One step per numbered step there, same IDs.
+# Format: docs/harness/WORKFLOW-GRAPH.md §1. operationId values are filled by Agent 3 from contracts/openapi.yaml.
+flows:
+  - id: INT-001
+    name: Sign in
+    requirements: [BR-004, BE-002, FE-002]
+    steps:
+      - { id: INT-001.1, actor: User, action: "Enter email", from: FE, to: FE }
+      - { id: INT-001.2, action: "Request sign-in link", from: FE, to: BE, operationId: requestSignInLink }
+      - { id: INT-001.3, action: "Send link email", from: BE, to: EMAIL, external: true }
+      - { id: INT-001.4, actor: User, action: "Open link and see Sign in button", from: FE, to: FE }
+      - { id: INT-001.5, action: "Confirm link and create session", from: FE, to: BE, operationId: confirmSignInLink }
+      - { id: INT-001.5x, action: "Link invalid, offer new link", from: BE, to: FE, branch: true }
+    branches:
+      - { from: INT-001.5, to: INT-001.5x, label: Link invalid, expired or used }
+      - { from: INT-001.5x, to: INT-001.1, label: Send a new link }
+
+  - id: INT-002
+    name: Sign out
+    requirements: [BE-002, FE-002]
+    steps:
+      - { id: INT-002.1, action: "Sign out", from: FE, to: BE, operationId: signOut }
+
+  - id: INT-003
+    name: Admin manages users
+    requirements: [BR-001, BE-001, FE-003]
+    steps:
+      - { id: INT-003.1, action: "List users", from: FE, to: BE, operationId: listUsers }
+      - { id: INT-003.2, action: "Invite user", from: FE, to: BE, operationId: inviteUser }
+      - { id: INT-003.3, action: "Send first sign-in link", from: BE, to: EMAIL, external: true }
+      - { id: INT-003.4, action: "Change role or status", from: FE, to: BE, operationId: updateUser }
+      - { id: INT-003.4x, action: "Reject removing last Admin", from: BE, to: FE, branch: true }
+    branches:
+      - { from: INT-003.4, to: INT-003.4x, label: Would leave no active Admin }
+
+  - id: INT-004
+    name: Find and edit a talent
+    requirements: [BR-003, BE-012, BE-013, FE-010, FE-011]
+    steps:
+      - { id: INT-004.1, action: "List and search talents", from: FE, to: BE, operationId: listTalents }
+      - { id: INT-004.2, action: "Open talent", from: FE, to: BE, operationId: getTalent }
+      - { id: INT-004.3, action: "Save changes with version", from: FE, to: BE, operationId: updateTalent }
+      - { id: INT-004.3x, action: "Version conflict, ask to reload", from: BE, to: FE, branch: true }
+      - { id: INT-004.4, action: "Open history tab", from: FE, to: BE, operationId: "listTalentHistory" }
+      - { id: INT-004.5, action: "Load users for owner picker", from: FE, to: BE, operationId: "listUsers" }
+    branches:
+      - { from: INT-004.3, to: INT-004.3x, label: Stale version }
+
+  - id: INT-005
+    name: Create a talent manually
+    requirements: [BE-012, BE-035, FE-012]
+    steps:
+      - { id: INT-005.1, action: "Create talent", from: FE, to: BE, operationId: createTalent }
+      - { id: INT-005.1d, action: "Possible duplicates returned", from: BE, to: FE, branch: true }
+      - { id: INT-005.2, actor: TA, action: "Create with duplicate decision", from: FE, to: BE, operationId: createTalent }
+    branches:
+      - { from: INT-005.1, to: INT-005.1d, label: Phone or email matches }
+      - { from: INT-005.1d, to: INT-005.2, label: TA decides }
+
+  - id: INT-006
+    name: Upload CV or photos and parse
+    requirements: [BR-006, BE-030, BE-031, BE-032, BE-042, FE-020]
+    steps:
+      - { id: INT-006.1, actor: TA, action: "Choose file or take photos", from: FE, to: FE }
+      - { id: INT-006.2, action: "Create upload", from: FE, to: BE, operationId: createCvUpload }
+      - { id: INT-006.2x, action: "Type or size rejected", from: BE, to: FE, branch: true }
+      - { id: INT-006.3, action: "Upload bytes", from: FE, to: STORAGE, external: true }
+      - { id: INT-006.4, action: "Complete upload and enqueue parse", from: FE, to: BE, operationId: completeCvUpload }
+      - { id: INT-006.4r, action: "Real type rejected, incoming object deleted", from: BE, to: FE, branch: true }
+      - { id: INT-006.4s, action: "Same file already uploaded, incoming object deleted", from: BE, to: FE, branch: true }
+      - { id: INT-006.5, action: "Run parse job", from: QUEUE, to: BE, external: true, operationId: "runParseJob" }
+      - { id: INT-006.5p, action: "Draft appears in review queue", from: BE, to: BE, branch: true }
+      - { id: INT-006.5f, action: "Item appears in failed list", from: BE, to: BE, branch: true }
+      - { id: INT-006.6, action: "Poll parse status", from: FE, to: BE, repeat: true, operationId: getParseItem }
+    branches:
+      - { from: INT-006.2, to: INT-006.2x, label: Not allowed }
+      - { from: INT-006.4, to: INT-006.4r, label: Real type not allowed }
+      - { from: INT-006.4, to: INT-006.4s, label: Same SHA-256 }
+      - { from: INT-006.5, to: INT-006.5p, label: PARSED }
+      - { from: INT-006.5, to: INT-006.5f, label: FAILED }
+      - { from: INT-006.5p, to: INT-007.1, label: Continue in review queue }
+      - { from: INT-006.5f, to: INT-008.1, label: Continue in failed list }
+
+  - id: INT-007
+    name: Review and approve a parsed draft
+    requirements: [BR-006, BR-008, BE-033, BE-035, FE-021]
+    steps:
+      - { id: INT-007.1, action: "List parsed drafts", from: FE, to: BE, operationId: listParseItems }
+      - { id: INT-007.2, action: "Open draft", from: FE, to: BE, operationId: getParseItem }
+      - { id: INT-007.3, action: "Get CV preview link", from: FE, to: BE, operationId: getCvFileLink }
+      - { id: INT-007.4, actor: TA, action: "Approve", from: FE, to: BE, operationId: approveParseItem }
+      - { id: INT-007.4d, action: "Duplicate decision required", from: BE, to: FE, branch: true }
+      - { id: INT-007.4v, action: "Already approved by someone else", from: BE, to: FE, branch: true }
+      - { id: INT-007.2b, actor: TA, action: "Back, draft stays in queue", from: FE, to: FE, branch: true }
+    branches:
+      - { from: INT-007.4, to: INT-007.4d, label: Matches and no decision }
+      - { from: INT-007.4d, to: INT-007.4, label: TA chooses merge or keep separate }
+      - { from: INT-007.4, to: INT-007.4v, label: Stale version }
+      - { from: INT-007.2, to: INT-007.2b, label: TA presses Back before approving }
+
+  - id: INT-008
+    name: Resolve a FAILED item by hand
+    requirements: [BR-007, BE-032, BE-034, BE-035, FE-022]
+    steps:
+      - { id: INT-008.1, action: "List FAILED items", from: FE, to: BE, operationId: listParseItems }
+      - { id: INT-008.2, action: "Get file link", from: FE, to: BE, operationId: getCvFileLink }
+      - { id: INT-008.3, actor: TA, action: "Enter data and save with version", from: FE, to: BE, operationId: resolveParseItemManually }
+      - { id: INT-008.3d, action: "Duplicate decision required", from: BE, to: FE, branch: true }
+      - { id: INT-008.3v, action: "Already resolved by someone else", from: BE, to: FE, branch: true }
+    branches:
+      - { from: INT-008.3, to: INT-008.3d, label: Phone or email matches }
+      - { from: INT-008.3d, to: INT-008.3, label: TA chooses merge or keep separate }
+      - { from: INT-008.3, to: INT-008.3v, label: Stale version }
+
+  - id: INT-009
+    name: Admin permanently deletes a talent
+    requirements: [BR-002, BE-014, FE-011]
+    steps:
+      - { id: INT-009.1, actor: Admin, action: "Confirm delete", from: FE, to: BE, operationId: deleteTalent }
+      - { id: INT-009.2, action: "Delete CV files", from: BE, to: STORAGE, external: true }
+      - { id: INT-009.3, action: "Delete rows and history values, write audit", from: BE, to: BE }
+
+  - id: INT-010
+    name: Positions and value lists
+    requirements: [BE-020, BE-010, FE-030, FE-040]
+    steps:
+      - { id: INT-010.0, action: "Load value lists and provinces", from: FE, to: BE, ambient: true, operationId: "listValueLists", extraOperationIds: ["listProvinces"] }
+      - { id: INT-010.1, action: "List positions", from: FE, to: BE, ambient: true, operationId: listPositions }
+      - { id: INT-010.2, actor: Admin, action: "Add or edit position", from: FE, to: BE, operationId: upsertPosition }
+      - { id: INT-010.3, actor: Admin, action: "Edit status or channel list", from: FE, to: BE, operationId: updateValueList }
+
+  - id: INT-011
+    name: Settings, language and usage
+    requirements: [FE-001, BE-044, FE-040]
+    steps:
+      - { id: INT-011.1, action: "Save language preference", from: FE, to: BE, operationId: updateMyPreferences }
+      - { id: INT-011.2, actor: Admin, action: "Get usage", from: FE, to: BE, operationId: getUsage }
+
+  - id: INT-012
+    name: Open the app and restore session
+    requirements: [BE-002, FE-002, FE-001]
+    steps:
+      - { id: INT-012.1, action: "Get current session", from: FE, to: BE, ambient: true, operationId: "getCurrentSession" }
+      - { id: INT-012.1x, action: "No session, show sign-in", from: BE, to: FE, branch: true }
+    branches:
+      - { from: INT-012.1, to: INT-012.1x, label: 401 }
+      - { from: INT-012.1x, to: INT-001.1, label: Go to sign-in }
+
+  - id: INT-013
+    name: Health check
+    requirements: [NFR-006]
+    steps:
+      - { id: INT-013.1, actor: Monitor, action: "Health check (no database call)", from: MONITOR, to: BE, operationId: "getHealth" }
+
+  - id: INT-014
+    name: Scheduled maintenance
+    requirements: [BE-032, BE-030, BE-044]
+    steps:
+      - { id: INT-014.1, action: "Hourly: incoming cleanup; daily: stuck-item sweep", from: SCHEDULER, to: BE, external: true, operationId: "runMaintenance" }
