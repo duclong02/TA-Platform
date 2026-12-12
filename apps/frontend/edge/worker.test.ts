@@ -13,7 +13,7 @@ import { ROUTE_TEMPLATES, routeTemplate } from './routes';
 
 const SECRET = 'synthetic-proxy-secret';
 const ORIGIN = 'https://tahub-api.example.test';
-const TALENT_ID = '3f0c1d2e-4b5a-4c6d-8e7f-001122334455';
+const TALENT_ID = '3f0c1d2e-4b5a-4c6d-8e7f-a1b2c3d4e5f6';
 const CANARY = 'canary-Nguyễn-user@example.test';
 
 function setup(

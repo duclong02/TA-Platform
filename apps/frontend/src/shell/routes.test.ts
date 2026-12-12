@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildHref } from './routes';
 
-const ID = '3f0c1d2e-4b5a-4c6d-8e7f-001122334455';
+const ID = '3f0c1d2e-4b5a-4c6d-8e7f-a1b2c3d4e5f6';
 
 describe('shell routes: buildHref', () => {
   it('puts a record id in the query string of a static path', () => {

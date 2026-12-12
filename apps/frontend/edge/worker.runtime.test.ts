@@ -64,7 +64,7 @@ afterAll(async () => {
 describe('edge runtime (workerd)', () => {
   it('serves static pages and SPA deep links without running the script', async () => {
     harness.clearLogs();
-    for (const path of ['/', '/health', '/talents/view?id=3f0c1d2e-4b5a-4c6d-8e7f-001122334455']) {
+    for (const path of ['/', '/health', '/talents/view?id=3f0c1d2e-4b5a-4c6d-8e7f-a1b2c3d4e5f6']) {
       const res = await harness.fetch(path, { headers: { accept: 'text/html' } });
       expect(res.status, path).toBe(200);
       expect(await res.text()).toContain('TA Talent Hub');
