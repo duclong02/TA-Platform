@@ -1,5 +1,5 @@
 // T-005 redaction (NFR-005, BE-043; TC-113 / TC-074 backend part): no email, phone, search text,
-// token or file content reaches a log line; emails appear only masked (P-14: a***@x.com).
+// token or file content reaches a log line; emails appear only masked (P-14: a***@example.test).
 // All values are synthetic canaries.
 import { Body, Controller, HttpCode, Inject } from '@nestjs/common';
 import request from 'supertest';
@@ -10,8 +10,8 @@ import { maskEmail, redactString, redactValue } from './redact.js';
 
 const CANARY = {
   email: 'canary.zq81@example.test',
-  phone: '0912 345 678',
-  phoneE164: '+84912345678',
+  phone: '0900 001 234',
+  phoneE164: '+84900001234',
   search: 'Nguyễn CanaryZq81 Văn',
   token: 'tok_CanaryZq81aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
   cvText: 'Kinh nghiệm CanaryZq81 sentence from a CV',
@@ -22,7 +22,7 @@ const allCanaries = [
   'canary.zq81',
   CANARY.phone,
   CANARY.phoneE164,
-  '912345678',
+  '900001234',
   'CanaryZq81',
   CANARY.token,
   CANARY.fileBase64,
@@ -46,17 +46,17 @@ class CarelessController {
 
 describe('redaction helpers', () => {
   it('masks emails as first letter + *** + domain', () => {
-    expect(maskEmail('anna@x.com')).toBe('a***@x.com');
+    expect(maskEmail('anna@example.test')).toBe('a***@example.test');
     expect(maskEmail(`write to ${CANARY.email} now`)).toBe('write to c***@example.test now');
   });
 
   it('replaces phones in common Vietnamese and E.164 forms', () => {
     for (const p of [
-      '0912345678',
-      '0912 345 678',
-      '091.234.5678',
-      '+84 912 345 678',
-      '+84912345678',
+      '0900001234',
+      '0900 001 234',
+      '090.000.1234',
+      '+84 900 001 234',
+      '+84900001234',
       '(028) 3822 1234',
     ]) {
       expect([p, redactString(`call ${p}`)]).toEqual([p, 'call [PHONE]']);
