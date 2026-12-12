@@ -13,3 +13,6 @@ playwright-report/
 .DS_Store
 next-env.d.ts
 *.tsbuildinfo
+
+# Real CV source folder (TC-120): never commit anything from it. Checked by `pnpm guard:repo`.
+**/HR_Platform/

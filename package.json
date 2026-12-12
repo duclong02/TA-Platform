@@ -17,7 +17,7 @@
     "workflow-graph": "node scripts/stub.mjs T-004",
     "synthdata": "node tests/tools/synthdata/src/cli.ts",
     "fixtures:verify": "node tests/tools/synthdata/src/cli.ts verify",
-    "guard:repo": "node scripts/stub.mjs T-066",
+    "guard:repo": "node tests/tools/guard-repo/src/cli.ts",
     "hooks:selftest": "node scripts/stub.mjs T-002",
     "scan:deps": "node scripts/stub.mjs T-065",
     "scan:image": "node scripts/stub.mjs T-065",
