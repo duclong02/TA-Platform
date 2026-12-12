@@ -1,0 +1,25 @@
+// One-origin edge Worker (ADR-0008, T-008). Static files from out/ (ADR-0003) are served without
+// running the script; only /api/* runs edge/worker.ts. Staging/production envs are added in T-010.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tahub-local",
+  "main": "edge/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  // TC-113: invocation logs would record the request URL, headers and client IP. Only the
+  // script's own log line (method, route template, status, duration, request id) is kept.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+  },
+  "vars": {
+    // Local backend (apps/backend PORT default). Secret PROXY_AUTH_SECRET: `.dev.vars` locally,
+    // `wrangler secret put PROXY_AUTH_SECRET` on deployed envs.
+    "API_ORIGIN": "http://localhost:8080",
+  },
+}

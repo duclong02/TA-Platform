@@ -22,7 +22,9 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     ".next/types/**/*.ts",
-    "vitest.config.mts"
+    "vitest.config.mts",
+    "edge/**/*.ts",
+    "edge/**/*.mts"
   ],
   "exclude": ["node_modules"]
 }

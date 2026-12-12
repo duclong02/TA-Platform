@@ -8,8 +8,9 @@
     "lint": "eslint . && node ../../scripts/check-boundaries.mjs && node scripts/i18n-check.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/vitest.mjs",
-    "test:edge": "node ../../scripts/stub.mjs T-010",
-    "i18n:check": "node scripts/i18n-check.mjs"
+    "test:edge": "node scripts/vitest.mjs --config edge/vitest.config.mts",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "dev:edge": "wrangler dev"
   },
   "dependencies": {
     "@tahub/contracts": "workspace:*",
@@ -28,6 +29,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.2.0",
     "msw": "^3.0.10",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }
