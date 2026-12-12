@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tahub.invalid/schemas/real-cv-aggregate.schema.json",
+  "title": "Real-CV benchmark aggregate (TEST_PLAN 7.6, TC-120)",
+  "description": "Numbers only. No free text, no file names, no per-file rows. Every object is closed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runDate",
+    "parserVersion",
+    "sampleId",
+    "seed",
+    "populationSize",
+    "sampleSize",
+    "counts",
+    "rates",
+    "ci95",
+    "gate"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "parserVersion": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "sampleId": { "enum": ["A", "B"] },
+    "seed": { "type": "integer", "minimum": 0 },
+    "populationSize": { "type": "integer", "minimum": 0 },
+    "sampleSize": { "type": "integer", "minimum": 0 },
+    "gateRunNumber": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many times sample B was run (only a count is recorded)."
+    },
+    "baselinesRemeasured": { "type": "boolean" },
+    "spotCheckCorrect": { "type": "integer", "minimum": 0, "maximum": 30 },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phoneOrEmailFound",
+        "nameAndContactFound",
+        "failed",
+        "failedByReason",
+        "textLayer",
+        "ocrUsed"
+      ],
+      "properties": {
+        "phoneOrEmailFound": { "type": "integer", "minimum": 0 },
+        "nameAndContactFound": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "failedByReason": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "FILE_UNREADABLE",
+            "FILE_TOO_LONG",
+            "PARSER_ERROR",
+            "NAME_MISSING",
+            "CONTACT_MISSING"
+          ],
+          "properties": {
+            "FILE_UNREADABLE": { "type": "integer", "minimum": 0 },
+            "FILE_TOO_LONG": { "type": "integer", "minimum": 0 },
+            "PARSER_ERROR": { "type": "integer", "minimum": 0 },
+            "NAME_MISSING": { "type": "integer", "minimum": 0 },
+            "CONTACT_MISSING": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "textLayer": { "type": "integer", "minimum": 0 },
+        "ocrUsed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rates": { "$ref": "#/$defs/threeRates" },
+    "ci95": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phoneOrEmailFound", "nameAndContactFound", "failed"],
+      "properties": {
+        "phoneOrEmailFound": { "$ref": "#/$defs/interval" },
+        "nameAndContactFound": { "$ref": "#/$defs/interval" },
+        "failed": { "$ref": "#/$defs/interval" }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phoneOrEmailFound", "nameAndContactFound", "failed"],
+      "properties": {
+        "phoneOrEmailFound": { "type": "boolean" },
+        "nameAndContactFound": { "type": "boolean" },
+        "failed": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+    "threeRates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phoneOrEmailFound", "nameAndContactFound", "failed"],
+      "properties": {
+        "phoneOrEmailFound": { "$ref": "#/$defs/rate" },
+        "nameAndContactFound": { "$ref": "#/$defs/rate" },
+        "failed": { "$ref": "#/$defs/rate" }
+      }
+    },
+    "interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["low", "high"],
+      "properties": { "low": { "$ref": "#/$defs/rate" }, "high": { "$ref": "#/$defs/rate" } }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+DejaVuSans-vi.ttf is a subset of DejaVu Sans (Bitstream Vera derivative), used only to draw
+synthetic CV test documents. Fonts are free to use, copy and embed under the Bitstream Vera /
+DejaVu license; the full text is at https://dejavu-fonts.github.io/License.html (kept as a link
+because the full text lists the authors' personal e-mail addresses, which the repository guard,
+TC-120, rightly refuses to accept).

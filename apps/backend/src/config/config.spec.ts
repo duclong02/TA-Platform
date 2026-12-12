@@ -88,7 +88,7 @@ describe('loadConfig', () => {
 
   it('never echoes a value in the error message', () => {
     try {
-      loadConfig({ ...base, RESEND_BASE_URL: 'https://user:s3cret-token@x.test ?bad' });
+      loadConfig({ ...base, RESEND_BASE_URL: 'https://user:s3cret-token@example.test ?bad' });
       throw new Error('should have thrown');
     } catch (e) {
       expect((e as Error).message).not.toContain('s3cret-token');
