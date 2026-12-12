@@ -3,19 +3,24 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "build": "nest build",
+    "build": "node scripts/prisma-generate.mjs && nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "lint": "eslint . && node ../../scripts/check-boundaries.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --passWithNoTests",
-    "test:int": "node ../../scripts/stub.mjs T-006",
-    "gen:contract": "node scripts/gen-contract-table.mjs"
+    "typecheck": "node scripts/prisma-generate.mjs && tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/prisma-generate.mjs && node --experimental-vm-modules ./node_modules/jest/bin/jest.js --passWithNoTests",
+    "test:int": "node scripts/prisma-generate.mjs && node --experimental-vm-modules ./node_modules/jest/bin/jest.js -c jest.int.config.mjs --runInBand",
+    "gen:contract": "node scripts/gen-contract-table.mjs",
+    "prisma:generate": "node scripts/prisma-generate.mjs",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },
@@ -27,8 +32,10 @@
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.8",
+    "@types/pg": "8.23.1",
     "@types/supertest": "^7.2.1",
     "jest": "^30.5.2",
+    "prisma": "7.10.1",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15"
   },

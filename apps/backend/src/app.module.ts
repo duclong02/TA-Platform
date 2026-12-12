@@ -8,6 +8,7 @@ import { JsonLogger, type LogSink } from './common/logging/json-logger.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
 import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
+import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
 
@@ -53,6 +54,7 @@ export class AppModule {
         ConfigModule.forRoot(config),
         CoreModule.forRoot(config, options),
         ClockModule.forRoot(config),
+        DatabaseModule.forRoot(config, options.secrets ?? NO_SECRETS),
         TestHooksModule.forRoot(config),
         ...featureModules(config),
       ],

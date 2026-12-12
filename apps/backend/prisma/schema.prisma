@@ -1,0 +1,132 @@
+// TA Talent Hub database schema (ADR-0013). Migrations are SQL files in prisma/migrations, forward
+// only; features Prisma cannot express (extensions, f_unaccent, triggers) are hand-written there.
+// Runtime connects through @prisma/adapter-pg with the URL from the mounted secret file (T-005);
+// the CLI (migrate deploy) uses DATABASE_URL_UNPOOLED, see prisma.config.ts.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  RECRUITER
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  invited
+  active
+  deactivated
+
+  @@map("user_status")
+}
+
+enum UserLanguage {
+  vi
+  en
+
+  @@map("user_language")
+}
+
+enum RateLimitKind {
+  email
+  ip
+
+  @@map("rate_limit_kind")
+}
+
+/// BE-001. Emails are stored lower-cased; one row per invited person. Users are never deleted.
+model User {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String       @unique
+  displayName  String       @map("display_name")
+  role         UserRole
+  status       UserStatus   @default(invited)
+  language     UserLanguage @default(vi)
+  lastSignInAt DateTime?    @map("last_sign_in_at") @db.Timestamptz(3)
+  version      Int          @default(1)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sessions    Session[]
+  signInLinks SignInLink[]
+
+  @@map("users")
+}
+
+/// ADR-0015. The cookie holds an opaque id; only its SHA-256 is stored.
+model Session {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  idHash    Bytes    @unique @map("id_hash")
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// ADR-0015. Single-use magic link, valid 1 h; only the token's SHA-256 is stored.
+model SignInLink {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash Bytes     @unique @map("token_hash")
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sign_in_links")
+}
+
+/// BE-002 AC5. One row per sign-in link request; the key is a SHA-256 of the email or client IP,
+/// so the table holds no personal data in clear. Purged by maintenance.
+model RateLimitEvent {
+  id        BigInt        @id @default(autoincrement())
+  kind      RateLimitKind
+  keyHash   Bytes         @map("key_hash")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([kind, keyHash, createdAt])
+  @@index([createdAt])
+  @@map("rate_limit_events")
+}
+
+/// BE-040. Append-only: a trigger rejects UPDATE, DELETE and TRUNCATE (migration 0001).
+/// actorId has no foreign key on purpose, so nothing can ever cascade into this table.
+/// details holds IDs and codes only, never personal data.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id") @db.Uuid
+  details    Json?
+  requestId  String?  @map("request_id")
+
+  @@index([action, occurredAt])
+  @@index([entityType, entityId])
+  @@map("audit_log")
+}
+
+/// ADR-0012 round 2. One row (id = 1); statement-level triggers on the business tables bump it,
+/// so the backup job can copy yesterday's dump when nothing changed.
+model DbWriteMarker {
+  id          Int      @id @db.SmallInt
+  lastWriteAt DateTime @map("last_write_at") @db.Timestamptz(3)
+
+  @@map("db_write_marker")
+}

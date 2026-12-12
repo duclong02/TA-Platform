@@ -17,3 +17,6 @@ reports/
 
 # Real CV source folder (TC-120): never commit anything from it. Checked by `pnpm guard:repo`.
 **/HR_Platform/
+
+# Prisma client, generated from apps/backend/prisma/schema.prisma by `prisma generate` (T-006)
+apps/backend/src/generated/

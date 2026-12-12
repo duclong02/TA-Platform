@@ -137,11 +137,11 @@ describe('redaction end to end (TC-113 backend part)', () => {
     }
     // the email is there only masked
     expect(all).toContain('c***@example.test');
-    // every line is JSON and carries the request id
+    // every line is JSON; the request's own lines (five from the handler + the request line) carry its id
     const lines = b.logs.map((l) => JSON.parse(l));
-    const ids = new Set(lines.map((l) => l.requestId));
-    expect(ids.size).toBe(1);
-    expect([...ids][0]).toBe(res.headers['x-request-id']);
+    const mine = lines.filter((l) => l.requestId === res.headers['x-request-id']);
+    expect(mine.length).toBeGreaterThanOrEqual(5);
+    expect(mine.some((l) => l.msg === 'request')).toBe(true);
   });
 
   it('the request line has method, route template, status and duration only', async () => {

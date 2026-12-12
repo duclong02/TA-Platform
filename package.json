@@ -7,8 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "db:up": "node scripts/stub.mjs T-006",
-    "db:down": "node scripts/stub.mjs T-006",
+    "db:up": "docker compose -f infra/docker-compose.yml up -d --wait",
+    "db:down": "docker compose -f infra/docker-compose.yml down",
     "contract:lint": "pnpm --filter @tahub/contracts contract:lint",
     "contract:selftest": "pnpm --filter @tahub/contracts contract:selftest",
     "contract:gen": "pnpm --filter @tahub/contracts contract:gen",

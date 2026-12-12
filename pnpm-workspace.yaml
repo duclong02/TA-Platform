@@ -3,3 +3,9 @@ packages:
   - contracts
   - tests/e2e
   - tests/tools/*
+
+# Dependencies allowed to run install scripts (pnpm 10 blocks all others).
+# Prisma downloads its schema engine for `prisma migrate` (T-006, ADR-0013).
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
