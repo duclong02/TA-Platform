@@ -1,0 +1,43 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0002",
+  "file": "cv-0002.pdf",
+  "layout": "ats",
+  "language": "vi",
+  "textLayer": "present",
+  "format": "pdf",
+  "pages": 2,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "nfc",
+  "nameDisplayed": "Nguyễn Công Tùng",
+  "name": "Nguyễn Công Tùng",
+  "nameFull": "Nguyễn Công Tùng",
+  "phones": [
+    "+84320000004",
+    "+84320000005"
+  ],
+  "emails": [
+    "nguyen.cong.tung.2@example.test",
+    "nguyen.cong.tung.2b@example.test"
+  ],
+  "birth": {
+    "iso": "1991-04-11",
+    "precision": "day"
+  },
+  "experienceCount": 5,
+  "firstExperienceTitle": "Chuyên viên đào tạo",
+  "educationCount": 3,
+  "firstEducationMajor": "Tài chính ngân hàng",
+  "wordsExcludingMarker": 350,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq2z485",
+    "phone": "+84320000004",
+    "sentence": "Canary sentence a91d9d947c for synthetic talent 2."
+  }
+}
