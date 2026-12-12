@@ -1,0 +1,32 @@
+{
+  "$comment": "Explicit, reasoned exceptions for the repository guard (TC-120). Adding an entry is a reviewed change. Never add a real person's data.",
+  "skipPaths": [
+    {
+      "path": "pnpm-lock.yaml",
+      "reason": "generated lock file; package metadata carries maintainers' e-mail addresses"
+    }
+  ],
+  "phones": [
+    {
+      "value": "0901234567",
+      "reason": "documented placeholder number (sequential digits) used in requirements and TEST_PLAN 7.4 examples"
+    }
+  ],
+  "emails": [
+    {
+      "value": "a@x.com",
+      "reason": "documented placeholder in docs/requirements/backend.md BE-001 AC1 and TEST_PLAN; x.com is a real domain, so replace with a@example.test when those documents are next edited"
+    }
+  ],
+  "binaryPathGlobs": [
+    { "glob": "apps/frontend/public/**", "reason": "static UI assets (icons, logos); never CVs" },
+    { "glob": "apps/frontend/src/**", "reason": "UI images imported by components; never CVs" }
+  ],
+  "fixtureManifestDirs": ["tests/fixtures"],
+  "requiredGitignorePatterns": [
+    {
+      "match": "HR_Platform",
+      "reason": "the real CV source folder (~/workspace/HR_Platform/DATA) must never be committed"
+    }
+  ]
+}

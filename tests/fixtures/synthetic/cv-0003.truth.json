@@ -1,0 +1,41 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0003",
+  "file": "cv-0003.pdf",
+  "layout": "compact",
+  "language": "en",
+  "textLayer": "present",
+  "format": "pdf",
+  "pages": 1,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "nfd",
+  "nameDisplayed": "Phạm Gia Tuấn",
+  "name": "Phạm Gia Tuấn",
+  "nameFull": "Phạm Gia Tuấn",
+  "phones": [
+    "+84320000006"
+  ],
+  "emails": [
+    "pham.gia.tuan.3@example.test"
+  ],
+  "birth": {
+    "iso": "1987-02-09",
+    "precision": "day"
+  },
+  "experienceCount": 2,
+  "firstExperienceTitle": "Software Engineer",
+  "educationCount": 1,
+  "firstEducationMajor": "Accounting",
+  "wordsExcludingMarker": 113,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq3z69d",
+    "phone": "+84320000006",
+    "sentence": "Canary sentence a2a9b5d117 for synthetic talent 3."
+  }
+}

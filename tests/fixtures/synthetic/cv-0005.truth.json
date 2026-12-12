@@ -1,0 +1,40 @@
+{
+  "marker": "SYNTHETIC TEST DATA",
+  "id": "cv-0005",
+  "file": "cv-0005.docx",
+  "layout": "single",
+  "language": "vi",
+  "textLayer": "present",
+  "format": "docx",
+  "pages": 1,
+  "rasterDpi": null,
+  "defect": null,
+  "sensitiveSection": false,
+  "nameForm": "upper",
+  "nameDisplayed": "LE GIA THANH",
+  "name": "LE GIA THANH",
+  "nameFull": "Le Gia Thanh",
+  "phones": [
+    "+84320000010",
+    "+84320000011"
+  ],
+  "emails": [],
+  "birth": {
+    "iso": "1995-12-10",
+    "precision": "day"
+  },
+  "experienceCount": 2,
+  "firstExperienceTitle": "Trưởng nhóm vận hành",
+  "educationCount": 2,
+  "firstEducationMajor": "Công nghệ thông tin",
+  "wordsExcludingMarker": 137,
+  "expected": {
+    "status": "PARSED",
+    "reasons": []
+  },
+  "canary": {
+    "nameToken": "Xq5z79c",
+    "phone": "+84320000010",
+    "sentence": "Canary sentence 9d7d144ceb for synthetic talent 5."
+  }
+}
