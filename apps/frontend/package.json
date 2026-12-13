@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "lint": "eslint . && node ../../scripts/check-boundaries.mjs && node scripts/i18n-check.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test": "node scripts/vitest.mjs",
     "test:edge": "node scripts/vitest.mjs --config edge/vitest.config.mts",
     "i18n:check": "node scripts/i18n-check.mjs",

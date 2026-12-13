@@ -4,23 +4,30 @@ import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { LocaleProvider, useLocale, useSetLocale, useTranslations, type Locale } from '@/i18n';
 import { apiClient, redirectToSignIn } from './api/client';
-import { ErrorState } from '@/states';
-import { HEALTH_PATH, HOME_PATH } from './routes';
+import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from '@/states';
+import { HEALTH_PATH, HOME_PATH, routeAccess } from './routes';
 import type { ApiFailure } from './api/failure';
 import { runOnce } from './api/useApiQuery';
+import { SessionProvider, useSession, type SessionState } from './session/session';
 
 const NAV_ITEMS = [
   { href: HOME_PATH, key: 'home' },
   { href: HEALTH_PATH, key: 'health' },
 ] as const;
 
+/** Without a session only the pages that need none are offered (INT-012.1x). */
 export function Nav() {
   const t = useTranslations('nav');
   const pathname = usePathname();
+  const { state } = useSession();
+  const items =
+    state.status === 'signedIn'
+      ? NAV_ITEMS
+      : NAV_ITEMS.filter((item) => routeAccess(item.href) !== 'protected');
   return (
     <nav aria-label={t('label')} className="app-nav">
       <ul>
-        {NAV_ITEMS.map((item) => (
+        {items.map((item) => (
           <li key={item.href}>
             <Link href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>
               {t(item.key)}
@@ -48,8 +55,10 @@ export function LanguageSwitch() {
   );
 }
 
+const leaveAfterSignOut = () => redirectToSignIn({ remember: false });
+
 /** FE-002 AC4: sign-out on every page (INT-002.1 `signOut`, then the sign-in page). */
-export function SignOutButton({ onSignedOut = redirectToSignIn }: { onSignedOut?: () => void }) {
+export function SignOutButton({ onSignedOut = leaveAfterSignOut }: { onSignedOut?: () => void }) {
   const t = useTranslations('header');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure>();
@@ -77,6 +86,7 @@ export function SignOutButton({ onSignedOut = redirectToSignIn }: { onSignedOut?
 
 export function Header() {
   const t = useTranslations('app');
+  const { state } = useSession();
   return (
     <header className="app-header">
       <Link href={HOME_PATH} className="app-name">
@@ -84,7 +94,7 @@ export function Header() {
       </Link>
       <div className="app-header-actions">
         <LanguageSwitch />
-        <SignOutButton />
+        {state.status === 'signedIn' && <SignOutButton />}
       </div>
     </header>
   );
@@ -99,6 +109,39 @@ function SkipLink() {
   );
 }
 
+/** The session could not be checked (not a 401): the page is not shown; "Try again" checks again. */
+function SessionCheckFailed({ failure, onRetry }: { failure: ApiFailure; onRetry: () => void }) {
+  const t = useTranslations('session');
+  const tStates = useTranslations('states');
+  const message = useFailureMessage(failure);
+  return (
+    <section aria-labelledby="session-error-title" className="state state-error" role="alert">
+      <h1 id="session-error-title">{t('checkFailedTitle')}</h1>
+      <p>{message}</p>
+      <button type="button" onClick={onRetry}>
+        {tStates('retry')}
+      </button>
+    </section>
+  );
+}
+
+/** A protected page is shown only with a session; sign-in and public pages always are. */
+export function SessionGate({ children }: { children: ReactNode }) {
+  const { state, access, retry } = useSession();
+  if (access !== 'protected') return <>{children}</>;
+  switch (state.status) {
+    case 'signedIn':
+      return <>{children}</>;
+    case 'unavailable':
+      return <ServiceUnavailableBanner />;
+    case 'error':
+      return <SessionCheckFailed failure={state.failure} onRetry={retry} />;
+    default:
+      // unchecked / checking / signedOut (the move to sign-in is under way)
+      return <Loading />;
+  }
+}
+
 /** Skip link, header, navigation and main landmark; needs a LocaleProvider above it. */
 export function ShellFrame({ children }: { children: ReactNode }) {
   return (
@@ -108,23 +151,45 @@ export function ShellFrame({ children }: { children: ReactNode }) {
       <div className="app-body">
         <Nav />
         <main id="main" className="app-main">
-          {children}
+          <SessionGate>{children}</SessionGate>
         </main>
       </div>
     </>
   );
 }
 
-export function AppShell({
+/** FE-001: the signed-in user's saved language wins over the stored choice (ADR-0016). */
+export function SessionLocale({
   children,
   initialLocale,
 }: {
   children: ReactNode;
   initialLocale?: Locale;
 }) {
+  const { state } = useSession();
+  const accountLanguage = state.status === 'signedIn' ? state.session.user.language : null;
   return (
-    <LocaleProvider initialLocale={initialLocale}>
-      <ShellFrame>{children}</ShellFrame>
+    <LocaleProvider initialLocale={initialLocale} accountLanguage={accountLanguage}>
+      {children}
     </LocaleProvider>
+  );
+}
+
+export function AppShell({
+  children,
+  initialLocale,
+  session,
+}: {
+  children: ReactNode;
+  initialLocale?: Locale;
+  /** Start with this session state and make no session call (tests). */
+  session?: SessionState;
+}) {
+  return (
+    <SessionProvider initialState={session}>
+      <SessionLocale initialLocale={initialLocale}>
+        <ShellFrame>{children}</ShellFrame>
+      </SessionLocale>
+    </SessionProvider>
   );
 }

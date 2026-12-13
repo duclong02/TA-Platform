@@ -3,6 +3,8 @@
 import { afterEach, describe, expect, it, vi as vitestVi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { AppShell, ShellFrame } from '@/shell/AppShell';
+import { SessionProvider } from '@/shell/session/session';
+import { fixtures } from '@/mocks/handlers';
 import { LOCALE_STORAGE_KEY, LocaleProvider, resolveLocale, useTranslations } from '@/i18n';
 import { checkCatalogues } from '../../scripts/i18n-check.mjs';
 import viMessages from '../../messages/vi.json';
@@ -12,6 +14,8 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.lang = 'vi';
 });
+
+const signedIn = { status: 'signedIn', session: fixtures.session } as const;
 
 function Probe() {
   const t = useTranslations('states');
@@ -62,11 +66,13 @@ describe('i18n switching', () => {
   it('switches VI -> EN -> VI in place, stores the choice and reports it', () => {
     const onLocaleChange = vitestVi.fn();
     const { container } = render(
-      <LocaleProvider onLocaleChange={onLocaleChange}>
-        <ShellFrame>
-          <Probe />
-        </ShellFrame>
-      </LocaleProvider>,
+      <SessionProvider initialState={signedIn} pathname="/">
+        <LocaleProvider onLocaleChange={onLocaleChange}>
+          <ShellFrame>
+            <Probe />
+          </ShellFrame>
+        </LocaleProvider>
+      </SessionProvider>,
     );
     const marker = container.firstChild;
     const select = screen.getByRole('combobox', { name: 'Ngôn ngữ' });
@@ -91,7 +97,7 @@ describe('i18n switching', () => {
       throw new Error('blocked');
     });
     render(
-      <AppShell>
+      <AppShell session={signedIn}>
         <Probe />
       </AppShell>,
     );
