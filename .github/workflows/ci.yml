@@ -93,7 +93,7 @@ jobs:
         run: pnpm format:check
       - name: Lint
         run: pnpm -r lint
-      # next build first: a fresh checkout has no next-env.d.ts (typecheck) and no out/ (test:edge).
+      # next build before test:edge (needs out/). Typecheck runs `next typegen` itself (T-018).
       - name: Frontend static export build
         run: pnpm --filter @tahub/frontend build
       - name: Typecheck
