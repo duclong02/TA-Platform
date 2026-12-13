@@ -37,13 +37,23 @@ describe('shell apiClient', () => {
 
   it('moves to sign-in on a 401 from a session operation', async () => {
     server.use(
+      http.get(api('/users'), () => HttpResponse.json(fixtures.unauthenticated, { status: 401 })),
+    );
+    const onUnauthenticated = vi.fn();
+    const { error } = await createApiClient({ onUnauthenticated }).GET('/users');
+    expect(onUnauthenticated).toHaveBeenCalledOnce();
+    expect(error).toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('leaves a 401 from getCurrentSession to the session bootstrap (INT-012.1x)', async () => {
+    server.use(
       http.get(api('/auth/sessions/current'), () =>
         HttpResponse.json(fixtures.unauthenticated, { status: 401 }),
       ),
     );
     const onUnauthenticated = vi.fn();
     const { error } = await createApiClient({ onUnauthenticated }).GET('/auth/sessions/current');
-    expect(onUnauthenticated).toHaveBeenCalledOnce();
+    expect(onUnauthenticated).not.toHaveBeenCalled();
     expect(error).toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 

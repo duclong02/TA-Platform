@@ -33,5 +33,25 @@
     "status": "Status",
     "version": "Version",
     "ok": "Running normally"
+  },
+  "signIn": {
+    "title": "Sign in",
+    "intro": "Enter your email to get a sign-in link.",
+    "email": "Email address",
+    "submit": "Send sign-in link",
+    "sending": "Sending…",
+    "sent": "If this email is registered, a sign-in link has been sent (valid 1 hour)"
+  },
+  "confirmSignIn": {
+    "title": "Sign in",
+    "intro": "Press “Sign in” to open TA Talent Hub.",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "invalidTitle": "This sign-in link cannot be used",
+    "invalid": "The link is invalid, has expired or has already been used.",
+    "sendNewLink": "Send a new link"
+  },
+  "session": {
+    "checkFailedTitle": "Could not check your sign-in"
   }
 }

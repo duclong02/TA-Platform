@@ -33,5 +33,25 @@
     "status": "Trạng thái",
     "version": "Phiên bản",
     "ok": "Hoạt động bình thường"
+  },
+  "signIn": {
+    "title": "Đăng nhập",
+    "intro": "Nhập email của bạn để nhận liên kết đăng nhập.",
+    "email": "Địa chỉ email",
+    "submit": "Gửi liên kết đăng nhập",
+    "sending": "Đang gửi…",
+    "sent": "Nếu email này đã được đăng ký, một liên kết đăng nhập đã được gửi (có hiệu lực 1 giờ)"
+  },
+  "confirmSignIn": {
+    "title": "Đăng nhập",
+    "intro": "Nhấn “Đăng nhập” để vào TA Talent Hub.",
+    "submit": "Đăng nhập",
+    "submitting": "Đang đăng nhập…",
+    "invalidTitle": "Không dùng được liên kết này",
+    "invalid": "Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.",
+    "sendNewLink": "Gửi liên kết mới"
+  },
+  "session": {
+    "checkFailedTitle": "Không kiểm tra được phiên đăng nhập"
   }
 }

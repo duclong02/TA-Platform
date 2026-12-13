@@ -8,10 +8,12 @@ import { api, fixtures, unavailableResponse } from '@/mocks/handlers';
 import { AppShell, SignOutButton } from './AppShell';
 import { LocaleProvider } from '@/i18n';
 
+const signedIn = { status: 'signedIn', session: fixtures.session } as const;
+
 describe('shell layout', () => {
   it('renders header, sign-out, language switch, navigation and main content', () => {
     render(
-      <AppShell>
+      <AppShell session={signedIn}>
         <p>page body</p>
       </AppShell>,
     );
@@ -25,7 +27,7 @@ describe('shell layout', () => {
 
   it('switches the shell text to English without a reload', () => {
     render(
-      <AppShell>
+      <AppShell session={signedIn}>
         <p>x</p>
       </AppShell>,
     );
