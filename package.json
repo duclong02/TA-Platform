@@ -21,6 +21,8 @@
     "fixtures:verify": "node tests/tools/synthdata/src/cli.ts verify",
     "guard:repo": "node tests/tools/guard-repo/src/cli.ts",
     "hooks:selftest": "bash scripts/hooks-selftest.sh",
+    "guard:registry": "bash scripts/ci/no-registry-pull.sh",
+    "lint:workflows": "node scripts/actionlint.mjs",
     "scan:deps": "node scripts/scan-deps.mjs",
     "scan:image": "node scripts/scan-image.mjs",
     "scan:selftest": "node --test scripts/scan.test.mjs",

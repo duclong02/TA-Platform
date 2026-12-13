@@ -1,0 +1,16 @@
+# Shared job setup (T-009): pnpm from package.json "packageManager", Node from .nvmrc, pnpm store
+# cached by actions/setup-node (key: pnpm-lock.yaml), then a frozen-lockfile install.
+# Third-party actions are pinned to full commit SHAs (tag in the comment).
+name: Setup workspace
+description: Install pnpm, Node and the workspace dependencies
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

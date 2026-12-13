@@ -1,0 +1,236 @@
+# CI (T-009, ADR-0017 rounds 2-3; plan section 6; TEST_PLAN section 6.2).
+#
+#   pull request, every push -> fast: install, lint, FE export build, typecheck, unit (BE, FE, edge,
+#                               tools), hook self-test, gitleaks over history, repo guard, dependency audit
+#   pull request, latest push -> full: contract, migrations + integration (Postgres 17), FE export,
+#                               workflow graph consistency, backend image from the GitHub Actions layer
+#                               cache, E2E @smoke (desktop) on the compose stack
+#   push to main             -> fast only; a green run starts main.yml (image, staging deploy)
+#
+# Required checks on main are the job names `fast` and `full` (docs/harness/BRANCH-PROTECTION.md).
+# They must never be skipped by a trigger or a path filter (a skipped required job counts as passed),
+# so path filters only skip steps inside `full`. The label `full-e2e` runs all three E2E projects.
+# PR jobs never use Artifact Registry (R2-08): scripts/ci/no-registry-pull.sh guards every job.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    # `labeled` starts a run when `full-e2e` is added. Any other label also re-runs CI (labels on
+    # PRs are rare here); the run is never skipped, so it cannot turn a red check green.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per PR (or per main push); a new push cancels the PR's older run, so `full` reports on
+  # the latest push only. Main runs queue instead of cancelling (each one gates a deploy).
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  changes:
+    name: changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.backend.outputs.backend }}
+      code: ${{ steps.code.outputs.code }}
+    steps:
+      # Backend image inputs: the image is rebuilt only when these change (ADR-0017 round 2).
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: backend
+        with:
+          filters: |
+            backend:
+              - 'apps/backend/**'
+              - 'contracts/**'
+              - 'infra/**'
+              - '.github/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.nvmrc'
+      # Anything but documentation: a docs-only PR skips the image and the E2E smoke.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: code
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+
+  fast:
+    name: fast
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history (TC-111)
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Registry guard (no Artifact Registry in PR/nightly files) + self-test
+        run: |
+          pnpm guard:registry static
+          pnpm guard:registry selftest
+      - name: Workflow lint (actionlint)
+        run: pnpm lint:workflows
+      - name: Format
+        run: pnpm format:check
+      - name: Lint
+        run: pnpm -r lint
+      # next build first: a fresh checkout has no next-env.d.ts (typecheck) and no out/ (test:edge).
+      - name: Frontend static export build
+        run: pnpm --filter @tahub/frontend build
+      - name: Typecheck
+        run: pnpm -r typecheck
+      - name: Unit tests (backend, frontend, tools)
+        run: pnpm -r test
+      - name: Edge Worker tests
+        run: pnpm --filter @tahub/frontend test:edge
+      - name: Scanner self-test
+        run: pnpm scan:selftest
+      - name: Pre-commit hook self-test
+        run: pnpm hooks:selftest
+      - name: Secret scan over history (gitleaks, TC-111)
+        run: node scripts/gitleaks.mjs git --redact --no-banner --verbose
+      - name: Repository guard (TC-120)
+        run: pnpm guard:repo
+      - name: Dependency audit (TC-112)
+        run: pnpm scan:deps
+      - name: Upload dependency audit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scan-deps
+          path: reports/scan-deps.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  full:
+    name: full
+    needs: [changes, fast]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Local-only credentials of the throw-away CI database (same as infra/docker-compose.yml).
+          POSTGRES_USER: tahub
+          POSTGRES_PASSWORD: tahub
+          POSTGRES_DB: tahub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tahub -d tahub"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
+      CODE_CHANGED: ${{ needs.changes.outputs.code }}
+      FULL_E2E: ${{ contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
+      INT_DATABASE_ADMIN_URL: postgresql://tahub:tahub@127.0.0.1:5432/postgres
+      INT_MIGRATOR: prisma # the default migrator: `prisma migrate deploy` (ADR-0013)
+      TAHUB_BACKEND_IMAGE: tahub-backend:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Registry guard (install docker wrapper)
+        run: bash scripts/ci/no-registry-pull.sh install
+      - uses: ./.github/actions/setup
+
+      - name: Contract (Spectral, error-example self-test, generated types diff)
+        run: pnpm contract:lint && pnpm contract:selftest && pnpm contract:gen && git diff --exit-code contracts/generated
+      - name: Contract types compile in both apps
+        run: pnpm contract:check-apps
+
+      - name: Migrations match the Prisma schema (migrate deploy + migrate diff --exit-code)
+        if: env.BACKEND_CHANGED == 'true'
+        working-directory: apps/backend
+        env:
+          DATABASE_URL_UNPOOLED: postgresql://tahub:tahub@127.0.0.1:5432/tahub_drift
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U tahub tahub_drift
+          pnpm exec prisma migrate deploy
+          # Exit 2 = the migrated database and schema.prisma differ: a migration is missing or edited.
+          pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Backend integration tests (Postgres 17, prisma migrate deploy)
+        if: env.BACKEND_CHANGED == 'true'
+        run: pnpm --filter @tahub/backend test:int
+
+      - name: Frontend static export build
+        run: |
+          pnpm --filter @tahub/frontend build
+          test -f apps/frontend/out/index.html
+      - name: Workflow graph (consistency mode, TC-119)
+        run: pnpm workflow-graph -- --mode consistency
+
+      # The image comes from the GitHub Actions layer cache written by main.yml (scope `backend`),
+      # never from Artifact Registry. Unchanged backend inputs = a full cache hit; changed inputs
+      # rebuild only the changed layers. PRs do not write the cache. Skipped until the Dockerfile exists.
+      - name: Set up Docker Buildx
+        if: env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Backend image (rebuilt if backend inputs changed, else restored from the gha cache)
+        if: env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          tags: ${{ env.TAHUB_BACKEND_IMAGE }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=backend
+      - name: No backend image yet
+        if: env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') == ''
+        run: echo "::notice::apps/backend/Dockerfile does not exist yet; image step skipped"
+
+      - name: Install Playwright browsers
+        if: env.CODE_CHANGED == 'true' && hashFiles('tests/e2e/playwright.config.*') != ''
+        run: |
+          if [ "$FULL_E2E" = "true" ]; then browsers="chromium webkit"; else browsers="chromium"; fi
+          # shellcheck disable=SC2086 # one word per browser
+          pnpm --filter @tahub/e2e exec playwright install --with-deps $browsers
+      - name: E2E (@smoke on desktop; all projects with the full-e2e label)
+        if: env.CODE_CHANGED == 'true'
+        run: |
+          pnpm stack:up
+          if [ "$FULL_E2E" = "true" ]; then
+            pnpm e2e
+          else
+            pnpm e2e -- --grep @smoke --project=desktop-chrome
+          fi
+
+      - name: Registry guard (no local image from Artifact Registry)
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/no-registry-pull.sh check
+      - name: Upload E2E results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: |
+            test-results/
+            playwright-report/
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
