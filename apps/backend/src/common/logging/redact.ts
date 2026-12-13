@@ -44,6 +44,12 @@ const DROP_PARTS = [
 const EMAIL = /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Every UUID inside a string (FU-001): set aside before the token and phone passes, then put back. */
+const UUID_IN_TEXT =
+  /(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z])/gi;
+/** Placeholder delimiter: a private-use character, not a token, digit or phone-separator character. */
+const HOLD = '\uE000';
+const HELD = /\uE000(\d+)\uE000/g;
 /** 32+ token characters with at least one digit and one letter (plain kebab-case words stay). */
 const LONG_TOKEN = /[A-Za-z0-9_~+-]{32,}={0,2}/g;
 const TOKEN_LIKE = (m: string): boolean => /\d/.test(m) && /[A-Za-z]/.test(m) && !UUID.test(m);
@@ -57,11 +63,17 @@ export function maskEmail(email: string): string {
 }
 
 export function redactString(s: string): string {
+  // FU-001: digit runs that cross a UUID's hyphens (`…ab4-1234-5678-9…`) looked like a phone
+  // number, so request ids and entity ids were mangled. UUIDs carry no personal data: hold them out.
+  const held: string[] = [];
+  const masked = s
+    .replaceAll(HOLD, '\uFFFD') // input cannot forge a placeholder
+    .replace(BEARER, (_m, scheme: string) => `${scheme} ${REDACTED}`)
+    .replace(UUID_IN_TEXT, (m) => `${HOLD}${held.push(m) - 1}${HOLD}`)
+    .replace(LONG_TOKEN, (m) => (TOKEN_LIKE(m) ? '[TOKEN]' : m))
+    .replace(PHONE_LIKE, (m) => (m.replace(/\D/g, '').length >= 9 ? '[PHONE]' : m));
   return maskEmail(
-    s
-      .replace(BEARER, (_m, scheme: string) => `${scheme} ${REDACTED}`)
-      .replace(LONG_TOKEN, (m) => (TOKEN_LIKE(m) ? '[TOKEN]' : m))
-      .replace(PHONE_LIKE, (m) => (m.replace(/\D/g, '').length >= 9 ? '[PHONE]' : m)),
+    held.length === 0 ? masked : masked.replace(HELD, (_m, i: string) => held[Number(i)] ?? ''),
   );
 }
 

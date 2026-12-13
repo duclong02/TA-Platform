@@ -167,3 +167,75 @@ describe('redaction end to end (TC-113 backend part)', () => {
     expect(b.logs.join('\n')).not.toContain('CanaryZq81');
   });
 });
+
+describe('UUIDs and request ids survive redaction (FU-001)', () => {
+  // Digit runs across the hyphens of these ids have 9+ digits, the shape the phone rule looks for.
+  const ids = [
+    'f6d39ab4-1234-5678-9abc-def012345678',
+    '12345678-1234-4234-8234-123456789012',
+    'F6D39AB4-1234-5678-9ABC-DEF012345678',
+    '00000000-0000-4000-8000-000000000000',
+  ];
+
+  it('keeps each id intact in free text, alone and next to punctuation', () => {
+    for (const id of ids) {
+      for (const s of [id, `request ${id} failed`, `(${id})`, `id=${id},`, `"${id}"`]) {
+        expect(redactString(s)).toBe(s);
+      }
+    }
+  });
+
+  it('keeps several ids in one string, and ids in fields and arrays', () => {
+    const s = `${ids[0]} -> ${ids[1]} -> ${ids[2]}`;
+    expect(redactString(s)).toBe(s);
+    expect(redactValue({ requestId: ids[1], talentIds: [ids[0], ids[3]] })).toEqual({
+      requestId: ids[1],
+      talentIds: [ids[0], ids[3]],
+    });
+  });
+
+  it('still removes phones next to an id', () => {
+    expect(redactString(`${ids[1]} 0900 001 234`)).toBe(`${ids[1]} [PHONE]`);
+    expect(redactString(`0900001234 ${ids[0]}`)).toBe(`[PHONE] ${ids[0]}`);
+    expect(redactString(`${ids[0]}:+84900001234`)).toBe(`${ids[0]}:[PHONE]`);
+  });
+
+  it('a digit-only 36-character id that is not UUID-shaped is still treated as a phone', () => {
+    expect(redactString('call 0900-001-234-0900-001-234')).toBe('call [PHONE]');
+  });
+
+  it('a string cannot forge the internal placeholder to smuggle text', () => {
+    const out = redactString(`\uE0000\uE000 0900001234 ${ids[0]}`);
+    expect(out).not.toContain('0900001234');
+    expect(out).toContain(ids[0]);
+  });
+
+  it('a long token glued to an id is still replaced', () => {
+    expect(redactString(`${ids[0]}/${CANARY.token}`)).toBe(`${ids[0]}/[TOKEN]`);
+  });
+});
+
+describe('request ids in log lines (FU-001)', () => {
+  let b: Booted;
+  beforeAll(async () => {
+    b = await boot({ controllers: [CarelessController] });
+  });
+  afterAll(async () => b.close());
+
+  it('a digit-heavy X-Request-Id from the Worker appears intact in every line, also when logged as a field', async () => {
+    const rid = '12345678-1234-4234-8234-123456789012';
+    b.logs.length = 0;
+    const logger = b.app.get(JsonLogger);
+    const res = await request(b.server)
+      .get('/api/v1/health')
+      .set('X-Proxy-Auth', PROXY_KEY)
+      .set('X-Request-Id', rid);
+    expect(res.headers['x-request-id']).toBe(rid);
+    logger.info(`retry of ${rid}`, { previousRequestId: rid });
+    const lines = b.logs.map((l) => JSON.parse(l));
+    expect(lines.find((l) => l.msg === 'request')?.requestId).toBe(rid);
+    const last = lines[lines.length - 1];
+    expect(last).toMatchObject({ msg: `retry of ${rid}`, previousRequestId: rid });
+    expect(b.logs.join('\n')).not.toContain('[PHONE]');
+  });
+});
