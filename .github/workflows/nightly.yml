@@ -1,0 +1,169 @@
+# Nightly (T-009, ADR-0017 rounds 2-3; TEST_PLAN section 6.2), 01:00 ICT, only when main changed
+# since the last nightly that ran:
+#   full E2E on desktop + iPhone-like + Pixel-like projects, synthetic parser benchmark (TC-060),
+#   integration suite incl. security specs, dependency and image scans (TC-112), gitleaks over
+#   history (TC-111), workflow graph in status mode (artifact for G3M/G4).
+# The backend image comes from the GitHub Actions layer cache (never from Artifact Registry, R2-08).
+#
+# Skip rule: when main's head is the commit of the last nightly that ran (success or failure), the
+# run cancels itself, so `gh run list --workflow nightly.yml` shows it as `cancelled` with the step
+# summary "skipped: main unchanged". workflow_dispatch with force=true always runs.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 18 * * *' # 18:00 UTC = 01:00 ICT (UTC+7)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run even if main did not change since the last nightly
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  changed:
+    name: main changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # read earlier runs; cancel this run when main did not change
+    steps:
+      - name: Skip when main did not change since the last nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          last="$(gh run list -R "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --status completed -L 30 \
+            --json headSha,conclusion \
+            -q '[.[] | select(.conclusion == "success" or .conclusion == "failure")][0].headSha // ""')"
+          echo "main: $GITHUB_SHA, last nightly that ran: ${last:-none}"
+          if [ "$FORCE" != "true" ] && [ "$last" = "$GITHUB_SHA" ]; then
+            echo "skipped: main unchanged since the last nightly ($last)" | tee -a "$GITHUB_STEP_SUMMARY"
+            gh run cancel -R "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            sleep 120 # the cancellation stops the run here
+            exit 1
+          fi
+
+  full:
+    name: nightly full
+    needs: changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Local-only credentials of the throw-away CI database (same as infra/docker-compose.yml).
+          POSTGRES_USER: tahub
+          POSTGRES_PASSWORD: tahub
+          POSTGRES_DB: tahub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tahub -d tahub"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      INT_DATABASE_ADMIN_URL: postgresql://tahub:tahub@127.0.0.1:5432/postgres
+      INT_MIGRATOR: prisma
+      TAHUB_BACKEND_IMAGE: tahub-backend:ci
+      GRAPH_RUN: ${{ vars.WORKFLOW_GRAPH_RUN || 'M1.0' }} # current milestone, set by the CTO
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history (TC-111)
+          persist-credentials: false
+      - name: Registry guard (static check, install docker wrapper)
+        run: |
+          bash scripts/ci/no-registry-pull.sh static
+          bash scripts/ci/no-registry-pull.sh install
+      - uses: ./.github/actions/setup
+
+      - name: Secret scan over history (gitleaks, TC-111)
+        run: node scripts/gitleaks.mjs git --redact --no-banner --verbose
+      - name: Dependency audit (TC-112)
+        run: pnpm scan:deps
+      - name: Backend integration tests incl. security specs (Postgres 17, prisma migrate deploy)
+        run: pnpm --filter @tahub/backend test:int
+      - name: Frontend static export build
+        run: pnpm --filter @tahub/frontend build
+
+      - name: Set up Docker Buildx
+        if: hashFiles('apps/backend/Dockerfile') != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Backend image from the gha cache
+        if: hashFiles('apps/backend/Dockerfile') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          tags: ${{ env.TAHUB_BACKEND_IMAGE }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=backend
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: hashFiles('apps/backend/Dockerfile') != ''
+        with:
+          version: v0.77.0 # see main.yml
+          cache: true
+      - name: Image vulnerability scan (Trivy, TC-112)
+        if: hashFiles('apps/backend/Dockerfile') != ''
+        run: pnpm scan:image -- "$TAHUB_BACKEND_IMAGE"
+
+      - name: Install Playwright browsers
+        if: hashFiles('tests/e2e/playwright.config.*') != ''
+        run: pnpm --filter @tahub/e2e exec playwright install --with-deps chromium webkit
+      - name: Full E2E (desktop, iPhone-like, Pixel-like)
+        run: |
+          pnpm stack:up
+          pnpm e2e
+      - name: Synthetic parser benchmark (TC-060)
+        if: ${{ !cancelled() }}
+        run: pnpm benchmark:synthetic
+
+      - name: Workflow graph (status mode)
+        if: ${{ !cancelled() }}
+        run: pnpm workflow-graph -- --run "$GRAPH_RUN" --mode status --out "reports/workflow-graph/$GRAPH_RUN"
+      - name: Upload workflow graph
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workflow-graph-${{ env.GRAPH_RUN }}
+          path: reports/workflow-graph/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload scan reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scan-reports
+          path: reports/scan-*.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Registry guard (no local image from Artifact Registry)
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/no-registry-pull.sh check
+      - name: Upload E2E results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: |
+            test-results/
+            playwright-report/
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,240 @@
+# Main (T-009, ADR-0017 rounds 2-3; plan section 6). Starts when CI (fast job) is green on a push
+# to main, so nothing is built or deployed from a red main.
+#
+#   image          buildx build with the GitHub Actions layer cache (cache-to type=gha,mode=max,
+#                  scope=backend: the cache PR and nightly jobs read), Trivy (`pnpm scan:image`),
+#                  then push to Artifact Registry for deploys only. When the backend inputs did not
+#                  change, the existing image is retagged instead of rebuilt.
+#   deploy-staging prisma migrate deploy (migration URL: environment secret, this step only) ->
+#                  api/worker revisions without traffic -> smoke -> shift traffic -> Worker -> E2E @smoke
+#
+# Until T-010 provisions staging, the steps that need GCP or Cloudflare skip cleanly:
+#   - no `GCP_WIF_PROVIDER` variable -> the image is built, scanned and cached, but not pushed;
+#   - `STAGING_DEPLOY_ENABLED` is not 'true' -> deploy-staging is skipped.
+# Names of every variable and secret: docs/harness/BRANCH-PROTECTION.md.
+name: Main
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  # Deploys never cancel each other; a newer pending run replaces an older pending one.
+  group: main-staging
+  cancel-in-progress: false
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  REGION: ${{ vars.GCP_REGION || 'asia-southeast1' }}
+  NEXT_TELEMETRY_DISABLED: '1'
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  image:
+    name: image
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation (no JSON keys)
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+      pushed: ${{ steps.ref.outputs.pushed }}
+    env:
+      REGISTRY_ENABLED: ${{ vars.GCP_WIF_PROVIDER != '' }}
+      LOCAL_IMAGE: tahub-backend:scan
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Backend inputs key
+        id: key
+        run: |
+          # Content hash of everything the image is built from; same key = same image, so retag.
+          key="$(git ls-tree -r HEAD -- apps/backend contracts package.json pnpm-lock.yaml pnpm-workspace.yaml .nvmrc | sha256sum | cut -c1-16)"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+          if [ -f apps/backend/Dockerfile ]; then echo "dockerfile=true" >>"$GITHUB_OUTPUT"; else
+            echo "dockerfile=false" >>"$GITHUB_OUTPUT"
+            echo "::notice::apps/backend/Dockerfile does not exist yet; image build, scan and push skipped"
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.key.outputs.dockerfile == 'true' && env.REGISTRY_ENABLED == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        if: steps.key.outputs.dockerfile == 'true' && env.REGISTRY_ENABLED == 'true'
+      - name: Retag when the backend inputs are unchanged
+        id: retag
+        if: steps.key.outputs.dockerfile == 'true' && env.REGISTRY_ENABLED == 'true'
+        env:
+          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPOSITORY || 'tahub' }}/backend
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          # Metadata calls only (no layer download).
+          if gcloud artifacts docker images describe "$IMAGE:inputs-$KEY" --format='value(image_summary.digest)' >/dev/null 2>&1; then
+            gcloud artifacts docker tags add "$IMAGE:inputs-$KEY" "$IMAGE:$SHA"
+            echo "hit=true" >>"$GITHUB_OUTPUT"
+            echo "::notice::backend inputs unchanged (inputs-$KEY): retagged, not rebuilt"
+          else
+            echo "hit=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build backend image (layers into the GitHub Actions cache)
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          tags: ${{ env.LOCAL_IMAGE }}
+          load: true
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - uses: ./.github/actions/setup
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true'
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true'
+        with:
+          # Pinned release after the March 2026 Trivy supply-chain incident (GHSA-69fq-xp46-6x23);
+          # the action itself is pinned to a commit of a post-incident tag.
+          version: v0.77.0
+          cache: true
+      - name: Image vulnerability scan (Trivy, TC-112)
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true'
+        run: pnpm scan:image -- "$LOCAL_IMAGE"
+      - name: Upload image scan report
+        if: ${{ !cancelled() && steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scan-image
+          path: reports/scan-image.json
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Push to Artifact Registry (deploys only)
+        if: steps.key.outputs.dockerfile == 'true' && steps.retag.outputs.hit == 'false'
+        env:
+          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPOSITORY || 'tahub' }}/backend
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          for tag in "$SHA" "inputs-$KEY"; do
+            docker tag "$LOCAL_IMAGE" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+      - name: Image reference
+        id: ref
+        env:
+          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_AR_REPOSITORY || 'tahub' }}/backend
+          PUSHED: ${{ steps.key.outputs.dockerfile == 'true' && env.REGISTRY_ENABLED == 'true' }}
+        run: |
+          echo "image=$IMAGE:$SHA" >>"$GITHUB_OUTPUT"
+          echo "pushed=$PUSHED" >>"$GITHUB_OUTPUT"
+
+  deploy-staging:
+    name: deploy-staging
+    needs: image
+    # Turned on by T-010 once staging exists (repository variable STAGING_DEPLOY_ENABLED=true).
+    if: needs.image.outputs.pushed == 'true' && vars.STAGING_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.image.outputs.image }}
+      API_SERVICE: tahub-api-stg
+      WORKER_SERVICE: tahub-worker-stg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # The direct (non-pooled) migration URL is a GitHub Environment secret used by this step only
+      # (ADR-0017, ADR-0013). No other step or job receives it.
+      - name: Migrate staging database (prisma migrate deploy)
+        working-directory: apps/backend
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL_UNPOOLED" ] || { echo "::error::environment secret MIGRATION_DATABASE_URL is not set"; exit 1; }
+          pnpm exec prisma migrate deploy
+
+      - name: Deploy api and worker revisions without traffic
+        id: deploy
+        env:
+          RUN_JOBS: ${{ vars.STAGING_RUN_JOBS }} # space-separated Cloud Run jobs on the backend image
+        run: |
+          tag="sha-${SHA::12}"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
+            gcloud run deploy "$svc" --image "$IMAGE" --region "$REGION" --no-traffic --tag "$tag" --quiet
+          done
+          # shellcheck disable=SC2086 # one word per job name
+          for job in $RUN_JOBS; do
+            gcloud run jobs update "$job" --image "$IMAGE" --region "$REGION" --quiet
+          done
+      - name: Smoke the new api revision (getHealth)
+        env:
+          TAG: ${{ steps.deploy.outputs.tag }}
+          PROXY_AUTH_SECRET: ${{ vars.STAGING_PROXY_AUTH_SECRET }}
+        run: |
+          url="$(gcloud run services describe "$API_SERVICE" --region "$REGION" --format=json |
+            jq -r --arg t "$TAG" '.status.traffic[] | select(.tag == $t) | .url')"
+          [ -n "$url" ] || { echo "::error::no URL for revision tag $TAG"; exit 1; }
+          proxy_auth="$(gcloud secrets versions access latest --secret "$PROXY_AUTH_SECRET")"
+          echo "::add-mask::$proxy_auth"
+          body="$(curl -fsS --retry 5 --retry-all-errors -H "X-Proxy-Auth: $proxy_auth" "$url/api/v1/health")"
+          echo "$body" | jq -e '.status == "ok"' >/dev/null
+      - name: Shift traffic to the new revisions
+        env:
+          TAG: ${{ steps.deploy.outputs.tag }}
+        run: |
+          for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
+            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done
+
+      - name: Build and deploy the edge Worker (tahub-stg)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          pnpm --filter @tahub/frontend build
+          pnpm --filter @tahub/frontend exec wrangler deploy --env stg
+      - name: Keep the frontend build for production promotion
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-out-${{ env.SHA }}
+          path: apps/frontend/out/
+          retention-days: 30
+
+      - name: Install Playwright browsers
+        if: hashFiles('tests/e2e/playwright.config.*') != ''
+        run: pnpm --filter @tahub/e2e exec playwright install --with-deps chromium
+      - name: E2E @smoke on staging
+        env:
+          E2E_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        run: pnpm e2e -- --grep @smoke --project=desktop-chrome

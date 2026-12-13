@@ -9,3 +9,9 @@ packages:
 onlyBuiltDependencies:
   - '@prisma/engines'
   - prisma
+
+# Security overrides (TC-112, P-08): force a patched version where a dependency pins a vulnerable one.
+# effect <=3.22.0: GHSA-7589-6fvf-x4pw (High, ReDoS in Schema.TemplateLiteral); pinned to 3.20.0 by
+# @prisma/config 7.10.1 (prisma CLI config loader). Remove once Prisma ships a patched pin.
+overrides:
+  'effect@<3.22.1': '^3.22.1'
