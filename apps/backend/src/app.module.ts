@@ -1,5 +1,6 @@
 import { Global, Module, type DynamicModule, type ModuleMetadata } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { AuditModule } from './audit/audit.service.js';
 import { ClockModule } from './clock/clock.module.js';
 import { RolesGuard } from './common/auth/roles.guard.js';
 import { NoSessionResolver, SessionResolver } from './common/auth/session.js';
@@ -44,7 +45,9 @@ function featureModules(
   config: AppConfig,
   secrets: AppSecrets,
 ): NonNullable<ModuleMetadata['imports']> {
-  if (config.role === 'api') return [EmailModule.forRoot(config, secrets), HealthModule];
+  if (config.role === 'api') {
+    return [AuditModule, EmailModule.forRoot(config, secrets), HealthModule];
+  }
   return []; // worker: runParseJob / runMaintenance arrive with their tasks
 }
 
