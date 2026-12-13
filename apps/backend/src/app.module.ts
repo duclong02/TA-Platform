@@ -13,6 +13,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
+import { UsersModule } from './users/users.module.js';
 
 export const APP_SECRETS = Symbol('APP_SECRETS');
 
@@ -46,7 +47,12 @@ function featureModules(
   secrets: AppSecrets,
 ): NonNullable<ModuleMetadata['imports']> {
   if (config.role === 'api') {
-    return [AuditModule, EmailModule.forRoot(config, secrets), HealthModule];
+    return [
+      AuditModule,
+      EmailModule.forRoot(config, secrets),
+      HealthModule,
+      UsersModule.forRoot(config),
+    ];
   }
   return []; // worker: runParseJob / runMaintenance arrive with their tasks
 }

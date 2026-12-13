@@ -50,6 +50,14 @@ export interface AppConfig {
   captureSmtpUrl: string | undefined;
   /** Capture only: also write each message as JSON into this directory. */
   emailCaptureDir: string | undefined;
+  /** T-014 (ADR-0015): first Admin, created at start when no Admin exists. Lower-cased. */
+  adminBootstrapEmail: string | undefined;
+  /** Display name of that Admin (default "Admin"). */
+  adminBootstrapName: string;
+  /** T-014: Cloud Run job started after every user change (`projects/P/locations/L/jobs/tahub-ops-refresh`). Unset = none. */
+  opsRefreshJob: string | undefined;
+  /** Cloud Run Admin API base (a stub in tests). */
+  runApiBaseUrl: string;
   /** Unset = the real R2 endpoint derived from the account (set by the storage task). */
   storageEndpoint: string | undefined;
   neonApiBaseUrl: string;
@@ -207,6 +215,43 @@ function emailSettings(
   return { emailAdapter, emailFrom, captureSmtpUrl, emailCaptureDir };
 }
 
+const PLAIN_EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const JOB_NAME =
+  /^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/locations\/[a-z0-9-]+\/jobs\/[a-z][a-z0-9-]{0,62}$/;
+
+function userSettings(
+  env: Env,
+): Pick<
+  AppConfig,
+  'adminBootstrapEmail' | 'adminBootstrapName' | 'opsRefreshJob' | 'runApiBaseUrl'
+> {
+  const email = raw(env, 'ADMIN_BOOTSTRAP_EMAIL');
+  if (email !== undefined && (email.length > 254 || !PLAIN_EMAIL.test(email))) {
+    throw new ConfigError('ADMIN_BOOTSTRAP_EMAIL', 'must be an email address');
+  }
+  const name = (raw(env, 'ADMIN_BOOTSTRAP_NAME') ?? 'Admin').normalize('NFC');
+  // eslint-disable-next-line no-control-regex
+  if (name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new ConfigError(
+      'ADMIN_BOOTSTRAP_NAME',
+      'must be 1-120 characters without control characters',
+    );
+  }
+  const job = raw(env, 'OPS_REFRESH_JOB');
+  if (job !== undefined && !JOB_NAME.test(job)) {
+    throw new ConfigError(
+      'OPS_REFRESH_JOB',
+      'must be projects/<project>/locations/<region>/jobs/<job>',
+    );
+  }
+  return {
+    adminBootstrapEmail: email?.toLowerCase(),
+    adminBootstrapName: name,
+    opsRefreshJob: job,
+    runApiBaseUrl: url(env, 'RUN_API_BASE_URL', 'https://run.googleapis.com') as string,
+  };
+}
+
 /**
  * Read and validate the process environment. Throws ConfigError (naming the setting) on the first problem.
  * The test-hook guard (TC-143) is part of loading, so no process can start with it violated.
@@ -281,6 +326,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     queueAdapter,
     resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
     ...emailSettings(env, isProtected, appEnv, role),
+    ...userSettings(env),
     storageEndpoint: url(env, 'STORAGE_ENDPOINT', undefined),
     neonApiBaseUrl: url(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2') as string,
     rateLimitEmailPerHour: int(env, 'RATE_LIMIT_EMAIL_PER_HOUR', 5, 0),
