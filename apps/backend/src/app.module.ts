@@ -1,19 +1,66 @@
-import { Module, type DynamicModule } from '@nestjs/common';
+import { Global, Module, type DynamicModule, type ModuleMetadata } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ClockModule } from './clock/clock.module.js';
+import { RolesGuard } from './common/auth/roles.guard.js';
+import { NoSessionResolver, SessionResolver } from './common/auth/session.js';
+import { ErrorFilter } from './common/errors/error.filter.js';
+import { JsonLogger, type LogSink } from './common/logging/json-logger.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
+import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
+import { DatabaseModule } from './database/database.module.js';
+import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
+
+export const APP_SECRETS = Symbol('APP_SECRETS');
+
+export interface AppModuleOptions {
+  /** From the mounted secret file (loadSecrets). Default: none, so every /api call is refused. */
+  secrets?: AppSecrets;
+  /** Where log lines go (tests capture them). Default: stdout. */
+  logSink?: LogSink;
+}
+
+/** Process-wide singletons: logger, secrets. */
+@Global()
+@Module({})
+class CoreModule {
+  static forRoot(config: AppConfig, options: AppModuleOptions): DynamicModule {
+    return {
+      module: CoreModule,
+      providers: [
+        { provide: JsonLogger, useValue: new JsonLogger(config.logLevel, options.logSink) },
+        { provide: APP_SECRETS, useValue: options.secrets ?? NO_SECRETS },
+        { provide: SessionResolver, useClass: NoSessionResolver },
+      ],
+      exports: [JsonLogger, APP_SECRETS, SessionResolver],
+    };
+  }
+}
+
+/** Feature modules per ROLE (ADR-0002): the API serves /api/v1 behind the Worker; the worker serves /internal/*. */
+function featureModules(config: AppConfig): NonNullable<ModuleMetadata['imports']> {
+  if (config.role === 'api') return [HealthModule];
+  return []; // worker: runParseJob / runMaintenance arrive with their tasks
+}
 
 /** Root module. Feature modules (auth, users, talents, ...) are added by later tasks. */
 @Module({})
 export class AppModule {
-  static forRoot(config: AppConfig): DynamicModule {
+  static forRoot(config: AppConfig, options: AppModuleOptions = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
         ConfigModule.forRoot(config),
+        CoreModule.forRoot(config, options),
         ClockModule.forRoot(config),
+        DatabaseModule.forRoot(config, options.secrets ?? NO_SECRETS),
         TestHooksModule.forRoot(config),
+        ...featureModules(config),
+      ],
+      providers: [
+        { provide: APP_FILTER, useClass: ErrorFilter },
+        { provide: APP_GUARD, useClass: RolesGuard },
       ],
     };
   }

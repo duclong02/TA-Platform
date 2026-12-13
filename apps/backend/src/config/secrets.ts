@@ -1,0 +1,74 @@
+// Runtime secrets (T-005, ADR-0011, ADR-0012 round 3). They come from ONE mounted secret file per
+// runtime and are read once at start-up. They are never read from environment variables, so no
+// child process can find them in its own or its parent's environment block.
+//
+// File format (default chosen in T-005; no ADR fixes it): one JSON object.
+//   { "proxyAuthKeys": ["<current>", "<next>"], "databaseUrl": "postgresql://..." }
+// Unknown keys are ignored so later tasks can add their own (R2 token, Resend key, pepper, ...).
+import { readFileSync } from 'node:fs';
+import { ConfigError } from './config.js';
+
+export interface AppSecrets {
+  /** X-Proxy-Auth values accepted from the edge Worker: current, plus the next one during a rotation (ADR-0008). */
+  proxyAuthKeys: readonly string[];
+  /** Runtime database URL (Neon pooled, app role `tahub_app`, ADR-0013). Unset = no database configured. */
+  databaseUrl: string | undefined;
+}
+
+export const NO_SECRETS: AppSecrets = Object.freeze({ proxyAuthKeys: [], databaseUrl: undefined });
+
+/** Below this length a proxy key is too easy to guess. */
+export const MIN_PROXY_KEY_LENGTH = 32;
+
+function fail(key: string, problem: string): never {
+  // Names the key, never the value.
+  throw new ConfigError(`secret ${key}`, problem);
+}
+
+export function parseSecrets(json: string): AppSecrets {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    fail('file', 'must be a JSON object');
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    fail('file', 'must be a JSON object');
+  }
+  const obj = data as Record<string, unknown>;
+
+  const keys = obj.proxyAuthKeys ?? [];
+  if (!Array.isArray(keys) || keys.length > 2) {
+    fail('proxyAuthKeys', 'must be a list of at most 2 strings (current and next)');
+  }
+  for (const k of keys) {
+    if (typeof k !== 'string' || k.length < MIN_PROXY_KEY_LENGTH) {
+      fail(
+        'proxyAuthKeys',
+        `entries must be strings of at least ${MIN_PROXY_KEY_LENGTH} characters`,
+      );
+    }
+  }
+
+  const db = obj.databaseUrl;
+  if (db !== undefined && (typeof db !== 'string' || !/^postgres(ql)?:\/\//.test(db))) {
+    fail('databaseUrl', 'must be a postgresql:// URL');
+  }
+
+  return Object.freeze({
+    proxyAuthKeys: Object.freeze([...(keys as string[])]),
+    databaseUrl: db as string | undefined,
+  });
+}
+
+/** Read the mounted secret file once. No file configured = no secrets (every /api call is then refused). */
+export function loadSecrets(path: string | undefined): AppSecrets {
+  if (path === undefined) return NO_SECRETS;
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    fail('file', 'cannot be read (SECRETS_FILE)');
+  }
+  return parseSecrets(text);
+}

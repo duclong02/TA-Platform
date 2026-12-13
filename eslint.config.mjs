@@ -24,6 +24,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/node_modules/**',
       'contracts/generated/**',
+      'apps/backend/src/generated/**',
       '**/next-env.d.ts',
     ],
   },
