@@ -145,6 +145,7 @@ describe('loadConfig', () => {
           APP_ENV: env,
           FRONTEND_ORIGIN: 'https://tahub.example.dev',
           SECRETS_FILE: '/s',
+          EMAIL_FROM: 'no-reply@example.test', // T-016: the api's sender is required there too
         }).appEnv,
       ).toBe(env);
     });

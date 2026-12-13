@@ -9,6 +9,7 @@ import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
 import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
 import { DatabaseModule } from './database/database.module.js';
+import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
 
@@ -39,8 +40,11 @@ class CoreModule {
 }
 
 /** Feature modules per ROLE (ADR-0002): the API serves /api/v1 behind the Worker; the worker serves /internal/*. */
-function featureModules(config: AppConfig): NonNullable<ModuleMetadata['imports']> {
-  if (config.role === 'api') return [HealthModule];
+function featureModules(
+  config: AppConfig,
+  secrets: AppSecrets,
+): NonNullable<ModuleMetadata['imports']> {
+  if (config.role === 'api') return [EmailModule.forRoot(config, secrets), HealthModule];
   return []; // worker: runParseJob / runMaintenance arrive with their tasks
 }
 
@@ -56,7 +60,7 @@ export class AppModule {
         ClockModule.forRoot(config),
         DatabaseModule.forRoot(config, options.secrets ?? NO_SECRETS),
         TestHooksModule.forRoot(config),
-        ...featureModules(config),
+        ...featureModules(config, options.secrets ?? NO_SECRETS),
       ],
       providers: [
         { provide: APP_FILTER, useClass: ErrorFilter },

@@ -11,6 +11,10 @@ export type QueueAdapter = (typeof QUEUE_ADAPTERS)[number];
 export const ROLES = ['api', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** T-016: `resend` sends for real (ADR-0006); `capture` keeps mail for tests (local/CI only). */
+export const EMAIL_ADAPTERS = ['resend', 'capture'] as const;
+export type EmailAdapter = (typeof EMAIL_ADAPTERS)[number];
+
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -38,6 +42,14 @@ export interface AppConfig {
   parserImpl: ParserImpl;
   queueAdapter: QueueAdapter;
   resendBaseUrl: string;
+  /** T-016. Default capture in local/ci, resend in staging/production; capture is refused there. */
+  emailAdapter: EmailAdapter;
+  /** Sender, `Name <address>` or `address` (ADR-0006: the company domain). Required in staging/production. */
+  emailFrom: string;
+  /** Capture only: also relay each message to this SMTP server (Mailpit, `smtp://host:port`). */
+  captureSmtpUrl: string | undefined;
+  /** Capture only: also write each message as JSON into this directory. */
+  emailCaptureDir: string | undefined;
   /** Unset = the real R2 endpoint derived from the account (set by the storage task). */
   storageEndpoint: string | undefined;
   neonApiBaseUrl: string;
@@ -140,6 +152,61 @@ function levels(env: Env, key: string, fallback: number[]): number[] {
 
 const GIB = 1024 ** 3;
 
+/** `Name <local@domain>` or `local@domain`; no CR/LF, quotes or angle brackets in the name (header injection). */
+const EMAIL_FROM = /^(?:[^\r\n<>"]{1,100} )?<?[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>?$/;
+const LOCAL_EMAIL_FROM = 'TA Talent Hub <no-reply@example.test>';
+
+function emailSettings(
+  env: Env,
+  isProtected: boolean,
+  appEnv: AppEnv,
+  role: Role,
+): Pick<AppConfig, 'emailAdapter' | 'emailFrom' | 'captureSmtpUrl' | 'emailCaptureDir'> {
+  const emailAdapter = oneOf(
+    env,
+    'EMAIL_ADAPTER',
+    EMAIL_ADAPTERS,
+    isProtected ? 'resend' : 'capture',
+  );
+  if (isProtected && emailAdapter === 'capture') {
+    throw new ConfigError('EMAIL_ADAPTER', `capture must not be used when APP_ENV is ${appEnv}`);
+  }
+  const from = raw(env, 'EMAIL_FROM');
+  // Only the api sends mail; the worker has no mail credentials at all (TC-149).
+  if (from === undefined && isProtected && role === 'api') {
+    throw new ConfigError('EMAIL_FROM', `is required when APP_ENV is ${appEnv}`);
+  }
+  const emailFrom = from ?? LOCAL_EMAIL_FROM;
+  const bracketed = emailFrom.includes('<');
+  if (!EMAIL_FROM.test(emailFrom) || bracketed !== emailFrom.endsWith('>')) {
+    throw new ConfigError('EMAIL_FROM', 'must be "Name <address>" or "address"');
+  }
+  const smtp = raw(env, 'CAPTURE_SMTP_URL');
+  let captureSmtpUrl: string | undefined;
+  if (smtp !== undefined) {
+    let u: URL | undefined;
+    try {
+      u = new URL(smtp);
+    } catch {
+      u = undefined;
+    }
+    if (u?.protocol !== 'smtp:' || u.hostname === '' || u.port === '') {
+      throw new ConfigError('CAPTURE_SMTP_URL', 'must be smtp://host:port');
+    }
+    captureSmtpUrl = `smtp://${u.host}`;
+  }
+  const emailCaptureDir = raw(env, 'EMAIL_CAPTURE_DIR');
+  if (emailAdapter !== 'capture') {
+    for (const [k, v] of [
+      ['CAPTURE_SMTP_URL', captureSmtpUrl],
+      ['EMAIL_CAPTURE_DIR', emailCaptureDir],
+    ] as const) {
+      if (v !== undefined) throw new ConfigError(k, 'needs EMAIL_ADAPTER=capture');
+    }
+  }
+  return { emailAdapter, emailFrom, captureSmtpUrl, emailCaptureDir };
+}
+
 /**
  * Read and validate the process environment. Throws ConfigError (naming the setting) on the first problem.
  * The test-hook guard (TC-143) is part of loading, so no process can start with it violated.
@@ -200,9 +267,10 @@ export function loadConfig(env: Env = process.env): AppConfig {
     throw new ConfigError('GIT_SHA', 'must be 1-64 characters of [0-9A-Za-z._-]');
   }
 
+  const role = oneOf(env, 'ROLE', ROLES, 'api');
   const config: AppConfig = {
     appEnv,
-    role: oneOf(env, 'ROLE', ROLES, 'api'),
+    role,
     port: int(env, 'PORT', 8080, 1, 65535),
     frontendOrigin,
     gitSha,
@@ -212,6 +280,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     parserImpl,
     queueAdapter,
     resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
+    ...emailSettings(env, isProtected, appEnv, role),
     storageEndpoint: url(env, 'STORAGE_ENDPOINT', undefined),
     neonApiBaseUrl: url(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2') as string,
     rateLimitEmailPerHour: int(env, 'RATE_LIMIT_EMAIL_PER_HOUR', 5, 0),
