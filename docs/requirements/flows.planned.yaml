@@ -12,7 +12,7 @@ flows:
       - { id: INT-001.5, action: "Confirm link and create session", from: FE, to: BE, operationId: confirmSignInLink }
       - { id: INT-001.5x, action: "Link invalid, offer new link", from: BE, to: FE, branch: true }
     branches:
-      - { from: INT-001.5, to: INT-001.5x, label: Link invalid, expired or used }
+      - { from: INT-001.5, to: INT-001.5x, label: "Link invalid, expired or used" }
       - { from: INT-001.5x, to: INT-001.1, label: Send a new link }
 
   - id: INT-002
