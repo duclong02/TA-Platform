@@ -6,6 +6,21 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "tsc -p tsconfig.json"
-  }
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "stack:up": "node src/stack/up.ts",
+    "e2e": "node src/cli/e2e.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "8.23.1",
+    "typescript": "~5.9.3"
+  },
+  "dependencies": {
+    "@tahub/synthdata": "workspace:*",
+    "@tahub/workflow-graph": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "main": "src/index.ts"
 }

@@ -1,0 +1,99 @@
+// One place for the E2E stack settings (T-011). Every value has a local default and an E2E_*
+// override, so CI (T-009, compose stack) and a laptop (local Postgres) use the same code.
+// All credentials here are local-only synthetic defaults with no value anywhere else.
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** Repository root (tests/e2e/src -> ../../..). */
+export const REPO_ROOT = resolve(here, '../../..');
+export const E2E_DIR = resolve(here, '..');
+
+const str = (key: string, fallback: string): string => {
+  const v = process.env[key];
+  return v === undefined || v.trim() === '' ? fallback : v.trim();
+};
+const port = (key: string, fallback: number): number => {
+  const n = Number(str(key, String(fallback)));
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${key} must be a TCP port`);
+  return n;
+};
+
+/** Ports chosen away from the dev defaults (8080 backend, 8787 wrangler) so a dev stack can stay up. */
+export const BACKEND_PORT = port('E2E_BACKEND_PORT', 18080);
+export const WORKER_PORT = port('E2E_WORKER_PORT', 18787);
+
+/** The backend, reached directly (test hooks; the "no proxy secret -> 403" check). Never used by pages. */
+export const BACKEND_ORIGIN = `http://127.0.0.1:${BACKEND_PORT}`;
+/**
+ * The Worker origin = the app origin = Playwright's baseURL (ADR-0008: one origin). `localhost`
+ * rather than 127.0.0.1 because browsers treat http://localhost as a secure context, so the
+ * `Secure` session cookie of M1.1 works without TLS.
+ */
+export const APP_ORIGIN = str('E2E_BASE_URL', `http://localhost:${WORKER_PORT}`).replace(/\/$/, '');
+
+/** Admin connection (may create databases): the compose default and the local role tahub/tahub. */
+export const PG_ADMIN_URL = str(
+  'E2E_PG_ADMIN_URL',
+  'postgresql://tahub:tahub@127.0.0.1:5432/postgres',
+);
+export const E2E_DB_NAME = str('E2E_DB_NAME', 'tahub_e2e');
+export function databaseUrl(name = E2E_DB_NAME): string {
+  const u = new URL(PG_ADMIN_URL);
+  u.pathname = `/${name}`;
+  return u.toString();
+}
+
+/** Mailpit HTTP API (infra/docker-compose.yml `mailpit`, port 8025). */
+export const MAILPIT_URL = str('E2E_MAILPIT_URL', 'http://127.0.0.1:8025').replace(/\/$/, '');
+
+/** Origins pages may call besides the app origin: signed storage URLs only (TC-018). Comma list. */
+export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter((s) => s !== '');
+
+/** Seed for @tahub/synthdata in E2E (TEST_PLAN §7: seeded determinism). */
+export const SYNTH_SEED = Number(str('E2E_SYNTH_SEED', '20261213'));
+
+export const BACKEND_MAIN = join(REPO_ROOT, 'apps/backend/dist/main.js');
+export const FRONTEND_DIR = join(REPO_ROOT, 'apps/frontend');
+export const FRONTEND_OUT_INDEX = join(FRONTEND_DIR, 'out/index.html');
+export const CONTRACT_PATH = join(REPO_ROOT, 'contracts/openapi.yaml');
+
+/** Evidence folders read by `pnpm workflow-graph` (its defaults: test-results, test-results/flow-trace). */
+export const RESULTS_DIR = join(REPO_ROOT, 'test-results');
+export const FLOW_TRACE_DIR = join(RESULTS_DIR, 'flow-trace');
+export const PLAYWRIGHT_JSON = join(RESULTS_DIR, 'e2e', 'playwright-report.json');
+export const ARTIFACTS_DIR = join(RESULTS_DIR, 'e2e', 'artifacts');
+
+/** Version the backend reports in getHealth (TC-130: `version` = git SHA). */
+export function gitSha(): string {
+  const fromEnv = process.env.GIT_SHA?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], {
+      cwd: REPO_ROOT,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return 'e2e-local';
+  }
+}
+
+/**
+ * The X-Proxy-Auth value shared by the Worker and the backend for one run. Generated once in the
+ * Playwright main process and inherited by the web servers and the test workers through the
+ * environment. Random per run; never a real secret; never written to the repository.
+ */
+export function proxySecret(): string {
+  if (!process.env.E2E_PROXY_SECRET) {
+    process.env.E2E_PROXY_SECRET = `e2e-${randomBytes(24).toString('hex')}`;
+  }
+  return process.env.E2E_PROXY_SECRET;
+}
