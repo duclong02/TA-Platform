@@ -1,0 +1,82 @@
+openapi: 3.1.0
+info: { title: Fixture API, version: 1.0.0 }
+servers:
+  - url: /api/v1
+paths:
+  /items:
+    get:
+      operationId: listItems
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-001.1]
+      responses: { '200': { description: OK } }
+  /items/{itemId}:
+    get:
+      operationId: getItem
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-001.2]
+      responses: { '200': { description: OK } }
+    put:
+      operationId: saveItem
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-001.3, INT-001.3x]
+      responses: { '200': { description: OK } }
+    delete:
+      operationId: deleteItem
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-001.4]
+      responses: { '200': { description: OK } }
+  /items/search:
+    post:
+      operationId: searchItems
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-004.2]
+      responses: { '200': { description: OK } }
+  /jobs/{jobId}:
+    get:
+      operationId: pollJob
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-002.1]
+      responses: { '200': { description: OK } }
+  /jobs/{jobId}/detail:
+    get:
+      operationId: getJob
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-002.2]
+      responses: { '200': { description: OK } }
+  /form:
+    get:
+      operationId: loadForm
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-002.3]
+      responses: { '200': { description: OK } }
+  /form/extra:
+    get:
+      operationId: loadExtra
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-002.3]
+      responses: { '200': { description: OK } }
+  /session:
+    get:
+      operationId: getSession
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-003.1]
+      responses: { '200': { description: OK } }
+  /positions:
+    get:
+      operationId: listPositions
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-003.2]
+      responses: { '200': { description: OK } }
+  /editor:
+    get:
+      operationId: openForm
+      x-roles: [ADMIN, RECRUITER]
+      x-flow-steps: [INT-003.3]
+      responses: { '200': { description: OK } }
+  /internal/jobs:
+    post:
+      operationId: runJob
+      x-roles: [INTERNAL]
+      x-internal: true
+      x-flow-steps: [INT-004.1]
+      responses: { '200': { description: OK } }

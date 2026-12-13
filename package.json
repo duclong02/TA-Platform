@@ -15,7 +15,7 @@
     "contract:check-apps": "pnpm --filter @tahub/contracts contract:check-apps",
     "stack:up": "node scripts/stub.mjs T-011",
     "e2e": "node scripts/stub.mjs T-011",
-    "workflow-graph": "node scripts/stub.mjs T-004",
+    "workflow-graph": "node tests/tools/workflow-graph/src/cli.ts",
     "synthdata": "node tests/tools/synthdata/src/cli.ts",
     "fixtures:verify": "node tests/tools/synthdata/src/cli.ts verify",
     "guard:repo": "node tests/tools/guard-repo/src/cli.ts",

@@ -1,0 +1,39 @@
+# Fixture flows for the workflow-graph unit tests (TC-118). Synthetic; not product flows.
+flows:
+  - id: INT-001
+    name: Status demo
+    requirements: [BR-001, BE-001]
+    steps:
+      - { id: INT-001.1, actor: TA, action: "List items", from: FE, to: BE, operationId: listItems }
+      - { id: INT-001.2, action: "Open item", from: FE, to: BE, operationId: getItem }
+      - { id: INT-001.3, action: "Save item", from: FE, to: BE, operationId: saveItem }
+      - { id: INT-001.3x, action: "Stale version, reload", from: BE, to: FE, branch: true }
+      - { id: INT-001.4, action: "Delete item", from: FE, to: BE, operationId: deleteItem }
+      - { id: INT-001.5, action: "Send mail", from: BE, to: EMAIL, external: true }
+      - { id: INT-001.6, action: "Store file", from: BE, to: STORAGE, external: true }
+    branches:
+      - { from: INT-001.3, to: INT-001.3x, label: "Stale, reload" }
+      - { from: INT-001.3x, to: INT-001.2, label: Reload }
+
+  - id: INT-002
+    name: Polling and extras
+    requirements: [BR-002]
+    steps:
+      - { id: INT-002.1, action: "Poll job", from: FE, to: BE, repeat: true, operationId: pollJob }
+      - { id: INT-002.2, action: "Read job detail", from: FE, to: BE, operationId: getJob }
+      - { id: INT-002.3, action: "Load form, with extra list", from: FE, to: BE, operationId: loadForm, extraOperationIds: [loadExtra] }
+
+  - id: INT-003
+    name: Ambient calls
+    requirements: [NFR-001]
+    steps:
+      - { id: INT-003.1, action: "Get session", from: FE, to: BE, ambient: true, operationId: getSession }
+      - { id: INT-003.2, action: "List positions", from: FE, to: BE, ambient: true, operationId: listPositions }
+      - { id: INT-003.3, action: "Open editor", from: FE, to: BE, operationId: openForm }
+
+  - id: INT-004
+    name: Internal and search
+    requirements: [FE-001]
+    steps:
+      - { id: INT-004.1, action: "Run job", from: QUEUE, to: BE, external: true, operationId: runJob }
+      - { id: INT-004.2, action: "Search items", from: FE, to: BE, operationId: searchItems }
