@@ -1,0 +1,5 @@
+# T-002 pre-commit: format + lint + typecheck of touched packages, secret scan, repository guard.
+# Every step must pass or the commit is refused. Run `pnpm hooks:selftest` after changing this file.
+pnpm exec lint-staged
+node scripts/gitleaks.mjs git --pre-commit --staged --redact --no-banner --verbose
+pnpm guard:repo --staged
