@@ -5,15 +5,16 @@ import { useState, type ReactNode } from 'react';
 import { LocaleProvider, useLocale, useSetLocale, useTranslations, type Locale } from '@/i18n';
 import { apiClient, redirectToSignIn } from './api/client';
 import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from '@/states';
-import { ADMIN_USERS_PATH, HEALTH_PATH, HOME_PATH, routeAccess } from './routes';
+import { ADMIN_USERS_PATH, HEALTH_PATH, HOME_PATH, TALENTS_PATH, routeAccess } from './routes';
 import type { ApiFailure } from './api/failure';
 import { runOnce } from './api/useApiQuery';
 import { SessionProvider, useSession, type SessionState } from './session/session';
 
-type NavItem = { href: string; key: 'home' | 'health' | 'users'; adminOnly?: boolean };
+type NavItem = { href: string; key: 'home' | 'talents' | 'health' | 'users'; adminOnly?: boolean };
 
 const NAV_ITEMS: readonly NavItem[] = [
   { href: HOME_PATH, key: 'home' },
+  { href: TALENTS_PATH, key: 'talents' },
   { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
   { href: HEALTH_PATH, key: 'health' },
 ];

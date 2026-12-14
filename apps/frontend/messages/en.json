@@ -7,7 +7,8 @@
     "label": "Main navigation",
     "home": "Home",
     "health": "System health",
-    "users": "Users"
+    "users": "Users",
+    "talents": "Talents"
   },
   "header": {
     "signOut": "Sign out",
@@ -92,5 +93,41 @@
     "next": "Next page",
     "pagination": "User list pages",
     "inviteEmailFailed": "The user was added, but the invitation email could not be sent. They can request a sign-in link on the sign-in page."
+  },
+  "pickers": {
+    "loading": "Loading…",
+    "choose": "Choose…",
+    "none": "— None —",
+    "hidden": "{label} (hidden)",
+    "status": "Application status",
+    "channel": "Channel",
+    "province": "Province",
+    "position": "Position"
+  },
+  "talentList": {
+    "title": "Talents",
+    "search": "Search talents",
+    "searchHint": "Name (with or without accents), phone or email",
+    "searchButton": "Search",
+    "reviewFilter": "Review status",
+    "all": "All",
+    "checked": "Checked",
+    "unchecked": "Unchecked",
+    "tableCaption": "Talents",
+    "name": "Name",
+    "headline": "Headline",
+    "phone": "Primary phone",
+    "email": "Primary email",
+    "province": "Province",
+    "owner": "Owner",
+    "reviewStatus": "Review status",
+    "updatedAt": "Last updated",
+    "noResults": "No talents match this search.",
+    "noTalents": "No talents yet.",
+    "total": "{total, plural, one {# talent} other {# talents}}",
+    "pageOf": "Page {page} of {pages}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "pagination": "Talent list pages"
   }
 }
