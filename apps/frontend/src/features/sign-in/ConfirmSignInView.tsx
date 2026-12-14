@@ -38,7 +38,7 @@ function InvalidLink({ failure }: { failure?: ApiFailure }) {
         <p>{failure?.kind === 'http' && failure.body ? apiMessage : t('invalid')}</p>
       </div>
       <p>
-        <Link href={SIGN_IN_PATH} replace className="button-link">
+        <Link href={SIGN_IN_PATH} replace className="button-link" data-testid="request-new-link">
           {t('sendNewLink')}
         </Link>
       </p>
@@ -97,6 +97,7 @@ export function ConfirmSignInView({
       <button
         type="button"
         className="button-primary"
+        data-testid="confirm-sign-in"
         onClick={() => void confirm(phase.token)}
         disabled={busy}
       >
