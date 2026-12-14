@@ -92,5 +92,15 @@
     "next": "Trang kế tiếp",
     "pagination": "Các trang danh sách người dùng",
     "inviteEmailFailed": "Đã thêm người dùng nhưng không gửi được email mời. Họ có thể yêu cầu liên kết đăng nhập ở trang đăng nhập."
+  },
+  "pickers": {
+    "loading": "Đang tải…",
+    "choose": "Chọn…",
+    "none": "— Không chọn —",
+    "hidden": "{label} (đã ẩn)",
+    "status": "Trạng thái ứng tuyển",
+    "channel": "Kênh tuyển dụng",
+    "province": "Tỉnh/thành phố",
+    "position": "Vị trí"
   }
 }

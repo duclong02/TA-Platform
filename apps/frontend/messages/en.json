@@ -92,5 +92,15 @@
     "next": "Next page",
     "pagination": "User list pages",
     "inviteEmailFailed": "The user was added, but the invitation email could not be sent. They can request a sign-in link on the sign-in page."
+  },
+  "pickers": {
+    "loading": "Loading…",
+    "choose": "Choose…",
+    "none": "— None —",
+    "hidden": "{label} (hidden)",
+    "status": "Application status",
+    "channel": "Channel",
+    "province": "Province",
+    "position": "Position"
   }
 }

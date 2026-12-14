@@ -383,3 +383,18 @@ input[type='text'] {
   justify-content: flex-end;
   margin-top: var(--space);
 }
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.picker select {
+  max-width: 100%;
+}
+
+.picker-error {
+  font-size: 0.875rem;
+  color: var(--color-danger);
+}

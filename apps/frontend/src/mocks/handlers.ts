@@ -45,7 +45,104 @@ const users = {
   },
 } satisfies Record<string, User>;
 
+const item = (
+  code: string,
+  label_vi: string,
+  label_en: string,
+  sortOrder: number,
+  hidden = false,
+) => ({
+  code,
+  label_vi,
+  label_en,
+  hidden,
+  inUse: hidden,
+  sortOrder,
+});
+
+/** Q-043 lists; one channel is hidden (TC-025: not offered for new choices). */
+const valueLists = {
+  status: {
+    kind: 'status',
+    version: 1,
+    values: [
+      item('NEW', 'Mới', 'New', 1),
+      item('NOT_DECIDED', 'Chưa quyết định', 'Not decided', 2),
+      item('NOT_SUITABLE', 'Không phù hợp', 'Not suitable', 3),
+      item('INTERVIEW', 'Phỏng vấn', 'Interview', 4),
+      item('OFFER', 'Mời nhận việc', 'Offer', 5),
+      item('HIRED', 'Đã tuyển', 'Hired', 6),
+      item('WITHDRAWN', 'Rút hồ sơ', 'Withdrawn', 7),
+    ],
+  },
+  channel: {
+    kind: 'channel',
+    version: 2,
+    values: [
+      item('FACEBOOK', 'Facebook', 'Facebook', 1),
+      item('CHO_TOT', 'Chợ Tốt', 'Chợ Tốt', 2),
+      item('TIKTOK', 'TikTok', 'TikTok', 3, true),
+      item('LINKEDIN', 'LinkedIn', 'LinkedIn', 4),
+      item('REFERRAL', 'Giới thiệu', 'Referral', 5),
+      item('JOB_PORTAL', 'Trang tuyển dụng', 'Job portal', 6),
+      item('OTHER', 'Khác', 'Other', 7),
+    ],
+  },
+} satisfies ResponseBody<'listValueLists', 200>;
+
+/** A few entries of the official post-2025 list (public names; codes synthetic). */
+const provinces = {
+  items: [
+    { code: 'P01', name: 'Hà Nội' },
+    { code: 'P79', name: 'TP. Hồ Chí Minh' },
+    { code: 'P48', name: 'Đà Nẵng' },
+    { code: 'P46', name: 'Huế' },
+  ],
+} satisfies ResponseBody<'listProvinces', 200>;
+
+/** Q-011 style positions; one free-title position without a department code (BE-020 AC2). */
+const positions = {
+  items: [
+    {
+      id: '7e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a01',
+      levelCode: 'CVCC',
+      departmentCode: 'KTQT',
+      title: 'Chuyên viên cao cấp Kế toán quản trị',
+      version: 1,
+    },
+    {
+      id: '7e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a02',
+      levelCode: 'NV',
+      departmentCode: 'KDTT',
+      title: 'Nhân viên Kinh doanh thị trường',
+      version: 1,
+    },
+    {
+      id: '7e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a03',
+      levelCode: 'QL',
+      departmentCode: null,
+      title: 'Quản lý kho vận',
+      version: 1,
+    },
+  ],
+  levels: [
+    { code: 'CVCC', meaning: 'Chuyên viên cao cấp' },
+    { code: 'NV', meaning: 'Nhân viên' },
+    { code: 'QL', meaning: 'Quản lý' },
+  ],
+  departments: [
+    { code: 'KTQT', meaning: 'Kế toán quản trị' },
+    { code: 'KDTT', meaning: 'Kinh doanh thị trường' },
+  ],
+  page: 1,
+  pageSize: 500,
+  total: 3,
+} satisfies ResponseBody<'listPositions', 200>;
+
 export const fixtures = {
+  valueLists,
+  provinces,
+  positions,
   health: { status: 'ok', version: '0000000-synthetic' } satisfies ResponseBody<'getHealth', 200>,
   unavailable: {
     code: 'SERVICE_UNAVAILABLE',
@@ -154,5 +251,14 @@ export const handlers = [
         version: version + 1,
       });
     },
+  ),
+  http.get(api('/value-lists'), () =>
+    HttpResponse.json<ResponseBody<'listValueLists', 200>>(fixtures.valueLists),
+  ),
+  http.get(api('/provinces'), () =>
+    HttpResponse.json<ResponseBody<'listProvinces', 200>>(fixtures.provinces),
+  ),
+  http.get(api('/positions'), () =>
+    HttpResponse.json<ResponseBody<'listPositions', 200>>(fixtures.positions),
   ),
 ];
