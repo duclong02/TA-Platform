@@ -7,7 +7,8 @@
     "label": "Điều hướng chính",
     "home": "Trang chủ",
     "health": "Tình trạng hệ thống",
-    "users": "Người dùng"
+    "users": "Người dùng",
+    "talents": "Ứng viên"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -102,5 +103,31 @@
     "channel": "Kênh tuyển dụng",
     "province": "Tỉnh/thành phố",
     "position": "Vị trí"
+  },
+  "talentList": {
+    "title": "Ứng viên",
+    "search": "Tìm ứng viên",
+    "searchHint": "Họ tên (có hoặc không dấu), số điện thoại hoặc email",
+    "searchButton": "Tìm kiếm",
+    "reviewFilter": "Trạng thái kiểm duyệt",
+    "all": "Tất cả",
+    "checked": "Đã kiểm tra",
+    "unchecked": "Chưa kiểm tra",
+    "tableCaption": "Danh sách ứng viên",
+    "name": "Họ tên",
+    "headline": "Tiêu đề hồ sơ",
+    "phone": "Số điện thoại chính",
+    "email": "Email chính",
+    "province": "Tỉnh/thành phố",
+    "owner": "Người phụ trách",
+    "reviewStatus": "Trạng thái kiểm duyệt",
+    "updatedAt": "Cập nhật lần cuối",
+    "noResults": "Không có ứng viên nào khớp với tìm kiếm.",
+    "noTalents": "Chưa có ứng viên nào.",
+    "total": "{total, plural, other {# ứng viên}}",
+    "pageOf": "Trang {page} trên {pages}",
+    "previous": "Trang trước",
+    "next": "Trang kế tiếp",
+    "pagination": "Các trang danh sách ứng viên"
   }
 }

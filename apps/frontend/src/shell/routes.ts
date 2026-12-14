@@ -6,6 +6,10 @@ export const SIGN_IN_PATH = '/sign-in';
 export const SIGN_IN_CONFIRM_PATH = '/sign-in/confirm';
 export const HOME_PATH = '/';
 export const HEALTH_PATH = '/health';
+/** FE-010: the talent list and search (search text never in the URL, TC-126). */
+export const TALENTS_PATH = '/talents';
+/** FE-011: one talent, `?id=<uuid>` (ADR-0003). */
+export const TALENT_VIEW_PATH = '/talents/view';
 /** FE-003: Admin-only user management (BR-002). */
 export const ADMIN_USERS_PATH = '/admin/users';
 

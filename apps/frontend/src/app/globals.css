@@ -398,3 +398,63 @@ input[type='text'] {
   font-size: 0.875rem;
   color: var(--color-danger);
 }
+
+.talent-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+  align-items: flex-end;
+  margin-bottom: var(--space);
+}
+
+.talent-search-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: min(100%, 14rem);
+}
+
+.talent-search-field:first-child {
+  flex: 1 1 18rem;
+}
+
+input[type='search'] {
+  font: inherit;
+  font-size: max(1rem, 16px);
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.hint {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.result-count {
+  margin: 0 0 0.5rem;
+  color: var(--color-muted);
+}
+
+.data-table th[scope='row'] {
+  font-weight: 600;
+}
+
+.data-table .cell-wrap {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+.badge-review-checked {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.badge-review-unchecked {
+  background: var(--color-warn-bg);
+  border-color: var(--color-warn);
+  color: var(--color-warn);
+}

@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import vi from '../../messages/vi.json';
 import en from '../../messages/en.json';
 
-export { useLocale, useTranslations } from 'next-intl';
+export { useFormatter, useLocale, useTranslations } from 'next-intl';
 
 export const LOCALES = ['vi', 'en'] as const;
 export type Locale = (typeof LOCALES)[number];

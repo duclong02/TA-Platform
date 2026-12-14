@@ -139,7 +139,59 @@ const positions = {
   total: 3,
 } satisfies ResponseBody<'listPositions', 200>;
 
+type TalentSummary = ResponseBody<'listTalents', 200>['items'][number];
+
+/** Synthetic talents (no real person; phones use subscriber digits 000xxxx, emails @example.test). */
+const talents: TalentSummary[] = [
+  {
+    id: '1a2b3c4d-0001-4a00-8000-000000000001',
+    fullName: 'Nguyễn Văn An',
+    headline: 'Kế toán tổng hợp (mẫu)',
+    primaryPhone: '0910001001',
+    primaryEmail: 'an.nguyen@example.test',
+    provinceCode: 'P01',
+    owner: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+    reviewStatus: 'checked',
+    consentStatus: 'given',
+    updatedAt: '2027-01-15T03:30:00Z',
+  },
+  {
+    id: '1a2b3c4d-0002-4a00-8000-000000000002',
+    fullName: 'Trần Minh Đức',
+    headline: null,
+    primaryPhone: '0920002002',
+    primaryEmail: null,
+    provinceCode: 'P79',
+    owner: { id: users.admin.id, displayName: users.admin.displayName },
+    reviewStatus: 'unchecked',
+    consentStatus: 'unknown',
+    updatedAt: '2027-01-14T09:00:00Z',
+  },
+  {
+    id: '1a2b3c4d-0003-4a00-8000-000000000003',
+    fullName: 'Lê Thị Mẫu',
+    headline: 'Nhân viên kinh doanh (mẫu)',
+    primaryPhone: null,
+    primaryEmail: 'mau.le@example.test',
+    provinceCode: null,
+    owner: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+    reviewStatus: 'unchecked',
+    consentStatus: 'given',
+    updatedAt: '2027-01-13T01:00:00Z',
+  },
+];
+
+/** Accent-insensitive like BE-013 (đ -> d), for the mock only. */
+const fold = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+
 export const fixtures = {
+  talents,
   valueLists,
   provinces,
   positions,
@@ -261,4 +313,25 @@ export const handlers = [
   http.get(api('/positions'), () =>
     HttpResponse.json<ResponseBody<'listPositions', 200>>(fixtures.positions),
   ),
+  http.post(api('/talents/search'), async ({ request }) => {
+    const body = (await request.json()) as RequestBody<'listTalents'>;
+    const page = body.page ?? 1;
+    const pageSize = body.pageSize ?? 25;
+    const q = body.q ? fold(body.q).replace(/\s+/g, ' ').trim() : '';
+    const digits = (body.q ?? '').replace(/\D/g, '');
+    const matches = fixtures.talents.filter(
+      (t) =>
+        (!body.reviewStatus || t.reviewStatus === body.reviewStatus) &&
+        (!q ||
+          fold(t.fullName).includes(q) ||
+          (t.primaryEmail ?? '').toLowerCase().includes(q) ||
+          (digits.length >= 6 && (t.primaryPhone ?? '').includes(digits))),
+    );
+    return HttpResponse.json<ResponseBody<'listTalents', 200>>({
+      items: matches.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      total: matches.length,
+    });
+  }),
 ];
