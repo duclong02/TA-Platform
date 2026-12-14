@@ -6,13 +6,15 @@
 //   { "proxyAuthKeys": ["<current>", "<next>"], "databaseUrl": "postgresql://..." }
 // Unknown keys are ignored so later tasks can add their own (R2 token, Resend key, pepper, ...).
 import { readFileSync } from 'node:fs';
-import { ConfigError } from './config.js';
+import { ConfigError, type AppConfig } from './config.js';
 
 export interface AppSecrets {
   /** X-Proxy-Auth values accepted from the edge Worker: current, plus the next one during a rotation (ADR-0008). */
   proxyAuthKeys: readonly string[];
   /** Runtime database URL (Neon pooled, app role `tahub_app`, ADR-0013). Unset = no database configured. */
   databaseUrl: string | undefined;
+  /** Resend API key (T-016, ADR-0006). Required when EMAIL_ADAPTER is resend; sending access only. */
+  resendApiKey?: string | undefined;
 }
 
 export const NO_SECRETS: AppSecrets = Object.freeze({ proxyAuthKeys: [], databaseUrl: undefined });
@@ -55,10 +57,34 @@ export function parseSecrets(json: string): AppSecrets {
     fail('databaseUrl', 'must be a postgresql:// URL');
   }
 
+  const resend = obj.resendApiKey;
+  if (
+    resend !== undefined &&
+    (typeof resend !== 'string' || !/^[\x21-\x7e]{16,256}$/.test(resend))
+  ) {
+    fail('resendApiKey', 'must be a string of 16-256 printable characters');
+  }
+
   return Object.freeze({
     proxyAuthKeys: Object.freeze([...(keys as string[])]),
     databaseUrl: db as string | undefined,
+    resendApiKey: resend as string | undefined,
   });
+}
+
+/** Secrets the configuration needs (checked at start-up, so a missing key fails before serving). */
+export function checkSecretsFor(
+  config: Pick<AppConfig, 'emailAdapter' | 'role'>,
+  secrets: AppSecrets,
+): void {
+  // Only the api sends mail (EmailModule is api-only); the worker secret holds no Resend key.
+  if (
+    config.role === 'api' &&
+    config.emailAdapter === 'resend' &&
+    secrets.resendApiKey === undefined
+  ) {
+    fail('resendApiKey', 'is required when EMAIL_ADAPTER is resend');
+  }
 }
 
 /** Read the mounted secret file once. No file configured = no secrets (every /api call is then refused). */

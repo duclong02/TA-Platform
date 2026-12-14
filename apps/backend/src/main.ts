@@ -4,13 +4,15 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { configureApp } from './bootstrap.js';
 import { ConfigError, loadConfig, type AppConfig } from './config/config.js';
-import { loadSecrets, type AppSecrets } from './config/secrets.js';
+import { checkSecretsFor, loadSecrets, type AppSecrets } from './config/secrets.js';
 
 function startupOrExit(): { config: AppConfig; secrets: AppSecrets } {
   try {
     const config = loadConfig(process.env);
     // Read once, from the mounted file only (ADR-0012 round 3); never from the environment.
-    return { config, secrets: loadSecrets(config.secretsFile) };
+    const secrets = loadSecrets(config.secretsFile);
+    checkSecretsFor(config, secrets);
+    return { config, secrets };
   } catch (e) {
     if (e instanceof ConfigError) {
       // Names the setting only; no values, so no secrets are printed (TC-143).

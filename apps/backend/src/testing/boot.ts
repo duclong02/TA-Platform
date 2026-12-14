@@ -51,3 +51,6 @@ export async function boot(opts: BootOptions = {}): Promise<Booted> {
 
 /** Headers the edge Worker adds to every forwarded call (ADR-0008). */
 export const viaWorker = { 'X-Proxy-Auth': PROXY_KEY, Origin: FRONTEND_ORIGIN };
+
+/** Fake Resend key for tests (low entropy on purpose: not a secret, and the secret scanner agrees). */
+export const RESEND_TEST_KEY = 'test-resend-key-aaaaaaaaaaaaaaaa';

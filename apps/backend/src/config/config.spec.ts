@@ -145,8 +145,39 @@ describe('loadConfig', () => {
           APP_ENV: env,
           FRONTEND_ORIGIN: 'https://tahub.example.dev',
           SECRETS_FILE: '/s',
+          EMAIL_FROM: 'no-reply@example.test', // T-016: the api's sender is required there too
         }).appEnv,
       ).toBe(env);
     });
+  });
+});
+
+describe('T-014 settings', () => {
+  it('reads and normalises ADMIN_BOOTSTRAP_EMAIL, OPS_REFRESH_JOB and RUN_API_BASE_URL', () => {
+    const c = loadConfig({
+      APP_ENV: 'local',
+      ADMIN_BOOTSTRAP_EMAIL: 'First.Admin@Example.TEST',
+      OPS_REFRESH_JOB: 'projects/tahub-stg-000/locations/asia-southeast1/jobs/tahub-ops-refresh',
+      RUN_API_BASE_URL: 'http://127.0.0.1:9999/',
+    });
+    expect(c).toMatchObject({
+      adminBootstrapEmail: 'first.admin@example.test',
+      adminBootstrapName: 'Admin',
+      runApiBaseUrl: 'http://127.0.0.1:9999',
+    });
+    expect(loadConfig({ APP_ENV: 'local' })).toMatchObject({
+      adminBootstrapEmail: undefined,
+      opsRefreshJob: undefined,
+      runApiBaseUrl: 'https://run.googleapis.com',
+    });
+  });
+
+  it.each([
+    ['ADMIN_BOOTSTRAP_EMAIL', 'not-an-email'],
+    ['ADMIN_BOOTSTRAP_NAME', 'x'.repeat(121)],
+    ['OPS_REFRESH_JOB', 'tahub-ops-refresh'],
+    ['RUN_API_BASE_URL', 'ftp://x'],
+  ])('rejects %s=%j', (key, value) => {
+    expect(() => loadConfig({ APP_ENV: 'local', [key]: value })).toThrow(new RegExp(key));
   });
 });
