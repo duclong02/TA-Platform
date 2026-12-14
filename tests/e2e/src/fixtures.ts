@@ -8,24 +8,47 @@
 //   clock      T-061 /__test/clock control, reset after the test. The clock is per process and
 //              shared by all workers: specs that move it must run with `test.describe.configure({ mode: 'serial' })`
 //              in a project of their own, or with --workers=1
-//   mail       Mailpit reader (M1.1 onwards)
+//   mail       captured-mail reader (src/mail.ts; E2E_MAIL_SOURCE test-inbox | mailpit | capture-dir)
 //   synth      @tahub/synthdata, seeded (E2E_SYNTH_SEED)
+//   adminApi   (worker) () => a request context signed in as the bootstrap Admin, set-up only
+//   newUser    invites a user unique to this test and project (src/users.ts) through adminApi
+//   signIn     signs the page's browser context in through the real link flow (set-up, no trace)
 import { readFileSync } from 'node:fs';
-import { test as base, expect, type Page, type Request } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type Page,
+  type Request,
+  type Response,
+} from '@playwright/test';
 import { makeUsers, type SynthUser } from '@tahub/synthdata';
 import { FlowRecorder, parseContract, writeFlowTrace, type StepId } from '@tahub/workflow-graph';
+import {
+  API,
+  ensureUser,
+  isResponse,
+  signInWithLink,
+  type Role,
+  type Session,
+  type User,
+} from './api.ts';
 import { TestClock } from './clock.ts';
 import {
   APP_ORIGIN,
   BACKEND_ORIGIN,
   CONTRACT_PATH,
   FLOW_TRACE_DIR,
+  MAIL_DIR,
+  MAIL_SOURCE,
   MAILPIT_URL,
   STORAGE_ORIGINS,
   SYNTH_SEED,
 } from './env.ts';
+import { CaptureDirMailReader, type MailReader } from './mail.ts';
 import { MailpitClient } from './mailpit.ts';
 import { checkRequestOrigin, type OriginViolation } from './origin.ts';
+import { BOOTSTRAP_ADMIN, uniqueUser } from './users.ts';
 
 export { expect, checkRequestOrigin, type OriginViolation };
 
@@ -44,14 +67,33 @@ export interface Synth {
   user(role: SynthUser['role'], status?: SynthUser['status']): SynthUser;
 }
 
+/** The configured mail source (E2E_MAIL_SOURCE). */
+export function createMailReader(): MailReader {
+  return MAIL_SOURCE === 'capture-dir'
+    ? new CaptureDirMailReader(MAIL_DIR)
+    : new MailpitClient(MAILPIT_URL);
+}
+
 interface Fixtures {
   flowRecorder: FlowRecorder;
   flowStep: FlowStepFn;
-  openApp: (path?: string) => Promise<void>;
+  /**
+   * Boots the app on `path` inside flowStep('INT-012.1'). Default: waits for network idle (use
+   * for pages without data calls of their own, e.g. `/`, `/sign-in`). `untilSession`: returns the
+   * getCurrentSession response as soon as it arrives (deep links to pages that load data).
+   */
+  openApp: (path?: string, opts?: { untilSession?: boolean }) => Promise<Response | undefined>;
   originGuard: { violations: OriginViolation[] };
   clock: TestClock;
-  mail: MailpitClient;
+  mail: MailReader;
   synth: Synth;
+  newUser: (prefix: string, role?: Role) => Promise<User>;
+  signIn: (email: string) => Promise<Session>;
+}
+
+interface WorkerFixtures {
+  /** A request context signed in as the bootstrap Admin (set-up only), created on first call. */
+  adminApi: () => Promise<APIRequestContext>;
 }
 
 /** Test title + project, so the three projects write three trace files (writeFlowTrace slugs the title). */
@@ -59,7 +101,7 @@ function traceTitle(title: string, project: string): string {
   return `${title} [${project}]`;
 }
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, WorkerFixtures>({
   flowRecorder: async ({ page }, use, testInfo) => {
     const recorder = new FlowRecorder({
       contract: loadContract(),
@@ -83,12 +125,20 @@ export const test = base.extend<Fixtures>({
   },
 
   openApp: async ({ page, flowStep }, use) => {
-    await use(async (path = '/') => {
-      await flowStep('INT-012.1', async () => {
+    await use(async (path = '/', opts = {}) =>
+      flowStep('INT-012.1', async () => {
+        if (opts.untilSession) {
+          // The window closes when getCurrentSession has answered, so the page's own data calls
+          // that follow (e.g. listUsers on a deep link) land in the next step's window.
+          const session = page.waitForResponse(isResponse('GET', `${API}/auth/sessions/current`));
+          await page.goto(path, { waitUntil: 'commit' });
+          return session;
+        }
         await page.goto(path);
         await page.waitForLoadState('networkidle');
-      });
-    });
+        return undefined;
+      }),
+    );
   },
 
   originGuard: [
@@ -123,7 +173,41 @@ export const test = base.extend<Fixtures>({
 
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the destructuring form
   mail: async ({}, use) => {
-    await use(new MailpitClient(MAILPIT_URL));
+    await use(createMailReader());
+  },
+
+  adminApi: [
+    async ({ playwright }, use) => {
+      // Lazy: signed in on first use, so a test fails at its own first missing piece (a page, an
+      // endpoint) rather than in fixture set-up.
+      let ctx: APIRequestContext | undefined;
+      let ready: Promise<APIRequestContext> | undefined;
+      await use(() => {
+        ready ??= (async () => {
+          ctx = await playwright.request.newContext({ baseURL: APP_ORIGIN });
+          await signInWithLink(ctx, createMailReader(), BOOTSTRAP_ADMIN.email);
+          return ctx;
+        })().catch((e: unknown) => {
+          ready = undefined;
+          throw e;
+        });
+        return ready;
+      });
+      await ctx?.dispose();
+    },
+    { scope: 'worker' },
+  ],
+
+  newUser: async ({ adminApi }, use, testInfo) => {
+    await use((prefix, role = 'RECRUITER') =>
+      adminApi().then((admin) =>
+        ensureUser(admin, uniqueUser(prefix, testInfo.project.name, role)),
+      ),
+    );
+  },
+
+  signIn: async ({ page, mail }, use) => {
+    await use((email) => signInWithLink(page.request, mail, email));
   },
 
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the destructuring form

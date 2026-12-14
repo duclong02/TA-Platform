@@ -5,15 +5,24 @@
 //      `pg_ctlcluster` exists) starts the host cluster, and `--compose` (default otherwise, the CI
 //      path of T-009) runs `docker compose up` for postgres + mailpit from infra/docker-compose.yml.
 //   2. A fresh database E2E_DB_NAME (default tahub_e2e) with every migration applied in order.
-//   3. Mailpit: reported as running or not. Only mail-capture tests need it (M1.1 onwards); the
-//      health smoke does not, so a missing Mailpit is a warning here, not an error.
+//   3. Mail: with E2E_MAIL_SOURCE=mailpit, Mailpit is reported as running or not (a warning, not
+//      an error: the health smoke needs no mail). The default source, the backend's test inbox,
+//      and capture-dir need nothing here (src/env.ts MAIL_SOURCE).
 //   4. The two build outputs the servers run: apps/backend/dist/main.js and apps/frontend/out/.
 // The backend and the Worker (`wrangler dev`) are started by `pnpm e2e` (playwright webServer).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { E2E_DB_NAME, MAILPIT_URL, PG_ADMIN_URL, REPO_ROOT, databaseUrl } from '../env.ts';
+import {
+  E2E_DB_NAME,
+  MAIL_DIR,
+  MAIL_SOURCE,
+  MAILPIT_URL,
+  PG_ADMIN_URL,
+  REPO_ROOT,
+  databaseUrl,
+} from '../env.ts';
 import { MailpitClient } from '../mailpit.ts';
 
 const MIGRATIONS_DIR = join(REPO_ROOT, 'apps/backend/prisma/migrations');
@@ -147,7 +156,11 @@ async function main(argv: string[]): Promise<number> {
   log(`database ${E2E_DB_NAME} recreated, ${n} migration(s) applied`);
 
   const mail = new MailpitClient(MAILPIT_URL);
-  if (await mail.isAvailable()) log(`Mailpit running at ${MAILPIT_URL}`);
+  if (MAIL_SOURCE === 'test-inbox') {
+    log(`mail source test-inbox: the backend serves captured mail at ${MAILPIT_URL}`);
+  } else if (MAIL_SOURCE === 'capture-dir') {
+    log(`mail source capture-dir: the backend writes captured mail to ${MAIL_DIR}`);
+  } else if (await mail.isAvailable()) log(`Mailpit running at ${MAILPIT_URL}`);
   else {
     log(
       `WARNING Mailpit not reachable at ${MAILPIT_URL}${usedCompose ? '' : ' (not started: no compose stack)'}; ` +
