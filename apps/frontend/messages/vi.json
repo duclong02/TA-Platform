@@ -8,7 +8,9 @@
     "home": "Trang chủ",
     "health": "Tình trạng hệ thống",
     "users": "Người dùng",
-    "talents": "{talents}"
+    "talents": "{talents}",
+    "positions": "Vị trí",
+    "lists": "Danh mục trạng thái và kênh"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -286,5 +288,49 @@
     "pageOf": "Trang {page} trên {pages}",
     "previous": "Trang trước",
     "next": "Trang kế tiếp"
+  },
+  "adminPositions": {
+    "title": "Vị trí",
+    "intro": "Các vị trí mà lần ứng tuyển có thể gắn vào. Vị trí có thể không có mã phòng ban (tên tự do).",
+    "add": "Thêm vị trí",
+    "addTitle": "Thêm một vị trí",
+    "editTitle": "Sửa {title}",
+    "edit": "Sửa",
+    "editFor": "Sửa {title}",
+    "positionTitle": "Tên vị trí",
+    "level": "Cấp bậc",
+    "department": "Phòng ban",
+    "noDepartment": "Không có phòng ban (tên tự do)",
+    "actions": "Thao tác",
+    "choose": "Chọn…",
+    "save": "Lưu vị trí",
+    "saving": "Đang lưu…",
+    "saved": "Đã lưu: {title}.",
+    "cancel": "Hủy",
+    "reload": "Tải lại danh sách vị trí"
+  },
+  "adminLists": {
+    "title": "Danh mục trạng thái và kênh",
+    "intro": "Mỗi giá trị có nhãn tiếng Việt và tiếng Anh. Giá trị đang được dùng có thể đổi tên hoặc ẩn, nhưng không xóa được. Giá trị ẩn không được đưa ra cho lần ứng tuyển mới.",
+    "status": "Trạng thái ứng tuyển",
+    "channel": "Kênh tuyển dụng",
+    "code": "Mã",
+    "labelVi": "Nhãn tiếng Việt",
+    "labelEn": "Nhãn tiếng Anh",
+    "labelViFor": "Nhãn tiếng Việt của {code}",
+    "labelEnFor": "Nhãn tiếng Anh của {code}",
+    "hidden": "Ẩn",
+    "hideFor": "Ẩn {code}",
+    "actions": "Thao tác",
+    "inUse": "Đang dùng: có thể ẩn, không thể xóa",
+    "remove": "Xóa",
+    "removeFor": "Xóa {code}",
+    "addValue": "Thêm giá trị",
+    "save": "Lưu danh mục",
+    "saving": "Đang lưu…",
+    "saved": "Đã lưu danh mục.",
+    "codeRule": "Mã mới gồm chữ in hoa, chữ số và dấu _, bắt đầu bằng chữ cái (ví dụ NEW_VALUE).",
+    "codeDuplicate": "Mỗi mã chỉ được xuất hiện một lần.",
+    "reload": "Tải lại danh mục"
   }
 }

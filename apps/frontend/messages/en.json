@@ -8,7 +8,9 @@
     "home": "Home",
     "health": "System health",
     "users": "Users",
-    "talents": "{talents}"
+    "talents": "{talents}",
+    "positions": "Positions",
+    "lists": "Status & channel lists"
   },
   "header": {
     "signOut": "Sign out",
@@ -286,5 +288,49 @@
     "pageOf": "Page {page} of {pages}",
     "previous": "Previous page",
     "next": "Next page"
+  },
+  "adminPositions": {
+    "title": "Positions",
+    "intro": "Positions that applications can be linked to. A position may have no department code (free title).",
+    "add": "Add position",
+    "addTitle": "Add a position",
+    "editTitle": "Edit {title}",
+    "edit": "Edit",
+    "editFor": "Edit {title}",
+    "positionTitle": "Title",
+    "level": "Level",
+    "department": "Department",
+    "noDepartment": "No department (free title)",
+    "actions": "Actions",
+    "choose": "Choose…",
+    "save": "Save position",
+    "saving": "Saving…",
+    "saved": "Saved: {title}.",
+    "cancel": "Cancel",
+    "reload": "Reload the positions"
+  },
+  "adminLists": {
+    "title": "Status and channel lists",
+    "intro": "Each value has a Vietnamese and an English label. A value in use can be renamed or hidden, but not removed. Hidden values are not offered for new applications.",
+    "status": "Application statuses",
+    "channel": "Channels",
+    "code": "Code",
+    "labelVi": "Vietnamese label",
+    "labelEn": "English label",
+    "labelViFor": "Vietnamese label of {code}",
+    "labelEnFor": "English label of {code}",
+    "hidden": "Hidden",
+    "hideFor": "Hide {code}",
+    "actions": "Actions",
+    "inUse": "In use: can be hidden, not removed",
+    "remove": "Remove",
+    "removeFor": "Remove {code}",
+    "addValue": "Add value",
+    "save": "Save list",
+    "saving": "Saving…",
+    "saved": "List saved.",
+    "codeRule": "A new code uses capital letters, digits and _ and starts with a letter (for example NEW_VALUE).",
+    "codeDuplicate": "Each code may appear only once.",
+    "reload": "Reload the lists"
   }
 }

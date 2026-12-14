@@ -607,3 +607,33 @@ input[type='search'] {
   background: var(--color-surface);
   border-top: 1px solid var(--color-border);
 }
+
+.admin-form {
+  background: var(--color-surface);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  padding: var(--space) calc(var(--space) * 1.5);
+  margin-bottom: var(--space);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-form h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.admin-list input[type='text'] {
+  font: inherit;
+  font-size: max(1rem, 16px);
+  min-height: 2.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  min-width: 9rem;
+}
+
+.admin-list input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}

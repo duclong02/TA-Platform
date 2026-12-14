@@ -532,4 +532,62 @@ export const handlers = [
       previewable: true,
     }),
   ),
+  http.put<{ positionId: string }, RequestBody<'upsertPosition'>>(
+    api('/positions/:positionId'),
+    async ({ request, params }) => {
+      const body = await request.json();
+      const existing = fixtures.positions.items.find((p) => p.id === params.positionId);
+      const { version, ...input } = body;
+      if (existing && version !== existing.version) {
+        return HttpResponse.json(
+          {
+            code: 'VERSION_CONFLICT',
+            message_vi: 'Dữ liệu đã được người khác thay đổi.',
+            message_en: 'Someone else changed this.',
+            details: { current: { version: existing.version, updatedAt: '2027-01-15T03:00:00Z' } },
+          },
+          { status: 409 },
+        );
+      }
+      return HttpResponse.json<ResponseBody<'upsertPosition', 200 | 201>>(
+        {
+          id: params.positionId,
+          ...input,
+          departmentCode: input.departmentCode ?? null,
+          version: (existing?.version ?? 0) + 1,
+        },
+        { status: existing ? 200 : 201 },
+      );
+    },
+  ),
+  http.put<{ kind: 'status' | 'channel' }, RequestBody<'updateValueList'>>(
+    api('/value-lists/:kind'),
+    async ({ request, params }) => {
+      const body = await request.json();
+      const current = fixtures.valueLists[params.kind];
+      const missingInUse = current.values.find(
+        (v) => v.inUse && !body.values.some((n) => n.code === v.code),
+      );
+      if (missingInUse) {
+        return HttpResponse.json(
+          {
+            code: 'VALUE_IN_USE',
+            message_vi: 'Giá trị đang được dùng.',
+            message_en: 'This value is in use.',
+          },
+          { status: 409 },
+        );
+      }
+      return HttpResponse.json<ResponseBody<'updateValueList', 200>>({
+        kind: params.kind,
+        version: body.version + 1,
+        values: body.values.map((v, i) => ({
+          ...v,
+          hidden: v.hidden ?? false,
+          inUse: current.values.find((c) => c.code === v.code)?.inUse ?? false,
+          sortOrder: i + 1,
+        })),
+      });
+    },
+  ),
 ];
