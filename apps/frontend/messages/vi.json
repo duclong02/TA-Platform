@@ -6,7 +6,8 @@
   "nav": {
     "label": "Điều hướng chính",
     "home": "Trang chủ",
-    "health": "Tình trạng hệ thống"
+    "health": "Tình trạng hệ thống",
+    "users": "Người dùng"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -53,5 +54,43 @@
   },
   "session": {
     "checkFailedTitle": "Không kiểm tra được phiên đăng nhập"
+  },
+  "users": {
+    "title": "Người dùng",
+    "intro": "Mời thành viên nhóm TA và quản lý vai trò, quyền truy cập của họ.",
+    "tableCaption": "Người dùng TA",
+    "email": "Địa chỉ email",
+    "name": "Họ tên",
+    "role": "Vai trò",
+    "status": "Trạng thái",
+    "actions": "Thao tác",
+    "roleADMIN": "Quản trị viên",
+    "roleRECRUITER": "Chuyên viên tuyển dụng",
+    "statusinvited": "Đã mời",
+    "statusactive": "Đang hoạt động",
+    "statusdeactivated": "Đã vô hiệu hóa",
+    "roleFor": "Vai trò của {email}",
+    "deactivate": "Vô hiệu hóa",
+    "deactivateFor": "Vô hiệu hóa {email}",
+    "reactivate": "Kích hoạt lại",
+    "reactivateFor": "Kích hoạt lại {email}",
+    "saving": "Đang lưu…",
+    "saved": "Đã lưu thay đổi cho {email}.",
+    "reload": "Tải lại danh sách",
+    "invite": "Mời người dùng",
+    "inviteTitle": "Mời một người dùng",
+    "inviteIntro": "Người dùng sẽ nhận email có liên kết đăng nhập.",
+    "inviteEmail": "Địa chỉ email",
+    "inviteName": "Họ tên",
+    "inviteRole": "Vai trò",
+    "inviteSubmit": "Gửi lời mời",
+    "inviteSending": "Đang gửi…",
+    "cancel": "Hủy",
+    "invited": "Đã mời {name}. Liên kết đăng nhập đã được gửi qua email.",
+    "pageOf": "Trang {page} trên {pages}",
+    "previous": "Trang trước",
+    "next": "Trang kế tiếp",
+    "pagination": "Các trang danh sách người dùng",
+    "inviteEmailFailed": "Đã thêm người dùng nhưng không gửi được email mời. Họ có thể yêu cầu liên kết đăng nhập ở trang đăng nhập."
   }
 }

@@ -5,25 +5,31 @@ import { useState, type ReactNode } from 'react';
 import { LocaleProvider, useLocale, useSetLocale, useTranslations, type Locale } from '@/i18n';
 import { apiClient, redirectToSignIn } from './api/client';
 import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from '@/states';
-import { HEALTH_PATH, HOME_PATH, routeAccess } from './routes';
+import { ADMIN_USERS_PATH, HEALTH_PATH, HOME_PATH, routeAccess } from './routes';
 import type { ApiFailure } from './api/failure';
 import { runOnce } from './api/useApiQuery';
 import { SessionProvider, useSession, type SessionState } from './session/session';
 
-const NAV_ITEMS = [
-  { href: HOME_PATH, key: 'home' },
-  { href: HEALTH_PATH, key: 'health' },
-] as const;
+type NavItem = { href: string; key: 'home' | 'health' | 'users'; adminOnly?: boolean };
 
-/** Without a session only the pages that need none are offered (INT-012.1x). */
+const NAV_ITEMS: readonly NavItem[] = [
+  { href: HOME_PATH, key: 'home' },
+  { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
+  { href: HEALTH_PATH, key: 'health' },
+];
+
+/**
+ * Without a session only the pages that need none are offered (INT-012.1x). Admin-only pages are
+ * offered to Admins only (FE-003 AC2); the page itself and the backend check the role as well.
+ */
 export function Nav() {
   const t = useTranslations('nav');
   const pathname = usePathname();
   const { state } = useSession();
-  const items =
-    state.status === 'signedIn'
-      ? NAV_ITEMS
-      : NAV_ITEMS.filter((item) => routeAccess(item.href) !== 'protected');
+  const items = NAV_ITEMS.filter((item) => {
+    if (state.status !== 'signedIn') return routeAccess(item.href) !== 'protected';
+    return !item.adminOnly || state.session.user.role === 'ADMIN';
+  });
   return (
     <nav aria-label={t('label')} className="app-nav">
       <ul>
