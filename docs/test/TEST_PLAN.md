@@ -1,6 +1,6 @@
 # TA Talent Hub: Test Plan (Milestone 1)
 
-Owner: Agent 4 (test-planner). Status: **DRAFT for G2, round 4** (revision 7, 2026-12-12, task P2-004g, after plan P2-003e and the ADR-0012 review-3 text; revision 6 was task P2-004f, after G2 review round 3 and CTO decision #21; revision 5 was task P2-004e, after plan round 3; revision 4 was task P2-004d, after G2 review round 2; revision 3 was task P2-004c; revision 2 was written the same day for G2 round 2; revision 1 was the round-1 draft of 2026-12-11). Inputs: `docs/requirements/` (G1 passed 2026-12-11), `answers-log.md` (Q-001..Q-058), `docs/plan/CTO-decisions-2026-12-12.md`, `CONTEXT.md`, `docs/plan/IMPLEMENTATION_PLAN.md` (milestones M1.0..M1.6; §0, §12.1 N-01..N-09 and §12.2 of round 2; round 3: §0.0, §12.1 S-01..S-05 and §12.2 items 10-14), `contracts/openapi.yaml` (1.0.0-draft), `docs/WORKFLOW-GRAPH.md` (with `extraOperationIds`, `repeat`, `branch`, `ambient`), `docs/adr/` (0009, 0011, 0012, 0017, round 3), `docs/requirements/flows.yaml`, `G2-review-1.md`, `G2-review-2.md`, `G2-review-3.md`, `docs/research/data-discovery.md` (background only).
+Owner: Agent 4 (test-planner). Status: **DRAFT for G2, round 4** (revision 7, 2026-12-12, task P2-004g, after plan P2-003e and the ADR-0012 review-3 text; revision 6 was task P2-004f, after G2 review round 3 and CTO decision #21; revision 5 was task P2-004e, after plan round 3; revision 4 was task P2-004d, after G2 review round 2; revision 3 was task P2-004c; revision 2 was written the same day for G2 round 2; revision 1 was the round-1 draft of 2026-12-11). Inputs: `docs/requirements/` (G1 passed 2026-12-11), `answers-log.md` (Q-001..Q-058), `docs/plan/CTO-decisions-2026-12-12.md`, `CONTEXT.md`, `docs/plan/IMPLEMENTATION_PLAN.md` (milestones M1.0..M1.6; §0, §12.1 N-01..N-09 and §12.2 of round 2; round 3: §0.0, §12.1 S-01..S-05 and §12.2 items 10-14), `contracts/openapi.yaml` (1.0.0-draft), `docs/harness/WORKFLOW-GRAPH.md` (with `extraOperationIds`, `repeat`, `branch`, `ambient`), `docs/adr/` (0009, 0011, 0012, 0017, round 3), `docs/requirements/flows.yaml`, `G2-review-1.md`, `G2-review-2.md`, `G2-review-3.md`, `docs/research/data-discovery.md` (background only).
 
 Reading guide
 - Numbers marked **agreed** come from the requirements (with the source ID). The former proposals P-01..P-17 were **approved by the user in Q-053 (2026-12-12)** and are now normal targets (section 1.3). Nothing in this plan is waiting for approval except the points listed in section 11. Q-054..Q-058 (2026-12-12) are binding and are applied in rev 3 and rev 4 (section 0). Items tagged `Default (CTO)` (CTO decisions of 2026-12-12) are tested as written; the user can change them at the M1.1 demo.
@@ -273,7 +273,7 @@ Common exit criteria for every sub-milestone:
 1. All TCs listed for it with priority P0 and P1 are automated and green (smoke-real and manual TCs: executed with recorded evidence). P2 TCs are green or have an accepted exception.
 2. No open S1 or S2 defect (section 6.1); S3 defects have an owner.
 3. Earlier sub-milestones' E2E and contract suites are still green (regression).
-4. **Workflow graph all VERIFIED** for the sub-milestone's flows and for the flows of earlier milestones, with zero DEVIATED (docs/WORKFLOW-GRAPH.md §5). The status graph is generated from the **full** E2E run (nightly or on main, section 6.2), not from the PR smoke subset. Steps proven only by stubs may show the "stub" badge at G3M.
+4. **Workflow graph all VERIFIED** for the sub-milestone's flows and for the flows of earlier milestones, with zero DEVIATED (docs/harness/WORKFLOW-GRAPH.md §5). The status graph is generated from the **full** E2E run (nightly or on main, section 6.2), not from the PR smoke subset. Steps proven only by stubs may show the "stub" badge at G3M.
 5. The workflow graph run output is committed under `docs/reports/workflow-graph/M1.n/` and shown to the user.
 6. Evidence (commands and output) is recorded for the CTO's STATE.md.
 
@@ -530,28 +530,28 @@ Covers: INT-001.1, INT-001.2, INT-001.3, INT-001.4, INT-001.5, INT-001.5x, INT-0
 Level: e2e (desktop Chromium; Resend stub exposes captured mails) · Priority: P0
 Given an invited user. When they enter an email (invited, then not invited), then they see the same message "If this email is registered, a sign-in link has been sent (valid 1 hour)" in both cases (FE-002/AC1); they open the captured link and see a "Sign in" button without being signed in yet (AC2); pressing it signs in. Then they re-open the used link: error plus a "send a new link" action (AC3) that returns to the email step; a new link works.
 Expected: every step wrapped in `flowStep`; observed operations: `requestSignInLink`, `confirmSignInLink` (operationIds pending contract).
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.1/sign-in.spec.ts (`@M1.1 @INT-001`, all projects; written red in T-013, green with T-015/T-016/T-018). Mail from the backend capture adapter's test inbox (tests/e2e/src/mail.ts, mailpit.ts).
 
 TC-016 E2E: sign-out from every page
 Covers: INT-002.1, FE-002/AC4
 Level: e2e · Priority: P0
 Given a signed-in Admin. When visiting each top-level page (talents, review queue, failed list, upload, positions, users, settings, a talent profile) and pressing sign-out on each. Then the sign-in page is shown each time and the back button does not reveal data.
 Expected: sign-out control present and working on all pages.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.1/sign-out.spec.ts (`@M1.1 @INT-002`; M1.1 pages home, health, users; later milestones add their pages to `SIGNED_IN_PAGES`). Written red in T-013.
 
 TC-017 E2E: Admin manages users; Recruiter does not see the page
 Covers: INT-003.1, INT-003.2, INT-003.4, FE-003/AC1, FE-003/AC2, FE-003/AC3, BR-001, BR-002
 Level: e2e · Priority: P0
 Given an Admin and a Recruiter. When the Admin opens Users, invites, changes a role and deactivates a user; tries to demote the last Admin (error text of BE-001/AC4 shown, FE-003/AC3). Then the Recruiter has no menu item and a direct URL shows permission-denied (AC2); API calls from the Recruiter session return 403 (TC-002).
 Expected: table shows email, name, role, status (AC1).
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.1/users.spec.ts (`@M1.1 @INT-003`; Admin flow incl. 4x, Recruiter menu/permission-denied/403s). Written red in T-013.
 
 TC-018 E2E mobile viewports: sign-in and upload work without third-party cookies, all API calls on one origin
 Covers: NFR-008, FE-002/AC5
 Level: e2e-mobile (Playwright WebKit "iPhone" profile and Chromium "Pixel" profile) · Priority: P0
 Given the frontend served from its own address with the API on the same origin path (no custom domain, as staging). When signing in and running an upload (TC-082). Then every request the page makes (except signed storage URLs) has the page origin; no request carries a cookie to another origin; the session cookie is first-party, `Secure`, `HttpOnly`; third-party cookies are blocked in the browser context and sign-in still succeeds. Storage requests carry no cookie.
 Expected: passes in both profiles. Playwright WebKit is not iOS Safari; TC-019 is the real proof.
-Automated in: tests/e2e/ (filled during build)
+Automated in: harness part (one origin, no cookie to another origin, every page request): tests/e2e/src/origin.ts + the automatic `originGuard` fixture in tests/e2e/src/fixtures.ts, unit-tested in tests/e2e/test/harness.test.ts; projects in tests/e2e/playwright.config.ts; Worker side apps/frontend/edge/worker.test.ts. Sign-in part (session cookie host-only, Secure, HttpOnly, SameSite=Lax on the mobile profiles) inside tests/e2e/specs/m1.1/sign-in.spec.ts. TC-018 itself is claimed with the upload part (M1.3).
 
 TC-019 Real iPhone Safari and Android Chrome: sign-in and upload on the staging address
 Covers: NFR-008, FE-002/AC5
@@ -574,7 +574,7 @@ Covers: FE-001/AC1, BR-005, INT-011.1
 Level: e2e · Priority: P1
 Given a new browser profile. When first visiting then no stored preference: UI is Vietnamese. Switch to English on the talent list, a profile, the upload page, the failed list (reason texts) and an error toast. Then no Vietnamese string remains (scan visible text against the VI catalogue). Sign in from a second browser context as the same user: English is shown. `updateMyPreferences` is called once per switch.
 Expected: preference stored on the account.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.1/language.spec.ts (`@M1.1 @INT-011`; scan against apps/frontend/messages via tests/e2e/src/catalogue.ts; M1.1 pages; later milestones add the talent, upload and failed pages). Written red in T-013.
 
 ### 8.3 Talents (M1.2; delete and usage M1.5)
 
@@ -1093,7 +1093,7 @@ Covers: BE-040/AC1
 Level: integration + contract · Priority: P0
 Given the audit table and the API. When searching `openapi.yaml` for any update or delete operation on audit entries, attempting `UPDATE`/`DELETE` as the application's database role, and calling every endpoint with an audit entry ID. Then no API exists; the application role has no `UPDATE`/`DELETE` privilege on the table (or a trigger blocks it); only the retention-free permanent-delete path writes an ID-only entry.
 Expected: immutability enforced in the database, not only in code.
-Automated in: (filled during build)
+Automated in: apps/backend/prisma/migrations/0001_baseline/migration.sql (append-only rules) + apps/backend/src/database/db-baseline.int-spec.ts (`audit_log is append-only in the database`), M1.0; the T-017 writer tests extend it.
 
 TC-095 Audit entries are written for all listed events
 Covers: BE-040 (statement)
@@ -1107,14 +1107,14 @@ Covers: BE-041, NFR-001
 Level: contract · Priority: P0
 Given the frozen `contracts/openapi.yaml`. When every operation is called with valid, invalid and unauthorised inputs by the integration suite and by schema-driven generated requests. Then every response (including errors with `{code, message_vi, message_en, details?}`) validates against the schema; every operation in the contract is exercised at least once; every route in the backend is in the contract (no undocumented endpoint). A **self-test validates one example per error code** (400 `{fields}`, 409 `VERSION_CONFLICT` with `current`, 409 `DUPLICATE_DECISION_REQUIRED` with `matches`, and every other code) against the schema, so a `details` schema that matches two `oneOf` branches fails before the freeze (G2-03). Round 3 additions to the self-test and the response validation: **every 503 response definition requires the `Retry-After` header** (integer, value 60 in M1) and every real 503 in the suites carries it (TC-136, TC-139); the `IMAGE_TOO_LARGE` example and every real `IMAGE_TOO_LARGE` carry `details.photoIndex` **and** `details.megapixels`, and `UPLOAD_UNREADABLE` carries at most `details.photoIndex` (`ErrorDetailsPhoto`); a `VALIDATION_FAILED` for a bad merge target carries `details.fields[0]` with `path = duplicateDecision.mergeIntoTalentId` and `rule` one of `merge_target_missing` or `merge_target_not_a_match` (TC-135); `ParseItem` and `ParseItemSummary` require `pagesRead` and `totalPages` (integer or null, TC-141); the `runMaintenance` 200 body has no `alertsSent` (TC-131).
 Expected: zero contract violations; pagination fields `page`, `pageSize`, `total` on every list.
-Automated in: tests/contract/ (filled during build)
+Automated in: M1.0: contract rules contracts/.spectral.yaml + contracts/functions/errorResponsesUseError.js (`pnpm contract:lint`), Error examples and structure contracts/scripts/selftest.mjs with contracts/src/validator.mjs (`pnpm contract:selftest`); backend: only contract routes (apps/backend/src/common/auth/operation.decorator.ts, apps/backend/src/common/contract-table.spec.ts) and every error in the contract shape (apps/backend/src/common/errors/error-filter.spec.ts). Response validation per operation: added with each operation's integration tests.
 
 TC-097 Frontend is built and tested against mocks generated from the same contract
 Covers: BE-041, NFR-001
 Level: contract · Priority: P1
 Given the frontend's API client and mock server generated from `openapi.yaml`. When the frontend's component and E2E-with-mock suites run, and when the contract changes (one field renamed in a test copy). Then the suites pass on the real contract and fail on the altered copy; the frontend does not import any backend code.
 Expected: the contract is the only coupling.
-Automated in: tests/contract/ (filled during build)
+Automated in: apps/frontend/src/mocks/handlers.ts (MSW handlers typed from the generated contract types; the frontend typecheck fails on drift) + contracts/scripts/check-apps.mjs (`pnpm contract:check-apps`: the generated types compile in both apps), M1.0.
 
 TC-098 Daily backup keeps exactly 7 dumps
 Covers: BE-045/AC1, NFR-006
@@ -1173,7 +1173,7 @@ Covers: NFR-007
 Level: static check (CI) · Priority: P0
 Given the frontend production build. When inspecting the build output and the Next.js configuration. Then the build is a static export (HTML/JS/CSS only, no server runtime or server functions), no page uses server-side rendering or middleware, and the deployed site returns the static files without any server computation; every route works after a hard reload on a deep link (the static host's fallback rules).
 Expected: build fails the check if a server-rendered route appears.
-Automated in: tests/static/ (filled during build)
+Automated in: apps/frontend/src/shell/static-export.test.ts (frontend part: static export only, no server features), M1.0; boundaries scripts/check-boundaries.mjs (frontend lint).
 
 ### 8.8 Security
 
@@ -1217,21 +1217,21 @@ Covers: NFR-005
 Level: security (CI) · Priority: P0
 Given the repository, the built frontend and the container images. When scanning with a secret scanner (gitleaks, plan T-002). Then no keys, tokens or connection strings are in the repository, history of the milestone's branch, frontend bundle or images; the service refuses to start in production when required secrets are missing; no default Admin password exists.
 Expected: zero findings.
-Automated in: CI job (filled during build)
+Automated in: pre-commit: .husky/pre-commit (gitleaks on staged changes via scripts/gitleaks.mjs, self-test scripts/hooks-selftest.sh, `pnpm hooks:selftest`); CI: .github/workflows/ci.yml and nightly.yml step "Secret scan over history (gitleaks, TC-111)". M1.0.
 
 TC-112 Dependency and image audit
 Covers: NFR-005
 Level: security (CI) · Priority: P1
 Given the lock files and images. When scanned. Then no known vulnerability of severity High or Critical without a recorded exception (P-08).
 Expected: scan report attached to the milestone evidence.
-Automated in: CI job (filled during build)
+Automated in: `pnpm scan:deps` (scripts/lib/scan.mjs, self-test scripts/scan.test.mjs, exceptions security/scan-exceptions.json) in .github/workflows/ci.yml and nightly.yml ("Dependency audit (TC-112)"); `pnpm scan:image` (Trivy) in .github/workflows/main.yml and nightly.yml. M1.0 (T-065).
 
 TC-113 No personal data in logs of any flow
 Covers: NFR-005, BE-043 (statement)
 Level: security/privacy · Priority: P0
 Given canary values in names, phones, emails and notes. When running the E2E suite with log capture on the backend, the Worker, the static host and the stubs. Then no canary appears in any log; emails appear only masked in the sign-in logs (`a***@x.com`, P-14). **Platform logs (G2-05):** after the full E2E run on **staging**, a Cloud Logging query over the Cloud Run request logs (`run.googleapis.com/requests`, API and worker services), the Cloud Run application logs and the Cloudflare Worker logs for every canary string (plain, URL-encoded and NFD forms) returns zero entries; request log URLs contain no search text because search is a POST with the text in the body (TC-126). Run first at M1.0 (backend and Worker) and repeated every slice; the staging query runs at each G3M from M1.2 and at release.
 Expected: zero canary hits in application and platform logs.
-Automated in: tests/security/ (filled during build); `tests/security/platform-logs.*` for the Cloud Logging query (manual evidence if the query cannot be automated)
+Automated in: backend part: apps/backend/src/common/logging/redact.ts + apps/backend/src/common/logging/redaction.spec.ts (`redaction end to end (TC-113 backend part)`); Worker part: apps/frontend/edge/worker.ts, apps/frontend/edge/worker.test.ts (`edge logging (TC-113)`), apps/frontend/edge/worker.runtime.test.ts, invocation logs off in apps/frontend/wrangler.jsonc. M1.0. Per-flow log scan (tests/security/) and staging platform logs (tests/security/platform-logs.*): later.
 
 ### 8.9 Privacy
 
@@ -1268,25 +1268,25 @@ Automated in: tests/e2e/ (filled during build)
 ### 8.11 Tooling and guards
 
 TC-118 Workflow graph generator unit tests
-Covers: (tooling: spec docs/WORKFLOW-GRAPH.md §6)
+Covers: (tooling: spec docs/harness/WORKFLOW-GRAPH.md §6)
 Level: unit · Priority: P0
 Given fixtures: a flow with one step in each status (VERIFIED, DEVIATED, FAILED, UNTESTED), a branch edge, an external step with a stub and with a real-smoke TC, a requirement without a TC, **a polling step with `repeat: true` observed three times (VERIFIED) and the same step without the marker (DEVIATED)**, **a step with `extraOperationIds` observed with all listed operations (VERIFIED), with one missing (DEVIATED, "missing") and with an unlisted extra call (DEVIATED, "extra")**, **an `ambient: true` step whose operations also appear inside another step's window (that other step stays VERIFIED; the same call made by a non-ambient step's operation would be "extra"), the ambient step itself with its own operation missing (DEVIATED "missing"), and an ambient operation outside any `flowStep` window (still "unattributed")**, **(rev 4) the `INT-010.1` case: `listPositions` (ambient) observed once inside the INT-007.2 window and twice inside the INT-008.2 window (both stay VERIFIED, forgiven calls listed under "ambient (allowed)"), `listPositions` observed in the INT-010.1 window itself (VERIFIED), `INT-010.1` with no `listPositions` in its own window (DEVIATED "missing"), and `listPositions` inside a step that lists it as its own `operationId` (still expected there)**, a browser trace that contains `x-internal` operations (ignored, never "extra") and a call made outside any `flowStep` (reported as "unattributed"; fails with `--strict`). When the generator runs. Then colours and the "stub" badge follow the rules of §4; `deviations.md` lists missing, extra, out-of-order and unattributed calls; `summary.json` counts match; the run twice gives byte-identical files; it exits non-zero on duplicate step IDs, a step key outside the allowed list or a non-boolean `repeat`/`branch`/`ambient`, an unknown `operationId` or `extraOperationIds` entry, or `flows.yaml` and `interactions.md` disagreeing.
 Expected: the generator is proven before it is trusted at G3M.
-Automated in: tests/tools/workflow-graph/ (filled during build)
+Automated in: tests/tools/workflow-graph/test/generator.test.ts, flow-step.test.ts, parsers-and-repo.test.ts with fixtures in tests/tools/workflow-graph/test/fixtures/ (`pnpm --filter @tahub/workflow-graph test`), M1.0 (T-004).
 
 TC-119 Flows, requirements and contract stay consistent (CI check)
 Covers: (tooling: the "no step in one file and not the other" rule)
 Level: static check · Priority: P0
 Given `flows.yaml`, `interactions.md`, `openapi.yaml`, `TEST_PLAN.md`. When the checker runs. Then `flows.yaml` parses with only the known step keys (`id, actor, action, from, to, operationId, extraOperationIds, external, branch, repeat, ambient`; an unquoted comma inside `action`, as in INT-014.1 today, makes YAML read extra keys and fails the check); every step ID in `flows.yaml` exists in `interactions.md` and conversely; every non-empty `operationId` and every `extraOperationIds` entry exists in the contract; **every contract operation is either in some flow step (as `operationId` or in `extraOperationIds`) or marked `x-internal`** (after D-14 the five frontend operations `getCurrentSession`, `listTalentHistory`, `listValueLists`, `listProvinces`, `getHealth` are in INT-012.1, INT-004.4, INT-010.0 and INT-013.1, so no whitelist exists; `INT-010.1` `listPositions` is `ambient: true` like INT-010.0 and INT-012.1); every requirement ID and flow step and branch in the traceability matrix has at least one TC; every TC's `Covers:` IDs exist; every operation has `x-roles` (TC-106 asserts the same from the other side).
 Expected: runs on every change to those files.
-Automated in: tests/tools/ (filled during build)
+Automated in: tests/tools/workflow-graph/src/check.ts (`pnpm workflow-graph -- --mode consistency`, CI step "Workflow graph (consistency mode, TC-119)" in .github/workflows/ci.yml) + tests/tools/workflow-graph/test/parsers-and-repo.test.ts (`TC-119 on the repository`); contract side contracts/.spectral.yaml (`x-flow-steps`, `x-internal`) and contracts/scripts/selftest.mjs (x-roles). M1.0.
 
 TC-120 Repository guard: no personal data, aggregate files only
 Covers: NFR-005
 Level: static check (CI, pre-commit) · Priority: P0
 Given the repository and the benchmark results folder. When the guard runs. Then (a) every file under `docs/test/benchmark-results/` validates against the aggregate schema (only numbers, fixed keys, no free text); (b) no file in the repository (outside an allowlist of synthetic fixtures with their marker) contains a Vietnamese mobile number pattern, an email outside `example.test`/`example.com`/`.invalid`, a national-ID-like number, or a PDF/DOC/image not listed in the synthetic fixtures manifest; (c) the paths of the real CV folder are gitignored.
 Expected: a real CV or number cannot be committed unnoticed.
-Automated in: tests/tools/ and pre-commit (filled during build)
+Automated in: tests/tools/guard-repo/ (`pnpm guard:repo`, patterns src/patterns.ts, allowlist allowlist.json, tests test/guard.test.ts) with tests/benchmarks/real-cv/aggregate.schema.json and the .gitignore real-CV rule; pre-commit: .husky/pre-commit (`pnpm guard:repo --staged`, self-test scripts/hooks-selftest.sh); CI: .github/workflows/ci.yml "Repository guard (TC-120)". Generator side: tests/tools/synthdata/test/talents.test.ts. M1.0.
 
 ### 8.12 Added after G2 review round 1 (TC-121..TC-134)
 
@@ -1295,7 +1295,7 @@ Covers: NFR-008, BE-002/AC5, BE-003/AC1
 Level: security (integration locally; smoke-real on staging) · Priority: P0
 Given the backend with the proxy secret configured (ADR-0008) and the edge Worker. When (a) a request goes straight to the `run.app` address without `X-Proxy-Auth`, (b) with a wrong `X-Proxy-Auth`, (c) through the Worker with browser-supplied `X-Proxy-Auth`, `X-Client-IP`, `X-Real-IP` and `X-Forwarded-For` set to a victim address, and (d) through the Worker normally. Then (a) and (b) get 403 on every `/api` operation (including `getHealth`, which needs no session but still needs the Worker, and the sign-in operations), also from the real `run.app` address of staging; (c) the Worker strips the browser's values and sets its own, so the rate limit of TC-011 counts the real client and the audit and log entries show the Worker-set `X-Client-IP`; (d) works. The comparison does not leak the secret by timing (the same code path for a wrong secret of the right and the wrong length). The internal operations stay behind the Google identity check (TC-106) and are not reachable through the Worker.
 Expected: the Worker is the only way in; the secret and the header rules of ADR-0008 are proven, not assumed.
-Automated in: tests/security/ and tests/smoke/ (filled during build)
+Automated in: local parts (M1.0): backend apps/backend/src/common/http/proxy-guard.ts + proxy-guard.spec.ts and apps/backend/src/health/health.spec.ts (403 without X-Proxy-Auth); Worker apps/frontend/edge/worker.test.ts (spoofed X-Client-IP / X-Proxy-Auth / X-Real-IP / X-Forwarded-For replaced, TC-121 c); E2E direct call → 403 in tests/e2e/specs/smoke/health.spec.ts. Every-operation sweep tests/security/proxy-bypass.* and staging smoke (`pnpm smoke:proxy`): T-067.
 
 TC-122 PDF page cap: 20 pages pass, 21 pages fail as `FILE_TOO_LONG`
 Covers: BE-032/AC4, BR-007
@@ -1351,14 +1351,14 @@ Covers: INT-012.1, INT-012.1x, INT-012.1→INT-012.1x, INT-012.1x→INT-001.1, B
 Level: e2e · Priority: P0
 Given (a) a signed-in browser profile and (b) a profile with no cookie, and (c) one whose session has passed its end. When the app is opened on a deep link. Then (a) `getCurrentSession` is called once, the user lands on the requested page with the right role-based menu; (b) and (c) `getCurrentSession` returns 401, no error banner, and the sign-in page is shown (then INT-001.1 starts), and the deep link is kept for after sign-in. Every other E2E test starts through this step (the helper wraps the app boot in `flowStep('INT-012.1')`), so the call does not land outside any step. `INT-012.1` is `ambient: true` in `flows.yaml`: if a test sees the session call inside another step's window (a page reload in the middle of a flow), it is not an "extra" call there (10.1).
 Expected: the 401 is an expected branch, not an error.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.1/session.spec.ts (a, b; `@M1.1 @INT-012`) and tests/e2e/specs/m1.1/session-expiry.clock.spec.ts (c, project desktop-chrome-clock, moves the backend clock); the boot step `openApp` wraps INT-012.1 in tests/e2e/src/fixtures.ts. Written red in T-013.
 
 TC-130 Health check: anonymous, minimal, no database call
 Covers: INT-013.1, NFR-006, BE-041 (statement)
 Level: integration + smoke-real · Priority: P1
 Given the running backend and staging. When `getHealth` is called by a monitor with no session, through the Worker (which adds the proxy secret), with the database up, with the database unreachable and with Neon suspended (TC-136's fault). Then it returns 200 with a body of exactly `{status: "ok", version: <git SHA>}` in every one of those cases (the contract makes **no database call**: an uptime check must not wake Neon or spend CU-hours, ADR-0004/0009), a connection counter on the database pool shows **zero connections opened** by the call, the body has no personal data, no secrets and no other keys, a direct call to the `run.app` address without the proxy secret gets 403 (N-09, TC-121), the response time is recorded; the frontend health page shows the same status; the call is made only from the health page and the monitor, never from another screen (so no other flow step shows it as an extra call). Database health is observed through TC-136 and the error metrics, not through this operation. (Rev 2 expected a `degraded` status with the database down; that contradicted the contract.)
 Expected: the walking skeleton proves the chain browser, Worker, API at M1.0 without touching Neon.
-Automated in: tests/integration/ and tests/smoke/ (filled during build)
+Automated in: E2E part (M1.0): tests/e2e/specs/smoke/health.spec.ts (`@smoke @M1.0 @INT-013`: health page and exact body via the Worker, 403 direct, getHealth opens no new database connection); backend apps/backend/src/health/health.spec.ts and apps/backend/src/database/db-baseline.int-spec.ts (no connection on a start without ADMIN_BOOTSTRAP_EMAIL). Staging smoke (tests/smoke/): T-010.
 
 TC-131 `runMaintenance` accepts only the scheduler identity and sweeps what BE-030/BE-032 require
 Covers: INT-014.1, BE-030/AC5, BE-032/AC3, BE-044 (statement), BE-045/AC1
@@ -1402,7 +1402,7 @@ Covers: NFR-006, BE-044/AC2, BE-041 (statement)
 Level: integration + e2e (fault injection on the database connection; Resend stub; injected clock) · Priority: P0
 Given a running backend and frontend, three active Admins, one deactivated Admin and a Recruiter, and the alert-recipient cache in the ops bucket `tahub-<env>-ops` (`ops/alert-recipients.json`). When a fault is injected (a) connection error with SQLSTATE `53000`, (b) a write that fails because the storage cap is hit, (c) database unreachable; then, while the fault is on, one operation of every kind that touches the database is called (sign-in, `getCurrentSession`, `listTalents`, `createTalent`, `updateTalent`, `completeCvUpload`, `approveParseItem`, `getUsage`) and the `tahub-ops` job runs twice (and `runMaintenance` once, which sends nothing, TC-131); then the fault is removed. Then every database-backed operation answers **503 `SERVICE_UNAVAILABLE`** with `details.retryable = true`, `details.reason = DATABASE_QUOTA` for (a) and (b) and `DATABASE_UNAVAILABLE` for (c), and `Retry-After: 60` (an integer header; the same value the frontend waits on the upload page, FE-020 AC7, TC-145); **nothing is half-written** (after recovery no partial talent, application, consent or audit row exists for the failed writes: a row count and canary scan); `getHealth` still answers 200 (TC-130); the frontend shows the bilingual banner ("The system is temporarily unavailable; the Admins have been told", in both languages; ADR-0012) and not a generic error or a blank page (on the upload page the banner wording of FE-020 AC7 applies and is tested in TC-145); the `db_quota_suspended` metric is logged without personal data; **exactly one alert email** goes to each of the three active Admins and to nobody else, sent **by the `tahub-ops` job** from the ops-bucket recipient cache while the database is down (the job opens no database connection; round 3, R2-04; the email goes out on the job's next run, up to an hour after the first `db_quota_suspended` metric, so the test starts the job by hand), the worker sends none (Resend stub), and the second `tahub-ops` run sends no second one; **no Cloud Monitoring policy sends the same signal to the Admin channels** (on staging the policy list shows no `tahub-admin-*` channel attached to a `db_quota_suspended` or `db_unavailable` policy; ADR-0012), so each Admin gets one email, not two; files already in storage are untouched; when the fault is removed **the next request succeeds without restarting any instance**, the banner goes away at the next call, and the alert state allows the next alert in a new period.
 Expected: an outage is visible, bounded and reversible; no data is lost or half-written (ADR-0012).
-Automated in: tests/integration/ and tests/e2e/ (filled during build)
+Automated in: mapping part (M1.0): apps/backend/src/common/errors/db-errors.ts + error.filter.ts, apps/backend/src/common/errors/db-unavailable.spec.ts (`database outage -> 503 (TC-136 mapping)`) and apps/backend/src/database/db-baseline.int-spec.ts (`real database errors become 503 SERVICE_UNAVAILABLE`). Banner, alert and recovery (integration + E2E): later.
 
 TC-137 Backup egress controls: unchanged days copy the previous dump; a deletion forces a real dump
 Covers: BE-045/AC1, BE-045 (statement), BE-014/AC1, INT-014.1
@@ -1451,7 +1451,7 @@ Covers: NFR-005, BE-041 (statement)
 Level: integration + static check · Priority: P0
 Given the backend started with `ENABLE_TEST_HOOKS=true` and `APP_ENV` set to `local`, `ci`, `staging` and `production` in turn, and with `PARSER_IMPL` set to `hang`, `crash` and `fixed` in the same four environments, and the production build artefact (the container image built for staging/production). When the process starts and the routes are listed. Then in `staging` and `production` the process **refuses to start** (non-zero exit, a clear message that names the setting, no secrets printed) for `ENABLE_TEST_HOOKS=true` and for each of the three test parser values, whatever the other settings are; in `local` and `ci` they start and `POST /__test/clock` exists; in the **production build** no `/__test/*` route exists (the route table of the built image contains none and a request returns 404); the deployed staging service answers 404 on `/__test/clock`, through the Worker and directly.
 Expected: the hooks that tests need (clock, hang/crash/fixed parsers) cannot be switched on where real data lives.
-Automated in: tests/integration/ and CI image check (filled during build)
+Automated in: apps/backend/src/config/test-hooks-guard.spec.ts (`test-hook guard (TC-143)`: refused in staging/production) and apps/backend/src/test-hooks/test-hooks.spec.ts (hooks mounted only with ENABLE_TEST_HOOKS), guard in apps/backend/src/config/config.ts; E2E use of the hook in tests/e2e/src/clock.ts and tests/e2e/specs/smoke/health.spec.ts (not reachable through the Worker). M1.0. CI image check: later.
 
 TC-144 E2E mobile: a photo over 40 megapixels is refused with a message to use the camera's normal mode; the other thumbnails stay
 Covers: FE-020/AC6, BR-014, NFR-008
@@ -1911,14 +1911,14 @@ Generated from the `Covers:` lines of section 8 and checked by script against `R
 
 ## 10. Workflow confirmation graph: how it is produced and used
 
-Spec: `docs/WORKFLOW-GRAPH.md` (the role file points to `docs/harness/WORKFLOW-GRAPH.md`; in this repository the file is at `docs/WORKFLOW-GRAPH.md`). I own the generator in `tests/tools/workflow-graph/`. It is built in M1.0 (plan task T-004, before the M1.1 exit, because every later gate uses it) and is proven by TC-118 and TC-119.
+Spec: `docs/harness/WORKFLOW-GRAPH.md` (the path the role file and CLAUDE.md use). I own the generator in `tests/tools/workflow-graph/`. It is built in M1.0 (plan task T-004, before the M1.1 exit, because every later gate uses it) and is proven by TC-118 and TC-119.
 
 **What M1 contains.** 14 flows (INT-001..INT-014), 57 steps and 22 branch edges in `flows.yaml`, after the G2-02 additions (INT-004.4, INT-004.5, INT-010.0, INT-012, INT-013, INT-014). All 204 units of section 9 are traced.
 
 ### 10.1 Producing it
 1. **Inputs.** `flows.yaml` (steps; `operationId` and `extraOperationIds` filled by Agent 3 from the contract: `flows.planned.yaml` has them, `flows.yaml` has empty strings, so the generator must fail on `flows.yaml` until they are filled), `openapi.yaml` (operations, `x-roles`, `x-internal`), this plan's `Covers:` lines (the machine-readable link TC -> requirement/step/branch), JUnit XML of backend/frontend suites, the Playwright JSON report, `test-results/flow-trace/*.json`, and `STATE.md` for gate data.
 2. **`Covers:` grammar** (kept stable so it can be parsed): `Covers:` followed by comma-separated items; an item is `BR-nnn`, `NFR-nnn`, `BE-nnn`, `FE-nnn`, `BE-nnn/ACn`, `FE-nnn/ACn`, an INT step ID (`INT-006.4r`) or a branch edge `INT-006.4→INT-006.4r`. Items in parentheses or marked `(statement)` are descriptive only. The `Level:` line tells the generator the evidence kind (`e2e`, `integration`, `smoke-real`, ...).
-3. **`flowStep(stepId, fn)`** (E2E helper, in `tests/tools/workflow-graph/`): wraps one step; records every request the page makes while `fn` runs, maps method + path to an `operationId` through `openapi.yaml`, and writes `{flow, step, status, operations[], test, durationMs}`. Every E2E TC in section 8 wraps its steps in it. **Optional step fields the generator supports (spec `docs/WORKFLOW-GRAPH.md` §1; all four are now in the spec and `flows.yaml` uses `extraOperationIds`, `repeat` and `ambient`):** step keys outside `id, actor, action, from, to, operationId, extraOperationIds, external, branch, repeat, ambient` fail the generator, and `repeat`, `branch`, `ambient` must be booleans.
+3. **`flowStep(stepId, fn)`** (E2E helper, in `tests/tools/workflow-graph/`): wraps one step; records every request the page makes while `fn` runs, maps method + path to an `operationId` through `openapi.yaml`, and writes `{flow, step, status, operations[], test, durationMs}`. Every E2E TC in section 8 wraps its steps in it. **Optional step fields the generator supports (spec `docs/harness/WORKFLOW-GRAPH.md` §1; all four are now in the spec and `flows.yaml` uses `extraOperationIds`, `repeat` and `ambient`):** step keys outside `id, actor, action, from, to, operationId, extraOperationIds, external, branch, repeat, ambient` fail the generator, and `repeat`, `branch`, `ambient` must be booleans.
    - `extraOperationIds: [id, ...]`. A step may list further operations that its screen legitimately calls together with `operationId` (example: INT-010.0 has `operationId: listValueLists`, `extraOperationIds: [listProvinces]`). **Every listed operation (the main one and all extras) is expected in the step**: all observed, in any order = VERIFIED; one not observed = DEVIATED "missing"; an observed operation that is in neither field (and is not ambient, below) = DEVIATED "extra". An unknown ID in either field fails the generator (exit code non-zero).
    - `repeat: true`. A polling step (INT-006.6, `getParseItem` every 3 s, TC-084) may observe its operation **one or more times**; repeats are not "extra". Without the marker a second call of the same operation in one step is "extra".
    - `branch: true`. The step happens only on an alternative path: it is not "missing" in a trace of the main path, and is proven by the TC that covers the branch edge.
@@ -1965,7 +1965,7 @@ No test number waits for approval: T-01..T-22 come from the requirements and the
 9. **BE-040:** are denied or failed actions written to the audit log? (TC-095).
 10. **BE-045:** is retention counted in days or in files if the job runs twice a day? (TC-098).
 11. **BE-030 AC3:** whether the signed URL can enforce size depends on the upload ADR; the TC accepts either mechanism. WEBP photos are not in the allowed list; phones sometimes produce them.
-12. ~~flows.yaml: `repeat: true` and the new step fields.~~ **Closed in rev 3** (spec fields in `docs/WORKFLOW-GRAPH.md` §1 and `flows.yaml`) and **in rev 4 (CTO decision #12, 2026-12-12)**: an ambient call outside any `flowStep` window is **not** forgiven; it stays "unattributed" (10.1 rule 3).
+12. ~~flows.yaml: `repeat: true` and the new step fields.~~ **Closed in rev 3** (spec fields in `docs/harness/WORKFLOW-GRAPH.md` §1 and `flows.yaml`) and **in rev 4 (CTO decision #12, 2026-12-12)**: an ambient call outside any `flowStep` window is **not** forgiven; it stays "unattributed" (10.1 rule 3).
 13. ~~BE-044 alerts without their own AC.~~ **Closed in rev 3:** BE-044 AC2 (70% alert to every active Admin) and AC3 (US$5 budget alert) exist and are covered by TC-124 and TC-125 (and TC-136, TC-140, TC-047).
 14. **INT-014.1** has `external: true` but is called by Cloud Scheduler (staging and production; a CI call is only a quick check) and nobody else; the stub badge stays until TC-132 has seen the real Scheduler fire.
 15. ~~FE-020 AC6 / BE-030, what TA sees next.~~ **Closed in rev 4 (Default (CTO), FE-020 AC6; R2-10):** the other thumbnails stay; the pixel size is checked before upload where the browser can read it; the contract's `IMAGE_TOO_LARGE` message carries the camera-mode advice and `details.photoIndex` names the photo (TC-144).

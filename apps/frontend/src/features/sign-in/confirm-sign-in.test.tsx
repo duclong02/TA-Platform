@@ -64,7 +64,9 @@ describe('confirm page: opening the link (FE-002 AC2)', () => {
     const calls = recordCalls();
     openLink(`#t=${TOKEN}`);
     renderView();
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    const button = await screen.findByRole('button', { name: 'Sign in' });
+    // E2E selector contract (tests/e2e/src/ui.ts): the confirm button's test id.
+    expect(screen.getByTestId('confirm-sign-in')).toBe(button);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     await new Promise((r) => setTimeout(r, 20));
     expect(calls).toEqual([]); // neither confirmSignInLink nor getCurrentSession
@@ -161,6 +163,7 @@ describe('confirm page: unusable link (FE-002 AC3, INT-001.5x)', () => {
       fixtures.linkInvalid.message_en,
     );
     const link = screen.getByRole('link', { name: 'Send a new link' });
+    expect(screen.getByTestId('request-new-link')).toBe(link);
     expect(link.getAttribute('href')).toBe('/sign-in');
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
     expect(nav.replace).not.toHaveBeenCalled();
@@ -176,7 +179,9 @@ describe('confirm page: unusable link (FE-002 AC3, INT-001.5x)', () => {
     openLink(hash);
     renderView();
     expect(await screen.findByTestId('link-invalid')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Send a new link' })).toBeTruthy();
+    expect(screen.getByTestId('request-new-link')).toBe(
+      screen.getByRole('link', { name: 'Send a new link' }),
+    );
     expect(calls).toEqual([]);
     expect(window.location.hash).toBe('');
   });

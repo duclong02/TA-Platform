@@ -37,7 +37,7 @@ export function SignInView({ sleep }: { sleep?: Sleep } = {}) {
     <section aria-labelledby="sign-in-title" className="sign-in">
       <h1 id="sign-in-title">{t('title')}</h1>
       <p>{t('intro')}</p>
-      <form className="sign-in-form" onSubmit={submit}>
+      <form className="sign-in-form" data-testid="sign-in-form" onSubmit={submit}>
         <label htmlFor="sign-in-email">{t('email')}</label>
         <input
           id="sign-in-email"

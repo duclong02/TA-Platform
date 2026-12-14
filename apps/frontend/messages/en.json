@@ -6,7 +6,8 @@
   "nav": {
     "label": "Main navigation",
     "home": "Home",
-    "health": "System health"
+    "health": "System health",
+    "users": "Users"
   },
   "header": {
     "signOut": "Sign out",
@@ -53,5 +54,43 @@
   },
   "session": {
     "checkFailedTitle": "Could not check your sign-in"
+  },
+  "users": {
+    "title": "Users",
+    "intro": "Invite TA team members and manage their roles and access.",
+    "tableCaption": "TA users",
+    "email": "Email",
+    "name": "Name",
+    "role": "Role",
+    "status": "Status",
+    "actions": "Actions",
+    "roleADMIN": "Admin",
+    "roleRECRUITER": "Recruiter",
+    "statusinvited": "Invited",
+    "statusactive": "Active",
+    "statusdeactivated": "Deactivated",
+    "roleFor": "Role of {email}",
+    "deactivate": "Deactivate",
+    "deactivateFor": "Deactivate {email}",
+    "reactivate": "Reactivate",
+    "reactivateFor": "Reactivate {email}",
+    "saving": "Saving…",
+    "saved": "Saved changes for {email}.",
+    "reload": "Reload the list",
+    "invite": "Invite user",
+    "inviteTitle": "Invite a user",
+    "inviteIntro": "The user gets an email with a sign-in link.",
+    "inviteEmail": "Email address",
+    "inviteName": "Name",
+    "inviteRole": "Role",
+    "inviteSubmit": "Send invitation",
+    "inviteSending": "Sending…",
+    "cancel": "Cancel",
+    "invited": "{name} has been invited. A sign-in link was emailed.",
+    "pageOf": "Page {page} of {pages}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "pagination": "User list pages",
+    "inviteEmailFailed": "The user was added, but the invitation email could not be sent. They can request a sign-in link on the sign-in page."
   }
 }

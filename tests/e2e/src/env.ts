@@ -47,8 +47,33 @@ export function databaseUrl(name = E2E_DB_NAME): string {
   return u.toString();
 }
 
-/** Mailpit HTTP API (infra/docker-compose.yml `mailpit`, port 8025). */
-export const MAILPIT_URL = str('E2E_MAILPIT_URL', 'http://127.0.0.1:8025').replace(/\/$/, '');
+/**
+ * Where tests read captured mail (src/mail.ts, E2E_MAIL_SOURCE). The backend always runs with
+ * EMAIL_ADAPTER=capture in E2E (T-016); the sources differ only in how the messages are read:
+ *   test-inbox   (default) the backend's own Mailpit-compatible inbox at <backend>/__test/mail
+ *                (mounted only with ENABLE_TEST_HOOKS=true and the capture adapter, TC-143),
+ *                read by MailpitClient. No container needed.
+ *   mailpit      a real Mailpit (infra/docker-compose.yml): the backend relays every captured
+ *                message over SMTP (CAPTURE_SMTP_URL) and tests read Mailpit's HTTP API.
+ *   capture-dir  the backend also writes one JSON file per message into MAIL_DIR (EMAIL_CAPTURE_DIR),
+ *                read by CaptureDirMailReader. Works across processes (api, worker, jobs).
+ */
+export type MailSource = 'test-inbox' | 'mailpit' | 'capture-dir';
+export const MAIL_SOURCE: MailSource = (() => {
+  const v = str('E2E_MAIL_SOURCE', 'test-inbox');
+  if (v !== 'test-inbox' && v !== 'mailpit' && v !== 'capture-dir') {
+    throw new Error('E2E_MAIL_SOURCE must be test-inbox, mailpit or capture-dir');
+  }
+  return v;
+})();
+
+/** Mailpit-compatible HTTP API: the backend test inbox (default) or Mailpit's port 8025. */
+export const MAILPIT_URL = str(
+  'E2E_MAILPIT_URL',
+  MAIL_SOURCE === 'mailpit' ? 'http://127.0.0.1:8025' : `${BACKEND_ORIGIN}/__test/mail`,
+).replace(/\/$/, '');
+/** Mailpit SMTP, given to the backend as CAPTURE_SMTP_URL when E2E_MAIL_SOURCE=mailpit. */
+export const MAILPIT_SMTP_URL = str('E2E_MAILPIT_SMTP_URL', 'smtp://127.0.0.1:1025');
 
 /** Origins pages may call besides the app origin: signed storage URLs only (TC-018). Comma list. */
 export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', '')
@@ -69,6 +94,30 @@ export const RESULTS_DIR = join(REPO_ROOT, 'test-results');
 export const FLOW_TRACE_DIR = join(RESULTS_DIR, 'flow-trace');
 export const PLAYWRIGHT_JSON = join(RESULTS_DIR, 'e2e', 'playwright-report.json');
 export const ARTIFACTS_DIR = join(RESULTS_DIR, 'e2e', 'artifacts');
+/** Captured mail files (E2E_MAIL_SOURCE=capture-dir); emptied when the E2E backend starts. Git-ignored. */
+export const MAIL_DIR = resolve(str('E2E_MAIL_DIR', join(RESULTS_DIR, 'e2e', 'mail')));
+/** Cross-worker locks (src/lock.ts); emptied by global setup. */
+export const LOCK_DIR = join(RESULTS_DIR, 'e2e', 'locks');
+
+/**
+ * Backend limits for the E2E run. The real limits (5 links per email and 20 per IP per hour,
+ * BE-002) are proven by the integration TCs (TC-011, TC-012); here every test signs in from the
+ * same IP, so they are raised. Clock-dependent rules keep their real values.
+ */
+export const E2E_RATE_LIMIT_EMAIL_PER_HOUR = '1000';
+export const E2E_RATE_LIMIT_IP_PER_HOUR = '10000';
+
+/**
+ * One id per `pnpm e2e` run, generated in the Playwright main process and inherited by the
+ * workers (like the proxy secret). Users a test creates carry it in their address, so a second
+ * run against the same database (without `pnpm stack:up`) does not collide with the first.
+ */
+export function runId(): string {
+  if (!process.env.E2E_RUN_ID) {
+    process.env.E2E_RUN_ID = Date.now().toString(36);
+  }
+  return process.env.E2E_RUN_ID;
+}
 
 /** Version the backend reports in getHealth (TC-130: `version` = git SHA). */
 export function gitSha(): string {

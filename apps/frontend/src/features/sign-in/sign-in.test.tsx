@@ -42,6 +42,8 @@ describe('sign-in page (FE-002 AC1)', () => {
     renderView();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     const input = screen.getByLabelText('Email address') as HTMLInputElement;
+    // E2E selector contract (tests/e2e/src/ui.ts): the form's test id holds the email field.
+    expect(screen.getByTestId('sign-in-form').contains(input)).toBe(true);
     expect(input.type).toBe('email');
     expect(input.required).toBe(true);
     expect(input.autocomplete).toBe('email');

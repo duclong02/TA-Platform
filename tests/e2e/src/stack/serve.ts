@@ -7,7 +7,7 @@
 // its mounted secret file (ADR-0012 round 3), and the Worker reads an --env-file, so the proxy
 // secret is never on a command line or in the repository.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -15,13 +15,35 @@ import {
   BACKEND_MAIN,
   BACKEND_ORIGIN,
   BACKEND_PORT,
+  E2E_RATE_LIMIT_EMAIL_PER_HOUR,
+  E2E_RATE_LIMIT_IP_PER_HOUR,
   FRONTEND_DIR,
   FRONTEND_OUT_INDEX,
+  MAIL_DIR,
+  MAIL_SOURCE,
+  MAILPIT_SMTP_URL,
   WORKER_PORT,
   databaseUrl,
   gitSha,
   proxySecret,
 } from '../env.ts';
+import { BOOTSTRAP_ADMIN } from '../users.ts';
+
+/**
+ * Mail for the backend (T-016): always the capture adapter. The default source reads the
+ * backend's test inbox (<backend>/__test/mail, needs ENABLE_TEST_HOOKS=true); `mailpit` also relays
+ * to a Mailpit container; `capture-dir` also writes JSON files into MAIL_DIR (src/env.ts).
+ */
+function mailEnv(): Record<string, string> {
+  const env: Record<string, string> = { EMAIL_ADAPTER: 'capture' };
+  if (MAIL_SOURCE === 'mailpit') env.CAPTURE_SMTP_URL = MAILPIT_SMTP_URL;
+  if (MAIL_SOURCE === 'capture-dir') {
+    rmSync(MAIL_DIR, { recursive: true, force: true });
+    mkdirSync(MAIL_DIR, { recursive: true });
+    env.EMAIL_CAPTURE_DIR = MAIL_DIR;
+  }
+  return env;
+}
 
 function fail(message: string): never {
   console.error(`e2e serve: ${message}`);
@@ -64,6 +86,12 @@ function backend(): void {
       GIT_SHA: gitSha(),
       // T-061: mounts POST /__test/clock (refused by the backend outside local/ci, TC-143).
       ENABLE_TEST_HOOKS: 'true',
+      // T-014: the first Admin (synthetic, @example.test). The only active Admin of the run.
+      ADMIN_BOOTSTRAP_EMAIL: BOOTSTRAP_ADMIN.email,
+      // See E2E_RATE_LIMIT_* in src/env.ts: the real limits are integration TCs (TC-011, TC-012).
+      RATE_LIMIT_EMAIL_PER_HOUR: E2E_RATE_LIMIT_EMAIL_PER_HOUR,
+      RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,
+      ...mailEnv(),
       LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
     },
   });

@@ -9,6 +9,12 @@
 // Chromium projects use the system Chrome (E2E_CHROME_PATH, default /usr/bin/google-chrome).
 // When WebKit is missing, mobile-safari is NOT RUN (left out with a warning), never faked; set
 // E2E_REQUIRE_WEBKIT=1 (CI nightly) to keep it in and fail instead.
+//
+// desktop-chrome-clock (T-013): specs named `*.clock.spec.ts` move the backend clock (T-061), which
+// is one clock for every worker; moved while other tests run, it would end their sessions. They
+// run in this project only, after all browser projects have finished (`dependencies`), with one
+// worker. If a browser project fails, Playwright reports these as "did not run"; run them alone
+// with `pnpm e2e -- --project desktop-chrome-clock --no-deps`.
 import { existsSync } from 'node:fs';
 import { chromium, defineConfig, devices, webkit, type Project } from '@playwright/test';
 import {
@@ -18,10 +24,38 @@ import {
   E2E_DIR,
   PLAYWRIGHT_JSON,
   proxySecret,
+  runId,
 } from './src/env.ts';
 
 // Generated once in the main process; inherited by both servers and by the workers.
 proxySecret();
+runId();
+
+const CLOCK_SPECS = /\.clock\.spec\.ts$/;
+
+/**
+ * The command line's --grep / --grep-invert. Playwright does not apply them to projects that run
+ * only as a dependency (here: the browser projects, when desktop-chrome-clock is selected), so
+ * they are repeated as project-level filters, which always apply.
+ */
+function cliPattern(flag: string, short?: string): RegExp | undefined {
+  const argv = process.argv;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === flag || (short !== undefined && a === short)) {
+      const v = argv[i + 1];
+      return v === undefined ? undefined : new RegExp(v);
+    }
+    if (a.startsWith(`${flag}=`)) return new RegExp(a.slice(flag.length + 1));
+  }
+  return undefined;
+}
+const cliGrep = cliPattern('--grep', '-g');
+const cliGrepInvert = cliPattern('--grep-invert');
+const filters = {
+  ...(cliGrep ? { grep: cliGrep } : {}),
+  ...(cliGrepInvert ? { grepInvert: cliGrepInvert } : {}),
+};
 
 const SYSTEM_CHROME = process.env.E2E_CHROME_PATH ?? '/usr/bin/google-chrome';
 
@@ -37,20 +71,37 @@ const requireWebkit = process.env.E2E_REQUIRE_WEBKIT === '1';
 const projects: Project[] = [
   {
     name: 'desktop-chrome',
+    testIgnore: CLOCK_SPECS,
+    ...filters,
     use: { ...devices['Desktop Chrome'], launchOptions: chromiumLaunch() },
   },
   {
     name: 'mobile-chrome',
+    testIgnore: CLOCK_SPECS,
+    ...filters,
     use: { ...devices['Pixel 7'], launchOptions: chromiumLaunch() },
   },
 ];
 if (webkitInstalled || requireWebkit) {
-  projects.push({ name: 'mobile-safari', use: { ...devices['iPhone 15'] } });
+  projects.push({
+    name: 'mobile-safari',
+    testIgnore: CLOCK_SPECS,
+    ...filters,
+    use: { ...devices['iPhone 15'] },
+  });
 } else if (!process.env.TEST_WORKER_INDEX) {
   console.warn(
     'e2e: mobile-safari NOT RUN: Playwright WebKit is not installed (`pnpm --filter @tahub/e2e exec playwright install webkit`)',
   );
 }
+
+projects.push({
+  name: 'desktop-chrome-clock',
+  testMatch: CLOCK_SPECS,
+  dependencies: projects.map((p) => p.name as string),
+  workers: 1,
+  use: { ...devices['Desktop Chrome'], launchOptions: chromiumLaunch() },
+});
 
 const chromiumNote = chromiumLaunch().executablePath;
 if (chromiumNote && !process.env.TEST_WORKER_INDEX) {
