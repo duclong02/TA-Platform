@@ -1,9 +1,11 @@
 import { Global, Module, type DynamicModule, type ModuleMetadata } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AuditModule } from './audit/audit.service.js';
+import { AuthModule } from './auth/auth.module.js';
+import { DbSessionResolver } from './auth/sessions.js';
 import { ClockModule } from './clock/clock.module.js';
 import { RolesGuard } from './common/auth/roles.guard.js';
-import { NoSessionResolver, SessionResolver } from './common/auth/session.js';
+import { SessionResolver } from './common/auth/session.js';
 import { ErrorFilter } from './common/errors/error.filter.js';
 import { JsonLogger, type LogSink } from './common/logging/json-logger.js';
 import type { AppConfig } from './config/config.js';
@@ -24,7 +26,7 @@ export interface AppModuleOptions {
   logSink?: LogSink;
 }
 
-/** Process-wide singletons: logger, secrets. */
+/** Process-wide singletons: logger, secrets, the session resolver (cookie -> session row, ADR-0015). */
 @Global()
 @Module({})
 class CoreModule {
@@ -34,7 +36,7 @@ class CoreModule {
       providers: [
         { provide: JsonLogger, useValue: new JsonLogger(config.logLevel, options.logSink) },
         { provide: APP_SECRETS, useValue: options.secrets ?? NO_SECRETS },
-        { provide: SessionResolver, useClass: NoSessionResolver },
+        { provide: SessionResolver, useClass: DbSessionResolver },
       ],
       exports: [JsonLogger, APP_SECRETS, SessionResolver],
     };
@@ -47,11 +49,13 @@ function featureModules(
   secrets: AppSecrets,
 ): NonNullable<ModuleMetadata['imports']> {
   if (config.role === 'api') {
+    const users = UsersModule.forRoot(config);
     return [
       AuditModule,
       EmailModule.forRoot(config, secrets),
       HealthModule,
-      UsersModule.forRoot(config),
+      users,
+      AuthModule.forRoot(users),
     ];
   }
   return []; // worker: runParseJob / runMaintenance arrive with their tasks

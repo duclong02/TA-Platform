@@ -72,7 +72,7 @@ export class UsersModule {
                 ),
         },
       ],
-      exports: [UsersService, SignInLinkService],
+      exports: [UsersService, SignInLinkService, OpsRefreshTrigger],
     };
   }
 }

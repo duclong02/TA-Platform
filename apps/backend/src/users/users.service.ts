@@ -205,6 +205,17 @@ export class UsersService {
   }
 
   /**
+   * FE-001 AC1, INT-011.1: the user's own language. Not an admin edit, so the version (optimistic
+   * lock of updateUser) does not change and is not audited (BE-040 lists no preference event).
+   */
+  async setLanguage(userId: string, language: 'vi' | 'en'): Promise<void> {
+    await this.db.user.update({
+      where: { id: userId },
+      data: { language, updatedAt: this.clock.now() },
+    });
+  }
+
+  /**
    * ADR-0015 / TC-005: at start, if no Admin exists, create `email` as an active Admin (or promote
    * that user if it already exists). Idempotent and safe when several instances start together.
    * @returns what happened, for the start-up log.

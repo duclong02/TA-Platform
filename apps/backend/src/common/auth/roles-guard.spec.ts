@@ -77,7 +77,7 @@ describe('x-roles guard', () => {
     expect((await request(b.server).get('/api/v1/admin/usage').set(viaWorker)).status).toBe(200);
   });
 
-  it('the default resolver (before sign-in exists) gives nobody a session', async () => {
+  it('the real resolver gives a request without a session cookie no session (and reads no database)', async () => {
     b = await boot({ controllers: [OpsStub] });
     expect(
       (await request(b.server).get('/api/v1/auth/sessions/current').set(viaWorker)).status,

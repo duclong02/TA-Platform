@@ -5,16 +5,12 @@ export type SessionRole = 'ADMIN' | 'RECRUITER';
 export interface SessionPrincipal {
   userId: string;
   role: SessionRole;
+  /** Set by the real resolver (ADR-0015): the session row behind the cookie. */
+  sessionId?: string;
+  expiresAt?: Date;
 }
 
-/** Looks up the signed-in user of a request. The real one (cookie, ADR-0015) comes with T-014. */
+/** Looks up the signed-in user of a request. The real one reads the session cookie (T-015, ADR-0015). */
 export abstract class SessionResolver {
   abstract resolve(req: Request): Promise<SessionPrincipal | null>;
-}
-
-/** Until sign-in exists nobody has a session, so every session operation answers 401. */
-export class NoSessionResolver extends SessionResolver {
-  resolve(): Promise<SessionPrincipal | null> {
-    return Promise.resolve(null);
-  }
 }
