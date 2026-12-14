@@ -13,6 +13,7 @@
 //   adminApi   (worker) () => a request context signed in as the bootstrap Admin, set-up only
 //   newUser    invites a user unique to this test and project (src/users.ts) through adminApi
 //   signIn     signs the page's browser context in through the real link flow (set-up, no trace)
+//   seededTalents (worker) () => the M1.2 talent set (@tahub/synthdata makeE2eTalents), via the API
 import { readFileSync } from 'node:fs';
 import {
   test as base,
@@ -22,7 +23,13 @@ import {
   type Request,
   type Response,
 } from '@playwright/test';
-import { makeUsers, type SynthUser } from '@tahub/synthdata';
+import {
+  makeE2eTalents,
+  makeUsers,
+  type E2eTalent,
+  type E2eTalentSet,
+  type SynthUser,
+} from '@tahub/synthdata';
 import { FlowRecorder, parseContract, writeFlowTrace, type StepId } from '@tahub/workflow-graph';
 import {
   API,
@@ -44,11 +51,13 @@ import {
   MAILPIT_URL,
   STORAGE_ORIGINS,
   SYNTH_SEED,
+  runId,
 } from './env.ts';
 import { CaptureDirMailReader, type MailReader } from './mail.ts';
 import { MailpitClient } from './mailpit.ts';
 import { checkRequestOrigin, type OriginViolation } from './origin.ts';
 import { BOOTSTRAP_ADMIN, uniqueUser } from './users.ts';
+import { createTalent, getCatalogues, type Catalogues, type Talent } from './talents.ts';
 
 export { expect, checkRequestOrigin, type OriginViolation };
 
@@ -91,7 +100,17 @@ interface Fixtures {
   signIn: (email: string) => Promise<Session>;
 }
 
+export interface SeededTalents {
+  set: E2eTalentSet;
+  catalogues: Catalogues;
+  byKey: Map<string, Talent>;
+  /** The created talent (id, version, ...) for a fixture talent. */
+  created: (t: E2eTalent) => Talent;
+}
+
 interface WorkerFixtures {
+  /** () => 30 synthetic talents created once per worker through the API (T-021, M1.2 specs). */
+  seededTalents: () => Promise<SeededTalents>;
   /** A request context signed in as the bootstrap Admin (set-up only), created on first call. */
   adminApi: () => Promise<APIRequestContext>;
 }
@@ -209,6 +228,49 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   signIn: async ({ page, mail }, use) => {
     await use((email) => signInWithLink(page.request, mail, email));
   },
+
+  seededTalents: [
+    async ({ adminApi }, use, workerInfo) => {
+      // Lazy and once per worker: 30 talents tagged with project, worker and run (T-021).
+      let ready: Promise<SeededTalents> | undefined;
+      await use(() => {
+        ready ??= (async () => {
+          const admin = await adminApi();
+          const catalogues = await getCatalogues(admin);
+          const set = makeE2eTalents(
+            SYNTH_SEED,
+            `${workerInfo.project.name}-w${workerInfo.workerIndex}-${runId()}`,
+          );
+          const province = catalogues.provinces[0]?.code ?? null;
+          const application = {
+            positionId: catalogues.positions[0]?.id ?? null,
+            statusCode: 'NEW',
+            channelCode: catalogues.lists.channel.values.find((v) => !v.hidden)?.code ?? null,
+          };
+          const byKey = new Map<string, Talent>();
+          for (const t of set.all) {
+            // The search fixtures and the first 3 filler talents (edited by the specs) also get an
+            // application, so the applications group is filled and NEW is a value in use.
+            const fixed =
+              t === set.nguyenVanA || t === set.duc || set.filler.slice(0, 3).includes(t);
+            byKey.set(
+              t.key,
+              await createTalent(admin, t, {
+                provinceCode: province,
+                ...(fixed ? { application } : {}),
+              }),
+            );
+          }
+          return { set, catalogues, byKey, created: (t: E2eTalent) => byKey.get(t.key) as Talent };
+        })().catch((e: unknown) => {
+          ready = undefined;
+          throw e;
+        });
+        return ready;
+      });
+    },
+    { scope: 'worker' },
+  ],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright needs the destructuring form
   synth: async ({}, use) => {
