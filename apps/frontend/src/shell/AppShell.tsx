@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LocaleProvider,
   useLocale,
@@ -187,7 +187,13 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** FE-001: the signed-in user's saved language wins over the stored choice (ADR-0016). */
+/**
+ * FE-001 AC1: the signed-in user's saved language wins over the stored choice (ADR-0016). A switch
+ * applies at once (and is kept in the browser as before); when signed in it is also saved on the
+ * account with exactly one `updateMyPreferences` call (INT-011.1), so it follows the user to other
+ * devices. Signed out (or on the sign-in pages) nothing is sent. A failed save is not retried: the
+ * choice still applies on this device.
+ */
 export function SessionLocale({
   children,
   initialLocale,
@@ -195,10 +201,41 @@ export function SessionLocale({
   children: ReactNode;
   initialLocale?: Locale;
 }) {
-  const { state } = useSession();
+  const { state, signedIn } = useSession();
   const accountLanguage = state.status === 'signedIn' ? state.session.user.language : null;
+  const sessionRef = useRef(state);
+  const latest = useRef<Locale | null>(null);
+  useEffect(() => {
+    sessionRef.current = state;
+  });
+
+  const onLocaleChange = useCallback(
+    (language: Locale) => {
+      const current = sessionRef.current;
+      if (current.status !== 'signedIn') return;
+      latest.current = language;
+      void runOnce(() => apiClient().PATCH('/me/preferences', { body: { language } })).then(
+        (outcome) => {
+          // Only the answer to the latest switch updates the session (two quick switches).
+          if (
+            outcome.ok &&
+            latest.current === language &&
+            outcome.data.user.language === language
+          ) {
+            signedIn(outcome.data);
+          }
+        },
+      );
+    },
+    [signedIn],
+  );
+
   return (
-    <LocaleProvider initialLocale={initialLocale} accountLanguage={accountLanguage}>
+    <LocaleProvider
+      initialLocale={initialLocale}
+      accountLanguage={accountLanguage}
+      onLocaleChange={onLocaleChange}
+    >
       {children}
     </LocaleProvider>
   );

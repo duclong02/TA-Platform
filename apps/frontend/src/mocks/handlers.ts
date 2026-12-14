@@ -590,4 +590,11 @@ export const handlers = [
       });
     },
   ),
+  http.patch(api('/me/preferences'), async ({ request }) => {
+    const { language } = (await request.json()) as RequestBody<'updateMyPreferences'>;
+    return HttpResponse.json<ResponseBody<'updateMyPreferences', 200>>({
+      ...fixtures.session,
+      user: { ...fixtures.session.user, language, version: fixtures.session.user.version + 1 },
+    });
+  }),
 ];

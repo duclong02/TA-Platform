@@ -133,7 +133,6 @@
     "pagination": "Pages of the {talentLower} list"
   },
   "terms": {
-    "talent": "Talent",
     "talents": "Talents",
     "talentLower": "talent",
     "talentsLower": "talents"
