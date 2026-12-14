@@ -2,7 +2,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { LocaleProvider, useLocale, useSetLocale, useTranslations, type Locale } from '@/i18n';
+import {
+  LocaleProvider,
+  useLocale,
+  useSetLocale,
+  useTerms,
+  useTranslations,
+  type Locale,
+} from '@/i18n';
 import { apiClient, redirectToSignIn } from './api/client';
 import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from '@/states';
 import { ADMIN_USERS_PATH, HEALTH_PATH, HOME_PATH, TALENTS_PATH, routeAccess } from './routes';
@@ -25,6 +32,7 @@ const NAV_ITEMS: readonly NavItem[] = [
  */
 export function Nav() {
   const t = useTranslations('nav');
+  const terms = useTerms();
   const pathname = usePathname();
   const { state } = useSession();
   const items = NAV_ITEMS.filter((item) => {
@@ -37,7 +45,7 @@ export function Nav() {
         {items.map((item) => (
           <li key={item.href}>
             <Link href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>
-              {t(item.key)}
+              {item.key === 'talents' ? t('talents', terms) : t(item.key)}
             </Link>
           </li>
         ))}
