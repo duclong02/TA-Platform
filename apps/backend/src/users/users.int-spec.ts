@@ -1,34 +1,23 @@
 // T-014 integration (real Postgres): listUsers, inviteUser, updateUser, bootstrap Admin, the
 // ops-refresh trigger. TCs: TC-001, TC-002, TC-004, TC-005, TC-014 (with T-016), TC-127,
-// TC-140 (trigger part), TC-095 (events of this slice). Sessions are simulated until T-015 with a
-// resolver that reads the user from the database (role and status as the real one will).
+// TC-140 (trigger part), TC-095 (events of this slice). Requests carry real session cookies read by
+// the real resolver (T-015); the sign-in flow itself is covered by auth.int-spec.
 // Synthetic data only (@example.test).
 import { createHash } from 'node:crypto';
-import type { Request } from 'express';
 import pg from 'pg';
 import request from 'supertest';
 import { createValidator } from '@tahub/contracts/validator';
 import { Clock, TestClock } from '../clock/clock.js';
-import { SessionResolver, type SessionPrincipal } from '../common/auth/session.js';
 import { CaptureEmailSender } from '../email/capture-email-sender.js';
 import { EmailSender } from '../email/email-sender.js';
 import { boot, FRONTEND_ORIGIN, viaWorker, type Booted } from '../testing/boot.js';
+import { sessionCookieFor } from '../testing/sessions.js';
 import { OpsRefreshTrigger } from './ops-refresh.js';
 
 const url = process.env.INT_DATABASE_URL as string;
 const contract = createValidator();
 let pgc: pg.Client;
-
-class DbTestSession extends SessionResolver {
-  async resolve(req: Request): Promise<SessionPrincipal | null> {
-    const id = req.headers['x-test-user'];
-    if (typeof id !== 'string') return null;
-    const r = await pgc.query(`SELECT id, role FROM users WHERE id = $1 AND status = 'active'`, [
-      id,
-    ]);
-    return r.rows[0] ? { userId: r.rows[0].id, role: r.rows[0].role } : null;
-  }
-}
+const cookies = new Map<string, string>();
 
 class RecordingRefresh extends OpsRefreshTrigger {
   calls = 0;
@@ -43,10 +32,7 @@ const bootApp = (env: Record<string, string> = {}) =>
   boot({
     env: { ENABLE_TEST_HOOKS: 'true', ...env },
     secrets: { databaseUrl: url },
-    overrides: [
-      { provide: SessionResolver, useValue: new DbTestSession() },
-      { provide: OpsRefreshTrigger, useValue: refresh },
-    ],
+    overrides: [{ provide: OpsRefreshTrigger, useValue: refresh }],
   });
 
 async function seed(
@@ -56,11 +42,15 @@ async function seed(
   signedIn = status === 'active',
 ): Promise<string> {
   const r = await pgc.query(
-    `INSERT INTO users (email, display_name, role, status, last_sign_in_at)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    // created_at far in the past (order kept) so rows the test clock creates sort after them
+    `INSERT INTO users (email, display_name, role, status, last_sign_in_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, now() - interval '100 years') RETURNING id`,
     [email, `Người Thử ${email.split('@')[0]}`, role, status, signedIn ? new Date() : null],
   );
-  return r.rows[0].id as string;
+  const id = r.rows[0].id as string;
+  // A real session row (T-015 resolver); refused for users who are not active, as in production.
+  cookies.set(id, (await sessionCookieFor(pgc, id)).Cookie);
+  return id;
 }
 
 const userRow = async (id: string) =>
@@ -103,7 +93,7 @@ describe('users API (T-014)', () => {
   let b: Booted;
   let admin: string;
   let capture: CaptureEmailSender;
-  const as = (userId: string) => ({ ...viaWorker, 'x-test-user': userId });
+  const as = (userId: string) => ({ ...viaWorker, Cookie: cookies.get(userId) ?? '' });
 
   beforeAll(async () => {
     b = await bootApp();
