@@ -52,6 +52,9 @@ test.describe('health through the Worker', { tag: ['@smoke', '@M1.0', '@INT-013'
   test('TC-130 getHealth: exact body via the Worker, 403 without the proxy secret, no database connection', async ({
     request,
   }) => {
+    // Since M1.1 the E2E backend creates the bootstrap Admin at start (ADMIN_BOOTSTRAP_EMAIL,
+    // T-014), so its pool may already hold a connection: getHealth must not open another one.
+    const before = await backendDbSessions();
     const viaWorker = await request.get('/api/v1/health');
     expect(viaWorker.status()).toBe(200);
     expect(await viaWorker.json()).toEqual({ status: 'ok', version: gitSha() });
@@ -59,8 +62,11 @@ test.describe('health through the Worker', { tag: ['@smoke', '@M1.0', '@INT-013'
     const direct = await request.get(`${BACKEND_ORIGIN}/api/v1/health`);
     expect(direct.status()).toBe(403);
 
-    // getHealth makes no database call (ADR-0004/0009): the backend has opened no connection.
-    expect(await backendDbSessions()).toBe(0);
+    // getHealth makes no database call (ADR-0004/0009): no new backend connection. The "no
+    // connection at all on a start without ADMIN_BOOTSTRAP_EMAIL" part is the backend's TC-130
+    // integration test (apps/backend/src/database/db-baseline.int-spec.ts).
+    for (let i = 0; i < 5; i++) expect((await request.get('/api/v1/health')).status()).toBe(200);
+    expect(await backendDbSessions()).toBeLessThanOrEqual(before);
   });
 });
 
@@ -74,11 +80,26 @@ test.describe('test hooks', { tag: ['@smoke', '@M1.0'] }, () => {
       testInfo.project.name !== 'desktop-chrome',
       'clock is moved from desktop-chrome only',
     );
-    const at = '2027-01-15T02:00:00.000Z';
+    // Frozen at the real time and moved by 1 s only: the clock is shared with every other test
+    // running in parallel (their sessions and links must not expire because of this check).
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
     expect((await clock.set(at)).now).toBe(at);
-    expect((await clock.advance(60_000)).now).toBe('2027-01-15T02:01:00.000Z');
+    expect((await clock.advance(1_000)).now).toBe(new Date(Date.parse(at) + 1_000).toISOString());
     // The Worker forwards /api/* only; the hook is not reachable from the app origin.
     const viaWorker = await request.post('/__test/clock', { data: { reset: true } });
     expect(await viaWorker.text()).not.toContain('"now"');
+  });
+});
+
+test.describe('mail capture', { tag: ['@smoke', '@M1.0'] }, () => {
+  test('T-016 captured mail is readable from the configured source (default: backend test inbox)', async ({
+    mail,
+    request,
+  }) => {
+    await mail.requireAvailable();
+    expect(Array.isArray(await mail.list())).toBe(true);
+    // The inbox is a test hook on the backend only: the Worker does not forward it.
+    const viaWorker = await request.get('/__test/mail/api/v1/info');
+    expect(await viaWorker.text()).not.toContain('tahub-capture');
   });
 });
