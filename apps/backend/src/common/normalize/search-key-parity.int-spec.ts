@@ -35,4 +35,25 @@ describe('search key parity, TS vs SQL (ADR-0014)', () => {
     expect(mismatches).toEqual([]);
     expect(rows).toHaveLength(golden.cases.length);
   });
+
+  it('the stored column talents.search_name equals searchKey(full_name) for every golden name', async () => {
+    const names = golden.cases.map((c) => c.input.normalize('NFC')).filter((n) => n.trim() !== '');
+    await client.query('BEGIN');
+    try {
+      const u = await client.query(
+        `INSERT INTO users (email, display_name, role) VALUES ('parity@example.test', 'P', 'RECRUITER') RETURNING id`,
+      );
+      const r = await client.query<{ full_name: string; search_name: string }>(
+        `INSERT INTO talents (full_name, owner_id, consent_status)
+           SELECT x, $2, 'given' FROM unnest($1::text[]) AS t(x)
+         RETURNING full_name, search_name`,
+        [names, u.rows[0].id],
+      );
+      const mismatches = r.rows.filter((row) => row.search_name !== searchKey(row.full_name));
+      expect(mismatches).toEqual([]);
+      expect(r.rows).toHaveLength(names.length);
+    } finally {
+      await client.query('ROLLBACK');
+    }
+  });
 });

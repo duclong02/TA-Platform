@@ -43,21 +43,24 @@ async function insertUser(email: string): Promise<string> {
 describe('migration 0001 (prisma migrate deploy on an empty database)', () => {
   it('is recorded as applied and created every baseline table', async () => {
     const m = await q(
-      `SELECT migration_name, finished_at IS NOT NULL AS done, rolled_back_at FROM "_prisma_migrations"`,
+      `SELECT migration_name, finished_at IS NOT NULL AS done, rolled_back_at FROM "_prisma_migrations" WHERE migration_name = '0001_baseline'`,
     );
     expect(m.rows).toEqual([{ migration_name: '0001_baseline', done: true, rolled_back_at: null }]);
     const t = await q(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`,
     );
-    expect(t.rows.map((r) => r.table_name)).toEqual([
-      '_prisma_migrations',
-      'audit_log',
-      'db_write_marker',
-      'rate_limit_events',
-      'sessions',
-      'sign_in_links',
-      'users',
-    ]);
+    // Later migrations add more tables (0002 talents: talents/schema.int-spec.ts).
+    expect(t.rows.map((r) => r.table_name)).toEqual(
+      expect.arrayContaining([
+        '_prisma_migrations',
+        'audit_log',
+        'db_write_marker',
+        'rate_limit_events',
+        'sessions',
+        'sign_in_links',
+        'users',
+      ]),
+    );
   });
 
   it('installs unaccent and pg_trgm', async () => {
