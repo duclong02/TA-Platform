@@ -36,4 +36,22 @@ describe('createResponseValidator', () => {
     expect(v.validateResponse('upsertPosition', 201, { ...position, title: 1 }).valid).toBe(false);
     expect(v.schema('Position')(position)).toBe(true);
   });
+
+  it('validates a Talent (allOf over TalentInput) and still checks its fields', () => {
+    const talent = {
+      id: position.id,
+      version: 1,
+      fullName: 'Nguyễn Văn A',
+      owner: { id: position.id, displayName: 'Người Thử' },
+      reviewStatus: 'checked',
+      consentStatus: 'given',
+      consents: [],
+      applications: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    expect(v.validateResponse('getTalent', 200, talent).errors).toEqual([]);
+    expect(v.validateResponse('getTalent', 200, { ...talent, gender: 'other' }).valid).toBe(false);
+    expect(v.validateResponse('getTalent', 200, { ...talent, fullName: '' }).valid).toBe(false);
+  });
 });

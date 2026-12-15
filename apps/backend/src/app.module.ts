@@ -13,6 +13,7 @@ import { ConfigModule } from './config/config.module.js';
 import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { DatabaseModule } from './database/database.module.js';
+import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
@@ -58,6 +59,7 @@ function featureModules(
       users,
       AuthModule.forRoot(users),
       CatalogueModule,
+      TalentsModule,
     ];
   }
   return []; // worker: runParseJob / runMaintenance arrive with their tasks

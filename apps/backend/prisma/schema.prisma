@@ -384,7 +384,7 @@ model TalentContact {
   talent          Talent      @relation(fields: [talentId], references: [id], onDelete: Cascade)
 
   @@unique([talentId, type, value])
-  @@index([normalizedValue])
+  @@index([normalizedValue(ops: raw("text_pattern_ops"))])
   @@map("talent_contacts")
 }
 
@@ -499,6 +499,8 @@ model Application {
 model TalentHistory {
   id       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   talentId String        @map("talent_id") @db.Uuid
+  /// Insertion order (migration 0004): newest first = seq desc.
+  seq      BigInt        @default(autoincrement())
   at       DateTime      @default(now()) @db.Timestamptz(3)
   actorId  String?       @map("actor_id") @db.Uuid
   action   HistoryAction
@@ -508,6 +510,6 @@ model TalentHistory {
   talent   Talent        @relation(fields: [talentId], references: [id], onDelete: Cascade)
   actor    User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
-  @@index([talentId, at])
+  @@index([talentId, seq])
   @@map("talent_history")
 }

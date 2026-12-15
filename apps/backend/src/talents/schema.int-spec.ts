@@ -75,6 +75,7 @@ describe('migrations 0002 and 0003', () => {
       '0001_baseline',
       '0002_talents',
       '0003_reference_data',
+      '0004_talent_search_history',
     ]);
   });
 
