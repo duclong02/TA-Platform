@@ -14,6 +14,7 @@ flows:
     branches:
       - { from: INT-001.5, to: INT-001.5x, label: "Link invalid, expired or used" }
       - { from: INT-001.5x, to: INT-001.1, label: Send a new link }
+      - { from: INT-001.2, to: INT-001.1, label: Request another link }
 
   - id: INT-002
     name: Sign out
@@ -45,6 +46,9 @@ flows:
       - { id: INT-004.5, action: "Load users for owner picker", from: FE, to: BE, operationId: "listUsers" }
     branches:
       - { from: INT-004.3, to: INT-004.3x, label: Stale version }
+      - { from: INT-004.5, to: INT-004.3, label: Save the new owner }
+      - { from: INT-004.3x, to: INT-004.2, label: Reload }
+      - { from: INT-004.2, to: INT-004.1, label: Back to the list }
 
   - id: INT-005
     name: Create a talent manually
