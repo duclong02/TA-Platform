@@ -25,7 +25,11 @@ describe('shell layout', () => {
     expect(screen.getByRole('main').textContent).toBe('page body');
   });
 
-  it('switches the shell text to English without a reload', () => {
+  it('switches the shell text to English without a reload (and saves it, INT-011.1)', async () => {
+    const saved: string[] = [];
+    server.events.on('request:end', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/v1/me/preferences') saved.push(request.method);
+    });
     render(
       <AppShell session={signedIn}>
         <p>x</p>
@@ -36,6 +40,9 @@ describe('shell layout', () => {
     });
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeTruthy();
+    // Signed in: the switch is saved on the account (no request may leak into the next test).
+    await waitFor(() => expect(saved).toEqual(['PATCH']));
+    server.events.removeAllListeners();
   });
 });
 

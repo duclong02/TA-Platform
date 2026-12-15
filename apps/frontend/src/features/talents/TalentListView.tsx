@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import type { components } from '@tahub/contracts';
-import { useFormatter, useTranslations } from '@/i18n';
+import { useFormatter, useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
 import { TALENT_VIEW_PATH, buildHref } from '@/shell/routes';
@@ -45,6 +45,7 @@ export function searchBody(s: TalentSearch) {
 
 export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
   const t = useTranslations('talentList');
+  const terms = useTerms();
   const [search, setSearchState] = useState<TalentSearch>(lastSearch);
   const [draft, setDraft] = useState(lastSearch.q);
 
@@ -60,7 +61,7 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
 
   return (
     <section aria-labelledby="talents-title" className="talents">
-      <h1 id="talents-title">{t('title')}</h1>
+      <h1 id="talents-title">{t('title', terms)}</h1>
       <form
         role="search"
         className="talent-search"
@@ -68,7 +69,7 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
         onSubmit={submit}
       >
         <div className="talent-search-field">
-          <label htmlFor="talent-search">{t('search')}</label>
+          <label htmlFor="talent-search">{t('search', terms)}</label>
           <input
             id="talent-search"
             data-testid="talent-search"
@@ -129,6 +130,7 @@ function TalentResults({
   sleep?: Sleep;
 }) {
   const t = useTranslations('talentList');
+  const terms = useTerms();
   const { state, retry } = useApiQuery(
     () => apiClient().POST('/talents/search', { body: searchBody(search) }),
     { sleep },
@@ -138,17 +140,17 @@ function TalentResults({
     <QueryStateView state={state} onRetry={retry}>
       {(data) => {
         if (data.items.length === 0) {
-          return <Empty message={filtered ? t('noResults') : t('noTalents')} />;
+          return <Empty message={filtered ? t('noResults', terms) : t('noTalents', terms)} />;
         }
         const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
         return (
           <>
             <p className="result-count" aria-live="polite">
-              {t('total', { total: data.total })}
+              {t('total', { ...terms, total: data.total })}
             </p>
             <TalentTable items={data.items} />
             {pages > 1 && (
-              <nav aria-label={t('pagination')} className="pager">
+              <nav aria-label={t('pagination', terms)} className="pager">
                 <button
                   type="button"
                   disabled={search.page <= 1}
@@ -175,6 +177,7 @@ function TalentResults({
 
 function TalentTable({ items }: { items: TalentSummary[] }) {
   const t = useTranslations('talentList');
+  const terms = useTerms();
   const format = useFormatter();
   // Province names come from the app-session cache (INT-010.0, ambient); the code shows until then.
   const { state: provinces } = useProvinces();
@@ -186,7 +189,7 @@ function TalentTable({ items }: { items: TalentSummary[] }) {
   return (
     <div className="table-scroll">
       <table className="data-table" data-testid="talents-table">
-        <caption className="visually-hidden">{t('tableCaption')}</caption>
+        <caption className="visually-hidden">{t('tableCaption', terms)}</caption>
         <thead>
           <tr>
             <th scope="col">{t('name')}</th>
