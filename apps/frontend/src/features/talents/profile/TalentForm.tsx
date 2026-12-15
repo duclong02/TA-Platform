@@ -46,6 +46,7 @@ export function TalentForm({
   disabled,
   applicationExtra,
   beforeApplications,
+  basicsHeader,
   sleep,
 }: {
   draft: TalentDraft;
@@ -57,6 +58,8 @@ export function TalentForm({
   applicationExtra?: (application: Keyed<ApplicationDraft>) => ReactNode;
   /** Rendered between self-introduction and applications (the consent group, FE-011 AC1 order). */
   beforeApplications?: ReactNode;
+  /** Shown at the top of the basics group (the profile's saved name, headline and owner). */
+  basicsHeader?: ReactNode;
   sleep?: Sleep;
 }) {
   const t = useTranslations('talentProfile');
@@ -65,7 +68,12 @@ export function TalentForm({
 
   return (
     <fieldset className="talent-form" disabled={disabled}>
-      <section aria-labelledby="basics-title" className="profile-group" data-testid="group-basics">
+      <section
+        aria-labelledby="basics-title"
+        className="profile-group"
+        data-testid="section-basics"
+      >
+        {basicsHeader}
         <h2 id="basics-title">{t('basics')}</h2>
         <div className="field-grid">
           <TextField
@@ -168,6 +176,7 @@ export function TalentForm({
           <>
             <SelectField
               label={t('contactType')}
+              field="type"
               value={c.type}
               onChange={(v) => v && update({ type: v })}
               options={(['phone', 'email'] as const).map((v) => ({
@@ -178,6 +187,7 @@ export function TalentForm({
             <TextField
               label={t('contactValue')}
               testId="contact-value"
+              field="value"
               type={c.type === 'email' ? 'email' : 'tel'}
               inputMode={c.type === 'email' ? 'email' : 'tel'}
               value={c.value}
@@ -187,6 +197,7 @@ export function TalentForm({
             />
             <CheckboxField
               label={t('primary')}
+              field="isPrimary"
               checked={Boolean(c.isPrimary)}
               onChange={(v) => update({ isPrimary: v })}
             />
@@ -195,7 +206,7 @@ export function TalentForm({
       />
 
       <RepeatingGroup
-        id="experiences"
+        id="experience"
         title={t('experiences')}
         items={draft.experiences}
         onChange={(v) => set('experiences', v)}
@@ -207,6 +218,7 @@ export function TalentForm({
             <TextField
               label={t('company')}
               testId="experience-company"
+              field="company"
               value={e.company}
               required
               maxLength={200}
@@ -214,6 +226,7 @@ export function TalentForm({
             />
             <TextField
               label={t('jobTitle')}
+              field="title"
               value={e.title ?? ''}
               maxLength={200}
               onChange={(v) => update({ title: v })}
@@ -246,7 +259,7 @@ export function TalentForm({
       />
 
       <RepeatingGroup
-        id="educations"
+        id="education"
         title={t('educations')}
         items={draft.educations}
         onChange={(v) => set('educations', v)}
@@ -265,12 +278,14 @@ export function TalentForm({
             <TextField
               label={t('school')}
               testId="education-school"
+              field="school"
               value={e.school ?? ''}
               maxLength={200}
               onChange={(v) => update({ school: v || null })}
             />
             <TextField
               label={t('major')}
+              field="major"
               value={e.major ?? ''}
               maxLength={200}
               onChange={(v) => update({ major: v || null })}
@@ -304,6 +319,7 @@ export function TalentForm({
             <TextField
               label={t('skill')}
               testId="skill-text"
+              field="rawText"
               value={s.rawText}
               required
               maxLength={200}
@@ -338,6 +354,7 @@ export function TalentForm({
           <>
             <SelectField
               label={t('itemKind')}
+              field="kind"
               value={it.kind}
               onChange={(v) => v && update({ kind: v })}
               options={ITEM_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) }))}
@@ -345,6 +362,7 @@ export function TalentForm({
             <TextField
               label={t('itemName')}
               testId="item-name"
+              field="name"
               value={it.name}
               required
               maxLength={300}
@@ -370,7 +388,7 @@ export function TalentForm({
       <section
         aria-labelledby="intro-title"
         className="profile-group"
-        data-testid="group-selfIntroduction"
+        data-testid="section-self-introduction"
       >
         <h2 id="intro-title">{t('selfIntroduction')}</h2>
         <TextArea
@@ -406,6 +424,7 @@ export function TalentForm({
             />
             <TextField
               label={t('appliedDate')}
+              field="appliedDate"
               type="date"
               value={a.appliedDate ?? ''}
               onChange={(v) => update({ appliedDate: v })}

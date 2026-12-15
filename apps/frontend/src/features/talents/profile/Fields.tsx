@@ -2,13 +2,20 @@
 // Labelled form controls of the talent form (one label per control, mobile-friendly sizes).
 import { useId, type ReactNode } from 'react';
 
-type Base = { label: string; testId?: string; className?: string };
+type Base = {
+  label: string;
+  testId?: string;
+  /** `data-field`: the contract field name (E2E selector contract, T-021). */
+  field?: string;
+  className?: string;
+};
 
 export function TextField({
   label,
   value,
   onChange,
   testId,
+  field,
   type = 'text',
   required,
   maxLength,
@@ -31,6 +38,7 @@ export function TextField({
       <input
         id={id}
         data-testid={testId}
+        data-field={field}
         type={type}
         value={value}
         required={required}
@@ -48,6 +56,7 @@ export function TextArea({
   value,
   onChange,
   testId,
+  field,
   maxLength,
   rows = 4,
   className,
@@ -59,6 +68,7 @@ export function TextArea({
       <textarea
         id={id}
         data-testid={testId}
+        data-field={field}
         value={value}
         rows={rows}
         maxLength={maxLength}
@@ -74,6 +84,7 @@ export function SelectField<V extends string>({
   onChange,
   options,
   testId,
+  field,
   noneLabel,
   className,
 }: Base & {
@@ -90,6 +101,7 @@ export function SelectField<V extends string>({
       <select
         id={id}
         data-testid={testId}
+        data-field={field}
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value === '' ? null : (e.target.value as V))}
       >
@@ -109,6 +121,7 @@ export function CheckboxField({
   checked,
   onChange,
   testId,
+  field,
 }: Base & { checked: boolean; onChange: (v: boolean) => void }) {
   const id = useId();
   return (
@@ -117,6 +130,7 @@ export function CheckboxField({
         id={id}
         type="checkbox"
         data-testid={testId}
+        data-field={field}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />

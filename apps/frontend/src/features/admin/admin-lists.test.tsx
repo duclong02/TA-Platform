@@ -36,10 +36,10 @@ function renderPage(session: typeof asAdmin | typeof asRecruiter = asAdmin, loca
   );
 }
 
-const list = (kind: 'status' | 'channel') => screen.getByTestId(`list-${kind}`);
+const list = (kind: 'status' | 'channel') => screen.getByTestId(`value-list-${kind}`);
 const valueRow = (kind: 'status' | 'channel', code: string) =>
   within(list(kind))
-    .getAllByTestId('list-value')
+    .getAllByTestId('value-row')
     .find((r) => r.getAttribute('data-code') === code)!;
 const puts = () => calls.filter((c) => c.method === 'PUT');
 const options = (label: string) =>
@@ -50,20 +50,20 @@ const options = (label: string) =>
 describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
   it('shows both lists with VI and EN labels; in-use values cannot be removed', async () => {
     renderPage();
-    await screen.findByTestId('list-status');
-    expect(within(list('status')).getAllByTestId('list-value')).toHaveLength(7);
+    await screen.findByTestId('value-list-status');
+    expect(within(list('status')).getAllByTestId('value-row')).toHaveLength(7);
     const tiktok = valueRow('channel', 'TIKTOK');
     expect((within(tiktok).getByTestId('value-label-vi') as HTMLInputElement).value).toBe('TikTok');
     expect((within(tiktok).getByTestId('value-hidden') as HTMLInputElement).checked).toBe(true);
-    expect(within(tiktok).queryByTestId('value-remove')).toBeNull();
+    expect(within(tiktok).queryByTestId('value-delete')).toBeNull();
     expect(within(tiktok).getByTestId('value-in-use')).toBeTruthy();
-    expect(within(valueRow('channel', 'FACEBOOK')).getByTestId('value-remove')).toBeTruthy();
+    expect(within(valueRow('channel', 'FACEBOOK')).getByTestId('value-delete')).toBeTruthy();
     expect(calls.filter((c) => c.path === '/api/v1/value-lists')).toHaveLength(1);
   });
 
   it('renames and hides a status: whole list sent with the version; pickers follow', async () => {
     renderPage();
-    await screen.findByTestId('list-status');
+    await screen.findByTestId('value-list-status');
     const row = valueRow('status', 'NOT_DECIDED');
     fireEvent.change(within(row).getByTestId('value-label-vi'), {
       target: { value: 'Đang cân nhắc' },
@@ -72,7 +72,7 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
       target: { value: 'Considering' },
     });
     fireEvent.click(within(valueRow('status', 'WITHDRAWN')).getByTestId('value-hidden'));
-    fireEvent.click(within(list('status')).getByTestId('list-save'));
+    fireEvent.click(within(list('status')).getByTestId('value-list-save'));
     expect((await screen.findByTestId('list-saved')).textContent).toBe('List saved.');
     const body = puts()[0]!.body as { version: number; values: { code: string }[] };
     expect(puts()[0]!.path).toBe('/api/v1/value-lists/status');
@@ -93,12 +93,12 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
 
   it('adds a new channel and removes an unused one', async () => {
     renderPage();
-    await screen.findByTestId('list-channel');
-    fireEvent.click(within(valueRow('channel', 'FACEBOOK')).getByTestId('value-remove'));
+    await screen.findByTestId('value-list-channel');
+    fireEvent.click(within(valueRow('channel', 'FACEBOOK')).getByTestId('value-delete'));
     fireEvent.click(within(list('channel')).getByTestId('value-add'));
-    const rows = within(list('channel')).getAllByTestId('list-value');
+    const rows = within(list('channel')).getAllByTestId('value-row');
     const added = rows[rows.length - 1]!;
-    const save = within(list('channel')).getByTestId('list-save') as HTMLButtonElement;
+    const save = within(list('channel')).getByTestId('value-list-save') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.change(within(added).getByTestId('value-code'), { target: { value: 'zalo' } });
     fireEvent.change(within(added).getByTestId('value-label-vi'), { target: { value: 'Zalo' } });
@@ -120,9 +120,9 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
 
   it('a bad or repeated code blocks saving', async () => {
     renderPage();
-    await screen.findByTestId('list-channel');
+    await screen.findByTestId('value-list-channel');
     fireEvent.click(within(list('channel')).getByTestId('value-add'));
-    const rows = within(list('channel')).getAllByTestId('list-value');
+    const rows = within(list('channel')).getAllByTestId('value-row');
     const added = rows[rows.length - 1]!;
     fireEvent.change(within(added).getByTestId('value-label-vi'), { target: { value: 'X' } });
     fireEvent.change(within(added).getByTestId('value-label-en'), { target: { value: 'X' } });
@@ -130,9 +130,9 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
     expect(screen.getByText(/A new code uses capital letters/)).toBeTruthy();
     fireEvent.change(within(added).getByTestId('value-code'), { target: { value: 'OTHER' } });
     expect(screen.getByText('Each code may appear only once.')).toBeTruthy();
-    expect((within(list('channel')).getByTestId('list-save') as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (within(list('channel')).getByTestId('value-list-save') as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it('VALUE_IN_USE from the server is shown (vi)', async () => {
@@ -149,9 +149,9 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
       ),
     );
     renderPage(asAdmin, 'vi');
-    await screen.findByTestId('list-channel');
-    fireEvent.click(within(valueRow('channel', 'OTHER')).getByTestId('value-remove'));
-    fireEvent.click(within(list('channel')).getByTestId('list-save'));
+    await screen.findByTestId('value-list-channel');
+    fireEvent.click(within(valueRow('channel', 'OTHER')).getByTestId('value-delete'));
+    fireEvent.click(within(list('channel')).getByTestId('value-list-save'));
     expect((await within(list('channel')).findByRole('alert')).textContent).toContain(
       'Giá trị đang được dùng.',
     );
@@ -160,7 +160,7 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
   it('Recruiters see permission-denied and no edit controls', () => {
     renderPage(asRecruiter);
     expect(screen.getByRole('heading', { name: 'Access denied' })).toBeTruthy();
-    expect(screen.queryByTestId('list-status')).toBeNull();
+    expect(screen.queryByTestId('value-list-status')).toBeNull();
     expect(document.querySelector('nav a[href="/admin/lists"]')).toBeNull();
   });
 });

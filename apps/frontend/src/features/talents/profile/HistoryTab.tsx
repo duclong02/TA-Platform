@@ -63,7 +63,7 @@ function HistoryPage({
                 </thead>
                 <tbody>
                   {data.items.map((h) => (
-                    <tr key={h.id} data-testid="history-row">
+                    <tr key={h.id} data-testid="history-entry">
                       <td>
                         <time dateTime={h.at}>
                           {format.dateTime(new Date(h.at), {

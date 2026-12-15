@@ -2,7 +2,7 @@
 // FE-011 AC2 / INT-004.5: reassign the owner. `listUsers` is called only when the picker is opened
 // (TC-133: never on page load, so it is no extra call in INT-004.2); Recruiters may read the list
 // (Q-051, BE-001 AC5). Active users are offered; the current owner always stays visible.
-import { useId, useState } from 'react';
+import { useId, useState, type KeyboardEvent } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
@@ -45,13 +45,16 @@ export function OwnerPicker({
   sleep?: Sleep;
 }) {
   const t = useTranslations('talentProfile');
-  const id = useId();
+  const listId = useId();
+  const labelId = useId();
   const [state, setState] = useState<QueryState<User[]> | { status: 'closed' }>({
     status: 'closed',
   });
+  const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<UserRef>(owner);
+  const current = value && value !== owner.id && chosen.id === value ? chosen : owner;
 
-  async function open() {
+  async function load() {
     setState({ status: 'loading' });
     const outcome = await loadAllUsers(sleep, (s) =>
       setState({ status: 'unavailable', retryAfterSeconds: s }),
@@ -63,55 +66,90 @@ export function OwnerPicker({
     );
   }
 
-  const current = value && value !== owner.id && chosen.id === value ? chosen : owner;
-
-  if (state.status !== 'success') {
-    return (
-      <div className="field owner-picker">
-        <span className="field-label">{t('owner')}</span>
-        <div className="owner-current">
-          <span data-testid="talent-owner">{current.displayName}</span>{' '}
-          <button
-            type="button"
-            data-testid="owner-change"
-            disabled={disabled || state.status === 'loading' || state.status === 'unavailable'}
-            onClick={() => void open()}
-          >
-            {state.status === 'loading' ? t('loadingUsers') : t('changeOwner')}
-          </button>
-        </div>
-        {state.status === 'unavailable' && <ServiceUnavailableBanner />}
-        {state.status === 'error' && <ErrorState failure={state.failure} onRetry={open} />}
-      </div>
-    );
+  function toggle() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    // The users are loaded on the first opening only (TC-133: one listUsers).
+    if (state.status === 'closed' || state.status === 'error') void load();
   }
 
-  const active = state.data.filter((u) => u.status === 'active');
-  const options = active.some((u) => u.id === current.id)
-    ? active
-    : [{ id: current.id, displayName: current.displayName } as User, ...active];
+  function pick(user: UserRef) {
+    setChosen(user);
+    setOpen(false);
+    onChange(user.id, user);
+  }
+
+  const options: UserRef[] =
+    state.status === 'success'
+      ? (() => {
+          const active = state.data
+            .filter((u) => u.status === 'active')
+            .map((u) => ({ id: u.id, displayName: u.displayName }));
+          return active.some((u) => u.id === current.id) ? active : [current, ...active];
+        })()
+      : [];
+
+  function onOptionKey(e: KeyboardEvent<HTMLLIElement>, user: UserRef) {
+    const items = [
+      ...(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+    ];
+    const i = items.indexOf(e.currentTarget);
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      pick(user);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[Math.min(i + 1, items.length - 1)]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[Math.max(i - 1, 0)]?.focus();
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  }
+
   return (
     <div className="field owner-picker">
-      <label htmlFor={id}>{t('owner')}</label>
-      <select
-        id={id}
-        data-testid="owner-select"
-        value={current.id}
-        disabled={disabled}
-        onChange={(e) => {
-          const user = options.find((u) => u.id === e.target.value);
-          if (!user) return;
-          const ref = { id: user.id, displayName: user.displayName };
-          setChosen(ref);
-          onChange(user.id, ref);
-        }}
-      >
-        {options.map((u) => (
-          <option key={u.id} value={u.id}>
-            {u.displayName}
-          </option>
-        ))}
-      </select>
+      <span className="field-label" id={labelId}>
+        {t('owner')}
+      </span>
+      <div className="owner-current">
+        <span data-testid="talent-owner">{current.displayName}</span>{' '}
+        <button
+          type="button"
+          data-testid="owner-picker"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          disabled={disabled || state.status === 'loading' || state.status === 'unavailable'}
+          onClick={toggle}
+        >
+          {state.status === 'loading' ? t('loadingUsers') : t('changeOwner')}
+        </button>
+      </div>
+      {open && state.status === 'success' && (
+        <ul id={listId} role="listbox" aria-labelledby={labelId} className="owner-options">
+          {options.map((u) => (
+            <li
+              key={u.id}
+              role="option"
+              tabIndex={0}
+              aria-selected={u.id === current.id}
+              data-testid="owner-option"
+              data-user-id={u.id}
+              onClick={() => pick(u)}
+              onKeyDown={(e) => onOptionKey(e, u)}
+            >
+              {u.displayName}
+            </li>
+          ))}
+        </ul>
+      )}
+      {state.status === 'unavailable' && <ServiceUnavailableBanner />}
+      {state.status === 'error' && <ErrorState failure={state.failure} onRetry={load} />}
     </div>
   );
 }

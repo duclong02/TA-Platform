@@ -63,7 +63,11 @@ export function ConsentSection({
   }
 
   return (
-    <section aria-labelledby="consent-title" className="profile-group" data-testid="group-consent">
+    <section
+      aria-labelledby="consent-title"
+      className="profile-group"
+      data-testid="section-consent"
+    >
       <h2 id="consent-title">{t('consent')}</h2>
       <p>
         {t('consentStatusLabel')}{' '}
@@ -95,7 +99,7 @@ export function ConsentSection({
           >
             <TextField
               label={t('withdrawnDate')}
-              testId="withdrawal-date"
+              testId="consent-withdrawn-date"
               type="date"
               required
               value={withdrawnDate}
@@ -103,7 +107,7 @@ export function ConsentSection({
             />
             <TextArea
               label={t('withdrawalNote')}
-              testId="withdrawal-note"
+              testId="consent-withdrawn-note"
               value={note}
               maxLength={1000}
               rows={2}
@@ -116,7 +120,7 @@ export function ConsentSection({
               <button
                 type="button"
                 className="button-primary"
-                data-testid="withdrawal-submit"
+                data-testid="consent-withdraw-submit"
                 disabled={busy || !withdrawnDate}
                 onClick={() => void submit()}
               >

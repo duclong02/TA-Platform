@@ -82,9 +82,9 @@ function ConflictMessage({ by, onReload }: { by: string | null; onReload: () => 
   const t = useTranslations('talentProfile');
   const terms = useTerms();
   return (
-    <div role="alert" className="state state-error" data-testid="version-conflict">
+    <div role="alert" className="state state-error" data-testid="talent-conflict">
       <p>{by ? t('conflict', { ...terms, user: by }) : t('conflictUnknown', terms)}</p>
-      <button type="button" data-testid="conflict-reload" onClick={onReload}>
+      <button type="button" data-testid="talent-reload" onClick={onReload}>
         {t('reload')}
       </button>
     </div>
@@ -106,6 +106,33 @@ function asSaveError(failure: ApiFailure): SaveError {
     return { kind: 'conflict', by: details?.current?.updatedBy?.displayName ?? null };
   }
   return { kind: 'failure', failure };
+}
+
+/** The saved name, headline, review status and owner, at the top of the basics group. */
+function ProfileHeader({ talent }: { talent: Talent }) {
+  const t = useTranslations('talentProfile');
+  return (
+    <header className="profile-header">
+      <h1 id="talent-title" data-testid="talent-title">
+        {talent.fullName}
+      </h1>
+      {talent.headline && (
+        <p className="profile-headline" data-testid="talent-headline">
+          {talent.headline}
+        </p>
+      )}
+      <p className="profile-meta">
+        <span
+          className={`badge badge-review-${talent.reviewStatus}`}
+          data-testid="profile-review-status"
+          data-review-status={talent.reviewStatus}
+        >
+          {t(`reviewStatuses.${talent.reviewStatus}`)}
+        </span>{' '}
+        <span>{t('ownedBy', { owner: talent.owner.displayName })}</span>
+      </p>
+    </header>
+  );
 }
 
 function TalentProfile({
@@ -180,22 +207,7 @@ function TalentProfile({
       <p>
         <Link href={TALENTS_PATH}>{t('backToList', terms)}</Link>
       </p>
-      <header className="profile-header">
-        <h1 id="talent-title" data-testid="talent-title">
-          {talent.fullName}
-        </h1>
-        <p className="profile-meta">
-          <span
-            className={`badge badge-review-${talent.reviewStatus}`}
-            data-testid="profile-review-status"
-            data-review-status={talent.reviewStatus}
-          >
-            {t(`reviewStatuses.${talent.reviewStatus}`)}
-          </span>{' '}
-          <span>{t('ownedBy', { owner: talent.owner.displayName })}</span>
-        </p>
-        <ConsentWithdrawnBanner talent={talent} />
-      </header>
+      <ConsentWithdrawnBanner talent={talent} />
 
       <div role="tablist" aria-label={t('tabs', terms)} className="tabs">
         <button
@@ -204,7 +216,7 @@ function TalentProfile({
           id="tab-profile"
           aria-controls="panel-profile"
           aria-selected={tab === 'profile'}
-          data-testid="tab-profile"
+          data-testid="tab-details"
           onClick={() => setTab('profile')}
         >
           {t('profileTab')}
@@ -224,6 +236,7 @@ function TalentProfile({
 
       {tab === 'history' ? (
         <div role="tabpanel" id="panel-history" aria-labelledby="tab-history">
+          <ProfileHeader talent={talent} />
           <HistoryTab talentId={talent.id} sleep={sleep} />
         </div>
       ) : (
@@ -236,6 +249,7 @@ function TalentProfile({
                 setNotice(undefined);
               }}
               owner={talent.owner}
+              basicsHeader={<ProfileHeader talent={talent} />}
               disabled={busy}
               sleep={sleep}
               applicationExtra={(a) => (a.cvFileId ? <CvLink cvFileId={a.cvFileId} /> : null)}

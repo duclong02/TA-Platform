@@ -11,7 +11,7 @@ import type { components } from '@tahub/contracts';
 import { useFormatter, useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
-import { TALENT_VIEW_PATH, buildHref } from '@/shell/routes';
+import { TALENT_NEW_PATH, TALENT_VIEW_PATH, buildHref } from '@/shell/routes';
 import { Empty, QueryStateView } from '@/states';
 import { useProvinces } from '@/features/pickers/catalogues';
 
@@ -61,7 +61,16 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
 
   return (
     <section aria-labelledby="talents-title" className="talents">
-      <h1 id="talents-title">{t('title', terms)}</h1>
+      <div className="users-toolbar">
+        <h1 id="talents-title">{t('title', terms)}</h1>
+        <Link
+          href={TALENT_NEW_PATH}
+          className="button-link button-primary"
+          data-testid="create-talent"
+        >
+          {t('create', terms)}
+        </Link>
+      </div>
       <form
         role="search"
         className="talent-search"
@@ -140,7 +149,12 @@ function TalentResults({
     <QueryStateView state={state} onRetry={retry}>
       {(data) => {
         if (data.items.length === 0) {
-          return <Empty message={filtered ? t('noResults', terms) : t('noTalents', terms)} />;
+          return (
+            <Empty
+              testId="talents-empty"
+              message={filtered ? t('noResults', terms) : t('noTalents', terms)}
+            />
+          );
         }
         const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
         return (
@@ -204,7 +218,7 @@ function TalentTable({ items }: { items: TalentSummary[] }) {
         </thead>
         <tbody>
           {items.map((talent) => (
-            <tr key={talent.id} data-testid="talent-row">
+            <tr key={talent.id} data-testid="talent-row" data-talent-id={talent.id}>
               <th scope="row" data-testid="talent-name">
                 <Link href={buildHref(TALENT_VIEW_PATH, { id: talent.id })}>{talent.fullName}</Link>
               </th>

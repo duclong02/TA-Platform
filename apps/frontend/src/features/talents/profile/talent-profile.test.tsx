@@ -55,26 +55,26 @@ const paths = (method?: string) =>
     .filter((c) => !method || c.method === method)
     .map((c) => `${c.method} ${c.path}${c.search}`);
 
-const group = (id: string) => screen.getByTestId(`group-${id}`);
+const group = (id: string) => screen.getByTestId(`section-${id}`);
 
 describe('open a talent (FE-011 AC1, INT-004.2)', () => {
   it('shows every group in FE-011 order with the saved values', async () => {
     renderProfile();
     await opened();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(talent.fullName);
-    const order = [...document.querySelectorAll('[data-testid^="group-"]')].map((g) =>
+    const order = [...document.querySelectorAll('[data-testid^="section-"]')].map((g) =>
       g.getAttribute('data-testid'),
     );
     expect(order).toEqual([
-      'group-basics',
-      'group-contacts',
-      'group-experiences',
-      'group-educations',
-      'group-skills',
-      'group-items',
-      'group-selfIntroduction',
-      'group-consent',
-      'group-applications',
+      'section-basics',
+      'section-contacts',
+      'section-experience',
+      'section-education',
+      'section-skills',
+      'section-items',
+      'section-self-introduction',
+      'section-consent',
+      'section-applications',
     ]);
     expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe(talent.fullName);
     expect(
@@ -82,10 +82,10 @@ describe('open a talent (FE-011 AC1, INT-004.2)', () => {
         .getAllByTestId('contact-value')
         .map((i) => (i as HTMLInputElement).value),
     ).toEqual(['+84910001001', 'an.nguyen@example.test']);
-    expect((within(group('experiences')).getByLabelText('Company') as HTMLInputElement).value).toBe(
+    expect((within(group('experience')).getByLabelText('Company') as HTMLInputElement).value).toBe(
       'Công ty Mẫu',
     );
-    expect(within(group('skills')).getAllByTestId('skills-item')).toHaveLength(2);
+    expect(within(group('skills')).getAllByTestId('group-item')).toHaveLength(2);
     expect((screen.getByTestId('field-selfIntroduction') as HTMLTextAreaElement).value).toBe(
       talent.selfIntroduction,
     );
@@ -136,6 +136,44 @@ describe('open a talent (FE-011 AC1, INT-004.2)', () => {
   });
 });
 
+describe('E2E selector contract (tests/e2e/src/ui.ts, M1.2)', () => {
+  it('group inputs carry data-field = contract field name; pickers inside applications', async () => {
+    renderProfile();
+    await opened();
+    const field = (section: string, name: string) =>
+      group(section).querySelectorAll(`[data-testid="group-item"] [data-field="${name}"]`).length;
+    expect(field('contacts', 'type')).toBe(2);
+    expect(field('contacts', 'value')).toBe(2);
+    expect(field('experience', 'company')).toBe(1);
+    expect(field('experience', 'title')).toBe(1);
+    expect(field('education', 'school')).toBe(1);
+    expect(field('education', 'major')).toBe(1);
+    expect(field('skills', 'rawText')).toBe(2);
+    expect(field('items', 'kind')).toBe(1);
+    expect(field('items', 'name')).toBe(1);
+    expect(field('applications', 'appliedDate')).toBe(1);
+    const app = within(within(group('applications')).getAllByTestId('group-item')[0]!);
+    expect(app.getByTestId('picker-position')).toBeTruthy();
+    expect(app.getByTestId('picker-status')).toBeTruthy();
+    expect(screen.getByTestId('field-fullName')).toBeTruthy();
+    expect(screen.getByTestId('field-headline')).toBeTruthy();
+    expect(screen.getByTestId('tab-details').getAttribute('role')).toBe('tab');
+    expect(screen.getByTestId('tab-history').getAttribute('role')).toBe('tab');
+    // The saved name and headline are text in the basics section.
+    expect(group('basics').textContent).toContain(talent.fullName);
+    expect(group('basics').textContent).toContain(talent.headline!);
+  });
+
+  it('consent withdrawal ids', async () => {
+    renderProfile();
+    await opened();
+    fireEvent.click(screen.getByTestId('consent-withdraw'));
+    expect((screen.getByTestId('consent-withdrawn-date') as HTMLInputElement).type).toBe('date');
+    expect(screen.getByTestId('consent-withdrawn-note')).toBeTruthy();
+    expect(screen.getByTestId('consent-withdraw-submit')).toBeTruthy();
+  });
+});
+
 describe('edit and save (FE-011 AC2, INT-004.3)', () => {
   it('sends only the changed fields with the version, then shows the saved state', async () => {
     renderProfile();
@@ -152,14 +190,14 @@ describe('edit and save (FE-011 AC2, INT-004.3)', () => {
     renderProfile();
     await opened();
     // Add an experience.
-    fireEvent.click(screen.getByTestId('experiences-add'));
-    const exps = within(group('experiences')).getAllByTestId('experiences-item');
+    fireEvent.click(within(group('experience')).getByTestId('group-add'));
+    const exps = within(group('experience')).getAllByTestId('group-item');
     expect(exps).toHaveLength(2);
     fireEvent.change(within(exps[1]!).getByLabelText('Company'), {
       target: { value: 'Công ty Thử' },
     });
     // Remove the second skill.
-    fireEvent.click(within(group('skills')).getAllByTestId('skills-remove')[1]!);
+    fireEvent.click(within(group('skills')).getAllByTestId('group-remove')[1]!);
     // Edit a contact.
     fireEvent.change(within(group('contacts')).getAllByTestId('contact-value')[0]!, {
       target: { value: '0910 001 009' },
@@ -189,8 +227,8 @@ describe('edit and save (FE-011 AC2, INT-004.3)', () => {
   it('a new application defaults to status NEW and today; the CV file is not sent', async () => {
     renderProfile();
     await opened();
-    fireEvent.click(screen.getByTestId('applications-add'));
-    const apps = within(group('applications')).getAllByTestId('applications-item');
+    fireEvent.click(within(group('applications')).getByTestId('group-add'));
+    const apps = within(group('applications')).getAllByTestId('group-item');
     fireEvent.change(within(apps[1]!).getByLabelText('Position'), {
       target: { value: fixtures.positions.items[2]!.id },
     });
@@ -256,17 +294,17 @@ describe('version conflict (FE-011 AC5, INT-004.3x)', () => {
     await opened();
     fireEvent.change(screen.getByLabelText('Headline'), { target: { value: 'Mới' } });
     fireEvent.click(screen.getByTestId('talent-save'));
-    expect((await screen.findByTestId('version-conflict')).textContent).toContain(
+    expect((await screen.findByTestId('talent-conflict')).textContent).toContain(
       `This talent was changed by ${admin.displayName}. Reload to see their changes.`,
     );
     server.resetHandlers();
-    fireEvent.click(screen.getByTestId('conflict-reload'));
+    fireEvent.click(screen.getByTestId('talent-reload'));
     await screen.findByTestId('talent-form');
     await waitFor(() =>
       expect((screen.getByLabelText('Headline') as HTMLInputElement).value).toBe(talent.headline),
     );
     expect(paths('GET').filter((p) => p.endsWith(talent.id))).toHaveLength(2);
-    expect(screen.queryByTestId('version-conflict')).toBeNull();
+    expect(screen.queryByTestId('talent-conflict')).toBeNull();
   });
 
   it('in Vietnamese', async () => {
@@ -275,7 +313,7 @@ describe('version conflict (FE-011 AC5, INT-004.3x)', () => {
     await opened();
     fireEvent.change(screen.getByLabelText('Tiêu đề hồ sơ'), { target: { value: 'Mới' } });
     fireEvent.click(screen.getByTestId('talent-save'));
-    expect((await screen.findByTestId('version-conflict')).textContent).toContain(
+    expect((await screen.findByTestId('talent-conflict')).textContent).toContain(
       `Thông tin ứng viên này đã được ${admin.displayName} thay đổi. Tải lại để xem thay đổi của họ.`,
     );
   });
@@ -286,19 +324,31 @@ describe('owner picker (FE-011 AC2, INT-004.5, TC-133)', () => {
     renderProfile();
     await opened();
     expect(paths().some((p) => p.includes('/users'))).toBe(false);
-    fireEvent.click(screen.getByTestId('owner-change'));
-    const select = (await screen.findByTestId('owner-select')) as HTMLSelectElement;
+    const button = screen.getByTestId('owner-picker');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(button);
+    const list = await screen.findByRole('listbox', { name: 'Owner' });
     expect(paths().filter((p) => p.includes('/users'))).toEqual([
       'GET /api/v1/users?page=1&pageSize=100',
     ]);
-    const names = within(select)
-      .getAllByRole('option')
-      .map((o) => o.textContent);
-    expect(names).toContain(admin.displayName);
-    expect(names).toContain(recruiter.displayName);
-    expect(names).not.toContain(invited.displayName);
-    expect(select.value).toBe(recruiter.id);
-    fireEvent.change(select, { target: { value: admin.id } });
+    const options = within(list).getAllByTestId('owner-option');
+    expect(options.map((o) => o.getAttribute('data-user-id'))).toEqual(
+      expect.arrayContaining([admin.id, recruiter.id]),
+    );
+    expect(options.map((o) => o.textContent)).not.toContain(invited.displayName);
+    expect(
+      options
+        .find((o) => o.getAttribute('data-user-id') === recruiter.id)!
+        .getAttribute('aria-selected'),
+    ).toBe('true');
+    fireEvent.click(options.find((o) => o.getAttribute('data-user-id') === admin.id)!);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByTestId('talent-owner').textContent).toBe(admin.displayName);
+    // Opening it again makes no second call (TC-133).
+    fireEvent.click(button);
+    await screen.findByRole('listbox');
+    fireEvent.keyDown(screen.getAllByTestId('owner-option')[0]!, { key: 'Escape' });
+    expect(paths().filter((p) => p.includes('/users'))).toHaveLength(1);
     fireEvent.click(screen.getByTestId('talent-save'));
     await screen.findByTestId('save-notice');
     expect(patches()).toEqual([{ version: 4, ownerId: admin.id }]);
@@ -312,7 +362,7 @@ describe('history tab (FE-011 AC3, INT-004.4)', () => {
     await opened();
     fireEvent.click(screen.getByRole('tab', { name: 'History' }));
     const table = await screen.findByTestId('history-table');
-    const rows = within(table).getAllByTestId('history-row');
+    const rows = within(table).getAllByTestId('history-entry');
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByTestId('history-actor').textContent).toBe(admin.displayName);
     expect(within(rows[0]!).getByTestId('history-field').textContent).toBe('headline');
@@ -356,7 +406,7 @@ describe('consent withdrawal (FE-011 AC6, BR-012, TC-024 banner)', () => {
     fireEvent.change(screen.getByLabelText('Note'), {
       target: { value: 'Yêu cầu qua email (mẫu)' },
     });
-    fireEvent.click(screen.getByTestId('withdrawal-submit'));
+    fireEvent.click(screen.getByTestId('consent-withdraw-submit'));
     const banner = await screen.findByTestId('consent-withdrawn-banner');
     expect(banner.textContent).toContain('Consent withdrawn');
     expect(banner.textContent).toContain('Jan 16, 2027');

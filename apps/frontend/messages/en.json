@@ -130,7 +130,8 @@
     "pageOf": "Page {page} of {pages}",
     "previous": "Previous page",
     "next": "Next page",
-    "pagination": "Pages of the {talentLower} list"
+    "pagination": "Pages of the {talentLower} list",
+    "create": "Add a {talentLower}"
   },
   "terms": {
     "talents": "Talents",

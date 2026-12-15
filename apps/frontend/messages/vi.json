@@ -130,7 +130,8 @@
     "pageOf": "Trang {page} trên {pages}",
     "previous": "Trang trước",
     "next": "Trang kế tiếp",
-    "pagination": "Các trang danh sách {talentLower}"
+    "pagination": "Các trang danh sách {talentLower}",
+    "create": "Thêm {talentLower}"
   },
   "terms": {
     "talents": "Ứng viên",
