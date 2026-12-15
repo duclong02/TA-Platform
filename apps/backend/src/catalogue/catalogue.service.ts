@@ -31,6 +31,9 @@ export interface ValueListItemInput {
   hidden: boolean;
 }
 
+/** Contract ApplicationInput.statusCode default (Q-053, D-19); decision #25. */
+export const DEFAULT_STATUS_CODE = 'NEW';
+
 const POSITIONS_LOCK = 0x7461_7031; // 'tap1'
 const VALUE_LISTS_LOCK = 0x7461_7632; // 'tav2'
 
@@ -215,6 +218,13 @@ export class CatalogueService {
         include: { updatedBy: { select: { id: true, displayName: true } } },
       });
       if (list.version !== version) throw versionConflict(list);
+      // Decision #25: the default status (createTalent / applications) can be renamed, but never
+      // removed or hidden.
+      if (kind === 'status') {
+        const def = values.find((v) => v.code === DEFAULT_STATUS_CODE);
+        if (def === undefined || def.hidden)
+          throw new AppError('VALUE_IN_USE', { codes: [DEFAULT_STATUS_CODE] });
+      }
 
       const existing = await tx.valueListItem.findMany({ where: { kind }, select: { code: true } });
       const keep = new Set(values.map((v) => v.code));
