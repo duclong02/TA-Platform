@@ -10,6 +10,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
+import type { PoolConfig } from 'pg';
 import { serviceUnavailable } from '../common/errors/db-errors.js';
 import type { AppConfig } from '../config/config.js';
 import type { AppSecrets } from '../config/secrets.js';
@@ -18,10 +19,35 @@ import { PrismaClient } from '../generated/prisma/client.js';
 export type Database = PrismaClient;
 export const DATABASE = Symbol('DATABASE');
 
-export function createDatabase(url: string, applicationName: string): Database {
-  return new PrismaClient({
-    adapter: new PrismaPg({ connectionString: url, application_name: applicationName }),
-  });
+export interface PoolSettings {
+  /** Connections kept open when idle. 0, so Neon can suspend when nothing happens (decision #24). */
+  min: number;
+  /** An idle connection is closed after this many ms (at most 10 s, decision #24). */
+  idleTimeoutMillis: number;
+}
+
+export const DEFAULT_POOL: PoolSettings = { min: 0, idleTimeoutMillis: 10_000 };
+
+/** The pg.Pool configuration handed to PrismaPg (exported for the unit test). */
+export function poolConfig(
+  url: string,
+  applicationName: string,
+  pool: PoolSettings = DEFAULT_POOL,
+): PoolConfig {
+  return {
+    connectionString: url,
+    application_name: applicationName,
+    min: pool.min,
+    idleTimeoutMillis: pool.idleTimeoutMillis,
+  };
+}
+
+export function createDatabase(
+  url: string,
+  applicationName: string,
+  pool: PoolSettings = DEFAULT_POOL,
+): Database {
+  return new PrismaClient({ adapter: new PrismaPg(poolConfig(url, applicationName, pool)) });
 }
 
 /**
@@ -51,7 +77,14 @@ class DatabaseLifecycle implements OnModuleDestroy {
 @Global()
 @Module({})
 export class DatabaseModule {
-  static forRoot(config: Pick<AppConfig, 'role'>, secrets: AppSecrets): DynamicModule {
+  static forRoot(
+    config: Pick<AppConfig, 'role' | 'dbPoolMin' | 'dbPoolIdleTimeoutMs'>,
+    secrets: AppSecrets,
+  ): DynamicModule {
+    const pool: PoolSettings = {
+      min: config.dbPoolMin,
+      idleTimeoutMillis: config.dbPoolIdleTimeoutMs,
+    };
     return {
       module: DatabaseModule,
       providers: [
@@ -60,7 +93,7 @@ export class DatabaseModule {
           useFactory: (): Database =>
             secrets.databaseUrl === undefined
               ? unconfiguredDatabase()
-              : createDatabase(secrets.databaseUrl, `tahub-${config.role}`),
+              : createDatabase(secrets.databaseUrl, `tahub-${config.role}`, pool),
         },
         DatabaseLifecycle,
       ],

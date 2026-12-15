@@ -1,0 +1,129 @@
+{
+  "_comment": "T-023 golden file (ADR-0014): searchKey(input) in TS and lower(f_unaccent(normalize(input, NFC))) in SQL must both equal key. Synthetic names only.",
+  "cases": [
+    {
+      "input": "Nguyễn Văn A",
+      "key": "nguyen van a"
+    },
+    {
+      "input": "NGUYỄN VĂN A",
+      "key": "nguyen van a"
+    },
+    {
+      "input": "Nguyen Van A",
+      "key": "nguyen van a"
+    },
+    {
+      "input": "Nguyễn Văn A",
+      "key": "nguyen van a"
+    },
+    {
+      "input": "Đức",
+      "key": "duc"
+    },
+    {
+      "input": "ĐỨC",
+      "key": "duc"
+    },
+    {
+      "input": "đức",
+      "key": "duc"
+    },
+    {
+      "input": "Trần Đức Đạt",
+      "key": "tran duc dat"
+    },
+    {
+      "input": "Đỗ Thị Hồng",
+      "key": "do thi hong"
+    },
+    {
+      "input": "Đặng Thị Ơ Ư Ễ",
+      "key": "dang thi o u e"
+    },
+    {
+      "input": "Phạm Ngọc Ánh",
+      "key": "pham ngoc anh"
+    },
+    {
+      "input": "Huỳnh Quỳnh Như",
+      "key": "huynh quynh nhu"
+    },
+    {
+      "input": "Võ Thị Phương Thảo",
+      "key": "vo thi phuong thao"
+    },
+    {
+      "input": "Bùi Hữu Ân",
+      "key": "bui huu an"
+    },
+    {
+      "input": "Dương Lý Đinh Đào Đoàn Đàm Đậu",
+      "key": "duong ly dinh dao doan dam dau"
+    },
+    {
+      "input": "Lê Hoàng Yến",
+      "key": "le hoang yen"
+    },
+    {
+      "input": "Hồ Ngô Ượng Ưởng Ỷ Ỹ Ỵ",
+      "key": "ho ngo uong uong y y y"
+    },
+    {
+      "input": "àáảãạ ằắẳẵặ ầấẩẫậ",
+      "key": "aaaaa aaaaa aaaaa"
+    },
+    {
+      "input": "èéẻẽẹ ềếểễệ ìíỉĩị",
+      "key": "eeeee eeeee iiiii"
+    },
+    {
+      "input": "òóỏõọ ồốổỗộ ờớởỡợ",
+      "key": "ooooo ooooo ooooo"
+    },
+    {
+      "input": "ùúủũụ ừứửữự ỳýỷỹỵ",
+      "key": "uuuuu uuuuu yyyyy"
+    },
+    {
+      "input": "ÀÁẢÃẠ ĂẰẮẲẴẶ ÂẦẤẨẪẬ",
+      "key": "aaaaa aaaaaa aaaaaa"
+    },
+    {
+      "input": "ÒÓỎÕỌ ÔỒỐỔỖỘ ƠỜỚỞỠỢ",
+      "key": "ooooo oooooo oooooo"
+    },
+    {
+      "input": "ÙÚỦŨỤ ƯỪỨỬỮỰ",
+      "key": "uuuuu uuuuuu"
+    },
+    {
+      "input": "Nguyễn  Văn   A",
+      "key": "nguyen  van   a"
+    },
+    {
+      "input": " Lê Văn B ",
+      "key": " le van b "
+    },
+    {
+      "input": "Mai Anh (Kế toán) - 2024",
+      "key": "mai anh (ke toan) - 2024"
+    },
+    {
+      "input": "Trần Thị \"Hoa\" <b>",
+      "key": "tran thi \"hoa\" <b>"
+    },
+    {
+      "input": "ab.c@example.test",
+      "key": "ab.c@example.test"
+    },
+    {
+      "input": "0901 234 567",
+      "key": "0901 234 567"
+    },
+    {
+      "input": "Œuvre Æsir Straße Łódź Søren Ðorđe",
+      "key": "oeuvre aesir strasse lodz soren dorde"
+    }
+  ]
+}
