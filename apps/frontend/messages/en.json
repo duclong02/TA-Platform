@@ -332,5 +332,29 @@
     "codeRule": "A new code uses capital letters, digits and _ and starts with a letter (for example NEW_VALUE).",
     "codeDuplicate": "Each code may appear only once.",
     "reload": "Reload the lists"
+  },
+  "createTalent": {
+    "title": "Add a {talentLower}",
+    "consentSource": "Consent source",
+    "evidenceNote": "Consent note (optional)",
+    "province": "Province",
+    "save": "Save {talentLower}",
+    "decideFirst": "Choose \"Keep separate\" or \"Merge\" above to continue."
+  },
+  "duplicates": {
+    "title": "{count, plural, one {# possible duplicate found} other {# possible duplicates found}}",
+    "intro": "The phone number or email matches the talents below. Nothing has been saved yet: keep the new talent separate, or merge it into one of them.",
+    "matches": "Matching talents",
+    "matchedOn": "Matches on: {values}",
+    "types": {
+      "phone": "phone number",
+      "email": "email address"
+    },
+    "takeFields": "Fields to take from the new data when merging",
+    "keepSeparate": "Keep separate",
+    "merge": "Merge into the chosen talent",
+    "chooseTarget": "Choose a talent to merge into",
+    "targetMissing": "Choose the talent to merge into.",
+    "targetNotAMatch": "The chosen talent is no longer one of the possible duplicates. Choose again."
   }
 }
