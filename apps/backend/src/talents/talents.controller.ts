@@ -1,15 +1,89 @@
 // T-024/T-025 talent routes. Every signed-in user may read and edit any talent (BR-003); the
 // search text travels in the POST body, never in a URL, and is never logged (G2-05, NFR-005).
-import { Body, Controller, HttpCode, Inject, Param, Query } from '@nestjs/common';
+import { Body, Controller, HttpCode, Inject, Param, Query, Req } from '@nestjs/common';
+import type { RequestWithSession } from '../common/auth/roles.guard.js';
 import { Operation } from '../common/auth/operation.decorator.js';
-import { Checker, integer, objectBody, oneOf, uuidParam } from '../common/validation.js';
+import { Checker, integer, isObject, objectBody, oneOf, uuidParam } from '../common/validation.js';
+import {
+  applications,
+  consentInput,
+  duplicateDecisionInput,
+  TALENT_INPUT_FIELDS,
+  talentFields,
+  withdrawalInput,
+} from './talent-input.js';
 import { TalentsReadService } from './talents-read.service.js';
+import { TalentsWriteService } from './talents-write.service.js';
+
+const actor = (req: RequestWithSession): string => (req.principal as { userId: string }).userId;
 
 const REVIEW: readonly ('checked' | 'unchecked')[] = ['checked', 'unchecked'];
 
 @Controller()
 export class TalentsController {
-  constructor(@Inject(TalentsReadService) private readonly read: TalentsReadService) {}
+  constructor(
+    @Inject(TalentsReadService) private readonly read: TalentsReadService,
+    @Inject(TalentsWriteService) private readonly write: TalentsWriteService,
+  ) {}
+
+  /** INT-005.1 / .1d / .2. [ADMIN, RECRUITER]. 201 (created, or merged into the chosen talent). */
+  @Operation('createTalent')
+  @HttpCode(201)
+  create(@Req() req: RequestWithSession, @Body() body: unknown) {
+    const c = new Checker();
+    const b = objectBody(c, body, ['talent', 'consent', 'applications', 'duplicateDecision']);
+    let talent: ReturnType<typeof talentFields> = {};
+    if (b.talent === undefined) c.fail('talent', 'required');
+    else if (!isObject(b.talent)) c.fail('talent', 'object');
+    else {
+      for (const k of Object.keys(b.talent))
+        if (!TALENT_INPUT_FIELDS.includes(k)) c.fail(`talent.${k}`, 'unknown_field');
+      talent = talentFields(c, 'talent.', b.talent, true);
+    }
+    const consent = consentInput(c, 'consent', b.consent);
+    const apps = applications(c, 'applications', b.applications, 20) ?? [];
+    apps.forEach((a, i) => {
+      if (a.id) c.fail(`applications[${i}].id`, 'not_allowed_on_create');
+    });
+    const decision = duplicateDecisionInput(c, 'duplicateDecision', b.duplicateDecision);
+    c.done();
+    return this.write.create(actor(req), {
+      talent: talent as typeof talent & { fullName: string },
+      consent: consent as NonNullable<typeof consent>,
+      applications: apps,
+      ...(decision ? { duplicateDecision: decision } : {}),
+    });
+  }
+
+  /** INT-004.3 / .3x. [ADMIN, RECRUITER]. */
+  @Operation('updateTalent')
+  update(
+    @Req() req: RequestWithSession,
+    @Param('talentId') talentId: string,
+    @Body() body: unknown,
+  ) {
+    const id = uuidParam('talentId', talentId);
+    const c = new Checker();
+    const b = objectBody(c, body, [
+      'version',
+      ...TALENT_INPUT_FIELDS,
+      'applications',
+      'consentWithdrawal',
+    ]);
+    const version = integer(c, 'version', b.version, { min: 1 });
+    const fields = talentFields(c, '', b, false);
+    const apps = applications(c, 'applications', b.applications, 50);
+    const withdrawal = withdrawalInput(c, 'consentWithdrawal', b.consentWithdrawal);
+    if (Object.keys(b).filter((k) => k !== 'version').length === 0)
+      c.fail('body', 'min_properties');
+    c.done();
+    return this.write.update(actor(req), id, {
+      version: version as number,
+      fields,
+      ...(apps === undefined ? {} : { applications: apps }),
+      ...(withdrawal ? { consentWithdrawal: withdrawal } : {}),
+    });
+  }
 
   /** INT-004.1. [ADMIN, RECRUITER]. POST /talents/search {q, reviewStatus, page, pageSize}. */
   @Operation('listTalents')
