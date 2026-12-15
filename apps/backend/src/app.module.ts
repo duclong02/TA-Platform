@@ -11,6 +11,7 @@ import { JsonLogger, type LogSink } from './common/logging/json-logger.js';
 import type { AppConfig } from './config/config.js';
 import { ConfigModule } from './config/config.module.js';
 import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
+import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -56,6 +57,7 @@ function featureModules(
       HealthModule,
       users,
       AuthModule.forRoot(users),
+      CatalogueModule,
     ];
   }
   return []; // worker: runParseJob / runMaintenance arrive with their tasks

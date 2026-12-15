@@ -59,6 +59,14 @@ model User {
   sessions    Session[]
   signInLinks SignInLink[]
 
+  ownedTalents      Talent[]        @relation("TalentOwner")
+  createdTalents    Talent[]        @relation("TalentCreatedBy")
+  updatedTalents    Talent[]        @relation("TalentUpdatedBy")
+  updatedPositions  Position[]
+  updatedValueLists ValueList[]
+  createdConsents   Consent[]
+  historyEntries    TalentHistory[]
+
   @@map("users")
 }
 
@@ -129,4 +137,377 @@ model DbWriteMarker {
   lastWriteAt DateTime @map("last_write_at") @db.Timestamptz(3)
 
   @@map("db_write_marker")
+}
+
+// ---------------------------------------------------------------- talents (migration 0002, T-022)
+// BE-010, NFR-005: no field for hobbies, bank accounts, social-insurance numbers or health answers
+// (Q-009). CHECK constraints, the one-primary-contact trigger and the db_write_marker triggers are
+// in the migration only (Prisma does not model them).
+
+enum ReviewStatus {
+  checked
+  unchecked
+
+  @@map("review_status")
+}
+
+enum ConsentStatus {
+  given
+  unknown
+  withdrawn
+
+  @@map("consent_status")
+}
+
+enum ConsentSource {
+  job_portal
+  email
+  form
+  other
+
+  @@map("consent_source")
+}
+
+enum Gender {
+  male
+  female
+  unspecified
+
+  @@map("gender")
+}
+
+enum DatePrecision {
+  day
+  month
+  year
+  unknown
+
+  @@map("date_precision")
+}
+
+enum EducationLevel {
+  THCS
+  THPT
+  TRUNG_CAP
+  CAO_DANG
+  DAI_HOC
+  SAU_DAI_HOC
+  SHORT_COURSE
+  OTHER
+
+  @@map("education_level")
+}
+
+enum SkillCategory {
+  hard
+  soft
+  tool
+  language
+
+  @@map("skill_category")
+}
+
+enum TalentItemKind {
+  certificate
+  award
+
+  @@map("talent_item_kind")
+}
+
+enum ContactType {
+  phone
+  email
+
+  @@map("contact_type")
+}
+
+enum HistoryAction {
+  create
+  update
+  merge
+  owner_change
+  consent_withdrawal
+  approve
+  resolve_manually
+
+  @@map("history_action")
+}
+
+enum ValueListKind {
+  status
+  channel
+
+  @@map("value_list_kind")
+}
+
+/// Q-043: the official post-2025 list (34 units), seeded in migration 0003.
+model Province {
+  code      String   @id
+  name      String   @unique
+  sortOrder Int      @map("sort_order")
+  talents   Talent[]
+
+  @@map("provinces")
+}
+
+/// BE-020, Q-011: level codes (CV, CVCC, NV, GS, QL, QLN, KY SU), seeded in migration 0003.
+model PositionLevel {
+  code      String     @id
+  meaning   String
+  sortOrder Int        @map("sort_order")
+  positions Position[]
+
+  @@map("position_levels")
+}
+
+/// BE-020, Q-011: department codes (KHNVL ... TK3D), seeded in migration 0003.
+model PositionDepartment {
+  code      String     @id
+  meaning   String
+  sortOrder Int        @map("sort_order")
+  positions Position[]
+
+  @@map("position_departments")
+}
+
+/// BE-020: level code + optional department code ("unmapped" when null) + free title.
+model Position {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  levelCode      String              @map("level_code")
+  departmentCode String?             @map("department_code")
+  title          String
+  version        Int                 @default(1)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById    String?             @map("updated_by") @db.Uuid
+  level          PositionLevel       @relation(fields: [levelCode], references: [code], onDelete: Restrict)
+  department     PositionDepartment? @relation(fields: [departmentCode], references: [code], onDelete: Restrict)
+  updatedBy      User?               @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  applications   Application[]
+
+  @@index([levelCode, departmentCode])
+  @@map("positions")
+}
+
+/// BR-015, Q-043: application status and channel lists; `version` guards updateValueList.
+model ValueList {
+  kind        ValueListKind   @id
+  version     Int             @default(1)
+  updatedAt   DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedById String?         @map("updated_by") @db.Uuid
+  updatedBy   User?           @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  items       ValueListItem[]
+
+  @@map("value_lists")
+}
+
+/// A value of a list (VI/EN labels). In use = referenced by an application or a talent; the
+/// foreign keys below refuse its deletion (BE-010 AC5).
+model ValueListItem {
+  kind      ValueListKind
+  code      String
+  labelVi   String        @map("label_vi")
+  labelEn   String        @map("label_en")
+  hidden    Boolean       @default(false)
+  sortOrder Int           @map("sort_order")
+  list      ValueList     @relation(fields: [kind], references: [kind], onDelete: Restrict)
+
+  talentsByChannel      Talent[]      @relation("TalentSourceChannel")
+  applicationsByStatus  Application[] @relation("ApplicationStatus")
+  applicationsByChannel Application[] @relation("ApplicationChannel")
+
+  @@id([kind, code])
+  @@map("value_list_items")
+}
+
+/// BE-010. `searchName` is a stored generated column, lower(f_unaccent(full_name)) (ADR-0014):
+/// never write it.
+model Talent {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName           String         @map("full_name")
+  searchName         String?        @default(dbgenerated("lower(f_unaccent(full_name))")) @map("search_name")
+  headline           String?
+  summary            String?
+  birthDate          DateTime?      @map("birth_date") @db.Date
+  birthDatePrecision DatePrecision? @map("birth_date_precision")
+  gender             Gender?
+  provinceCode       String?        @map("province_code")
+  wardDistrictText   String?        @map("ward_district_text")
+  locationText       String?        @map("location_text")
+  selfIntroduction   String?        @map("self_introduction")
+  sourceChannelList  ValueListKind? @default(channel) @map("source_channel_list")
+  sourceChannelCode  String?        @map("source_channel_code")
+  ownerId            String         @map("owner_id") @db.Uuid
+  consentStatus      ConsentStatus  @map("consent_status")
+  reviewStatus       ReviewStatus   @default(checked) @map("review_status")
+  provenance         Json           @default("{}")
+  version            Int            @default(1)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdById        String?        @map("created_by") @db.Uuid
+  updatedById        String?        @map("updated_by") @db.Uuid
+  province           Province?      @relation(fields: [provinceCode], references: [code], onDelete: Restrict)
+  sourceChannel      ValueListItem? @relation("TalentSourceChannel", fields: [sourceChannelList, sourceChannelCode], references: [kind, code], onDelete: Restrict)
+  owner              User           @relation("TalentOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  createdBy          User?          @relation("TalentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy          User?          @relation("TalentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  contacts     TalentContact[]
+  experiences  TalentExperience[]
+  educations   TalentEducation[]
+  skills       TalentSkill[]
+  items        TalentItem[]
+  consents     Consent[]
+  applications Application[]
+  history      TalentHistory[]
+
+  @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([updatedAt(sort: Desc), id])
+  @@index([reviewStatus, updatedAt(sort: Desc)])
+  @@index([ownerId])
+  @@index([sourceChannelList, sourceChannelCode])
+  @@index([provinceCode])
+  @@map("talents")
+}
+
+/// BE-011. `value` as stored (E.164 mobile / lower-case email / landline or foreign number as
+/// entered); `normalizedValue` is the duplicate and search key (null = never matched).
+model TalentContact {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId        String      @map("talent_id") @db.Uuid
+  type            ContactType
+  value           String
+  normalizedValue String?     @map("normalized_value")
+  isPrimary       Boolean     @default(false) @map("is_primary")
+  sortOrder       Int         @default(0) @map("sort_order")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  talent          Talent      @relation(fields: [talentId], references: [id], onDelete: Cascade)
+
+  @@unique([talentId, type, value])
+  @@index([normalizedValue])
+  @@map("talent_contacts")
+}
+
+model TalentExperience {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId      String         @map("talent_id") @db.Uuid
+  company       String
+  title         String?
+  /// 'YYYY-MM'
+  startMonth    String?        @map("start_month")
+  /// 'YYYY-MM'
+  endMonth      String?        @map("end_month")
+  datePrecision DatePrecision? @map("date_precision")
+  isCurrent     Boolean        @default(false) @map("is_current")
+  bullets       String[]       @default([])
+  sortOrder     Int            @default(0) @map("sort_order")
+  talent        Talent         @relation(fields: [talentId], references: [id], onDelete: Cascade)
+
+  @@index([talentId])
+  @@map("talent_experiences")
+}
+
+model TalentEducation {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId   String          @map("talent_id") @db.Uuid
+  level      EducationLevel?
+  school     String?
+  major      String?
+  startMonth String?         @map("start_month")
+  endMonth   String?         @map("end_month")
+  sortOrder  Int             @default(0) @map("sort_order")
+  talent     Talent          @relation(fields: [talentId], references: [id], onDelete: Cascade)
+
+  @@index([talentId])
+  @@map("talent_educations")
+}
+
+model TalentSkill {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId      String         @map("talent_id") @db.Uuid
+  rawText       String         @map("raw_text")
+  canonicalName String?        @map("canonical_name")
+  category      SkillCategory?
+  level         String?
+  sortOrder     Int            @default(0) @map("sort_order")
+  talent        Talent         @relation(fields: [talentId], references: [id], onDelete: Cascade)
+
+  @@index([talentId])
+  @@map("talent_skills")
+}
+
+/// Certificates and awards.
+model TalentItem {
+  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId  String         @map("talent_id") @db.Uuid
+  kind      TalentItemKind
+  name      String
+  issuer    String?
+  year      Int?
+  sortOrder Int            @default(0) @map("sort_order")
+  talent    Talent         @relation(fields: [talentId], references: [id], onDelete: Cascade)
+
+  @@index([talentId])
+  @@map("talent_items")
+}
+
+/// BE-010 consent rules (Q-036): purpose is always `recruitment`; a withdrawal keeps the row.
+model Consent {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId       String        @map("talent_id") @db.Uuid
+  purpose        String        @default("recruitment")
+  source         ConsentSource
+  grantedDate    DateTime?     @map("granted_date") @db.Date
+  withdrawnDate  DateTime?     @map("withdrawn_date") @db.Date
+  evidenceNote   String?       @map("evidence_note")
+  withdrawalNote String?       @map("withdrawal_note")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById    String?       @map("created_by") @db.Uuid
+  talent         Talent        @relation(fields: [talentId], references: [id], onDelete: Cascade)
+  createdBy      User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([talentId])
+  @@map("consents")
+}
+
+/// One talent, many applications (BR-010). cvFileId gets its foreign key with cv_files (M1.3).
+model Application {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId    String         @map("talent_id") @db.Uuid
+  positionId  String?        @map("position_id") @db.Uuid
+  appliedDate DateTime       @map("applied_date") @db.Date
+  statusList  ValueListKind  @default(status) @map("status_list")
+  statusCode  String         @map("status_code")
+  channelList ValueListKind? @default(channel) @map("channel_list")
+  channelCode String?        @map("channel_code")
+  cvFileId    String?        @map("cv_file_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  talent      Talent         @relation(fields: [talentId], references: [id], onDelete: Cascade)
+  position    Position?      @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  status      ValueListItem  @relation("ApplicationStatus", fields: [statusList, statusCode], references: [kind, code], onDelete: Restrict)
+  channel     ValueListItem? @relation("ApplicationChannel", fields: [channelList, channelCode], references: [kind, code], onDelete: Restrict)
+
+  @@index([talentId])
+  @@index([positionId])
+  @@index([statusList, statusCode])
+  @@index([channelList, channelCode])
+  @@map("applications")
+}
+
+/// BE-012 field-level edit history (who, when, field, old -> new). Deleted with the talent (BE-014).
+model TalentHistory {
+  id       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  talentId String        @map("talent_id") @db.Uuid
+  at       DateTime      @default(now()) @db.Timestamptz(3)
+  actorId  String?       @map("actor_id") @db.Uuid
+  action   HistoryAction
+  field    String?
+  oldValue Json?         @map("old_value")
+  newValue Json?         @map("new_value")
+  talent   Talent        @relation(fields: [talentId], references: [id], onDelete: Cascade)
+  actor    User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([talentId, at])
+  @@map("talent_history")
 }

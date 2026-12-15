@@ -61,6 +61,12 @@ export interface AppConfig {
   /** Unset = the real R2 endpoint derived from the account (set by the storage task). */
   storageEndpoint: string | undefined;
   neonApiBaseUrl: string;
+  /**
+   * Decision #24: database pool settings for PrismaPg. min 0 and a short idle timeout let idle
+   * connections close, so Neon can suspend (scale to zero) between bursts of traffic.
+   */
+  dbPoolMin: number;
+  dbPoolIdleTimeoutMs: number;
   rateLimitEmailPerHour: number;
   rateLimitIpPerHour: number;
   parseStuckTimeoutMs: number;
@@ -329,6 +335,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     ...userSettings(env),
     storageEndpoint: url(env, 'STORAGE_ENDPOINT', undefined),
     neonApiBaseUrl: url(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2') as string,
+    dbPoolMin: int(env, 'DB_POOL_MIN', 0, 0, 10),
+    dbPoolIdleTimeoutMs: int(env, 'DB_POOL_IDLE_TIMEOUT_MS', 10_000, 1_000, 10_000),
     rateLimitEmailPerHour: int(env, 'RATE_LIMIT_EMAIL_PER_HOUR', 5, 0),
     rateLimitIpPerHour: int(env, 'RATE_LIMIT_IP_PER_HOUR', 20, 0),
     parseStuckTimeoutMs: int(env, 'PARSE_STUCK_TIMEOUT_MS', 5 * 60_000, 1),
