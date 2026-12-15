@@ -190,8 +190,134 @@ const fold = (s: string) =>
     .replace(/Đ/g, 'D')
     .toLowerCase();
 
+type Talent = ResponseBody<'getTalent', 200>;
+
+/** A synthetic talent with data in every group (TC-038). */
+const talent: Talent = {
+  id: talents[0]!.id,
+  version: 4,
+  fullName: 'Nguyễn Văn An',
+  headline: 'Kế toán tổng hợp (mẫu)',
+  summary: 'Năm năm kinh nghiệm kế toán (dữ liệu mẫu).',
+  birthDate: '1995-01-01',
+  birthDatePrecision: 'year',
+  gender: 'male',
+  provinceCode: 'P01',
+  wardDistrictText: 'Phường Mẫu',
+  locationText: 'Hà Nội',
+  selfIntroduction: 'Tôi là ứng viên mẫu cho kiểm thử.',
+  sourceChannelCode: 'JOB_PORTAL',
+  owner: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+  reviewStatus: 'checked',
+  consentStatus: 'given',
+  contacts: [
+    {
+      id: 'c0000000-0000-4000-8000-000000000001',
+      type: 'phone',
+      value: '+84910001001',
+      isPrimary: true,
+    },
+    {
+      id: 'c0000000-0000-4000-8000-000000000002',
+      type: 'email',
+      value: 'an.nguyen@example.test',
+      isPrimary: true,
+    },
+  ],
+  experiences: [
+    {
+      id: 'e0000000-0000-4000-8000-000000000001',
+      company: 'Công ty Mẫu',
+      title: 'Kế toán viên',
+      startMonth: '2020-03',
+      endMonth: null,
+      datePrecision: 'month',
+      isCurrent: true,
+      bullets: ['Lập báo cáo tháng (mẫu)'],
+    },
+  ],
+  educations: [
+    {
+      id: 'd0000000-0000-4000-8000-000000000001',
+      level: 'DAI_HOC',
+      school: 'Trường Đại học Mẫu',
+      major: 'Kế toán',
+      startMonth: '2013-09',
+      endMonth: '2017-06',
+    },
+  ],
+  skills: [
+    { id: 'f0000000-0000-4000-8000-000000000001', rawText: 'Excel', category: 'tool', level: null },
+    {
+      id: 'f0000000-0000-4000-8000-000000000002',
+      rawText: 'Giao tiếp',
+      category: 'soft',
+      level: null,
+    },
+  ],
+  items: [
+    {
+      id: 'a0000000-0000-4000-8000-000000000001',
+      kind: 'certificate',
+      name: 'Chứng chỉ mẫu',
+      issuer: 'Tổ chức Mẫu',
+      year: 2021,
+    },
+  ],
+  consents: [
+    {
+      id: 'b0000000-0000-4000-8000-000000000001',
+      purpose: 'recruitment',
+      source: 'job_portal',
+      grantedDate: '2027-01-10',
+      withdrawnDate: null,
+      evidenceNote: null,
+    },
+  ],
+  applications: [
+    {
+      id: '90000000-0000-4000-8000-000000000001',
+      position: positions.items[0]!,
+      appliedDate: '2027-01-10',
+      channelCode: 'JOB_PORTAL',
+      statusCode: 'INTERVIEW',
+      cvFileId: '80000000-0000-4000-8000-000000000001',
+    },
+  ],
+  createdAt: '2027-01-10T02:00:00Z',
+  updatedAt: '2027-01-15T03:30:00Z',
+};
+
+const history: ResponseBody<'listTalentHistory', 200> = {
+  items: [
+    {
+      id: '70000000-0000-4000-8000-000000000002',
+      at: '2027-01-15T03:30:00Z',
+      actor: { id: users.admin.id, displayName: users.admin.displayName },
+      action: 'update',
+      field: 'headline',
+      oldValue: 'Kế toán (mẫu)',
+      newValue: 'Kế toán tổng hợp (mẫu)',
+    },
+    {
+      id: '70000000-0000-4000-8000-000000000001',
+      at: '2027-01-10T02:00:00Z',
+      actor: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+      action: 'create',
+      field: null,
+      oldValue: null,
+      newValue: null,
+    },
+  ],
+  page: 1,
+  pageSize: 25,
+  total: 2,
+};
+
 export const fixtures = {
   talents,
+  talent,
+  history,
   valueLists,
   provinces,
   positions,
@@ -332,6 +458,143 @@ export const handlers = [
       page,
       pageSize,
       total: matches.length,
+    });
+  }),
+  http.get(api('/talents/:talentId'), ({ params }) =>
+    params.talentId === fixtures.talent.id
+      ? HttpResponse.json<ResponseBody<'getTalent', 200>>(fixtures.talent)
+      : HttpResponse.json(
+          { code: 'NOT_FOUND', message_vi: 'Không tìm thấy.', message_en: 'Not found.' },
+          { status: 404 },
+        ),
+  ),
+  http.patch(api('/talents/:talentId'), async ({ request }) => {
+    const { version, consentWithdrawal, ownerId, applications, ...changes } =
+      (await request.json()) as RequestBody<'updateTalent'>;
+    const base = fixtures.talent;
+    if (version !== base.version) {
+      return HttpResponse.json(
+        {
+          code: 'VERSION_CONFLICT',
+          message_vi: 'Dữ liệu đã được người khác thay đổi.',
+          message_en: 'Someone else changed this.',
+          details: {
+            current: {
+              version: base.version,
+              updatedAt: base.updatedAt,
+              updatedBy: { id: users.admin.id, displayName: users.admin.displayName },
+            },
+          },
+        },
+        { status: 409 },
+      );
+    }
+    const owner = ownerId
+      ? [users.admin, users.recruiter, users.invited].find((u) => u.id === ownerId)
+      : undefined;
+    return HttpResponse.json<ResponseBody<'updateTalent', 200>>({
+      ...base,
+      ...changes,
+      ...(owner ? { owner: { id: owner.id, displayName: owner.displayName } } : {}),
+      ...(applications
+        ? {
+            applications: applications.map((a, i) => ({
+              id: a.id ?? `90000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`,
+              position: positions.items.find((p) => p.id === a.positionId) ?? null,
+              appliedDate: a.appliedDate ?? '2027-01-15',
+              channelCode: a.channelCode ?? null,
+              statusCode: a.statusCode ?? 'NEW',
+              cvFileId: base.applications.find((b) => b.id === a.id)?.cvFileId ?? null,
+            })),
+          }
+        : {}),
+      ...(consentWithdrawal
+        ? {
+            consentStatus: 'withdrawn' as const,
+            consents: base.consents.map((c) => ({
+              ...c,
+              withdrawnDate: consentWithdrawal.withdrawnDate,
+            })),
+          }
+        : {}),
+      version: version + 1,
+    });
+  }),
+  http.get(api('/talents/:talentId/history'), () =>
+    HttpResponse.json<ResponseBody<'listTalentHistory', 200>>(fixtures.history),
+  ),
+  http.get(api('/cv-files/:cvFileId/link'), () =>
+    HttpResponse.json<ResponseBody<'getCvFileLink', 200>>({
+      url: 'https://storage.example.test/cv/synthetic.pdf?sig=synthetic',
+      expiresAt: '2027-01-15T04:00:00Z',
+      rendition: 'pdf',
+      mimeType: 'application/pdf',
+      previewable: true,
+    }),
+  ),
+  http.put<{ positionId: string }, RequestBody<'upsertPosition'>>(
+    api('/positions/:positionId'),
+    async ({ request, params }) => {
+      const body = await request.json();
+      const existing = fixtures.positions.items.find((p) => p.id === params.positionId);
+      const { version, ...input } = body;
+      if (existing && version !== existing.version) {
+        return HttpResponse.json(
+          {
+            code: 'VERSION_CONFLICT',
+            message_vi: 'Dữ liệu đã được người khác thay đổi.',
+            message_en: 'Someone else changed this.',
+            details: { current: { version: existing.version, updatedAt: '2027-01-15T03:00:00Z' } },
+          },
+          { status: 409 },
+        );
+      }
+      return HttpResponse.json<ResponseBody<'upsertPosition', 200 | 201>>(
+        {
+          id: params.positionId,
+          ...input,
+          departmentCode: input.departmentCode ?? null,
+          version: (existing?.version ?? 0) + 1,
+        },
+        { status: existing ? 200 : 201 },
+      );
+    },
+  ),
+  http.put<{ kind: 'status' | 'channel' }, RequestBody<'updateValueList'>>(
+    api('/value-lists/:kind'),
+    async ({ request, params }) => {
+      const body = await request.json();
+      const current = fixtures.valueLists[params.kind];
+      const missingInUse = current.values.find(
+        (v) => v.inUse && !body.values.some((n) => n.code === v.code),
+      );
+      if (missingInUse) {
+        return HttpResponse.json(
+          {
+            code: 'VALUE_IN_USE',
+            message_vi: 'Giá trị đang được dùng.',
+            message_en: 'This value is in use.',
+          },
+          { status: 409 },
+        );
+      }
+      return HttpResponse.json<ResponseBody<'updateValueList', 200>>({
+        kind: params.kind,
+        version: body.version + 1,
+        values: body.values.map((v, i) => ({
+          ...v,
+          hidden: v.hidden ?? false,
+          inUse: current.values.find((c) => c.code === v.code)?.inUse ?? false,
+          sortOrder: i + 1,
+        })),
+      });
+    },
+  ),
+  http.patch(api('/me/preferences'), async ({ request }) => {
+    const { language } = (await request.json()) as RequestBody<'updateMyPreferences'>;
+    return HttpResponse.json<ResponseBody<'updateMyPreferences', 200>>({
+      ...fixtures.session,
+      user: { ...fixtures.session.user, language, version: fixtures.session.user.version + 1 },
     });
   }),
 ];

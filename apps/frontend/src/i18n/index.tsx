@@ -8,6 +8,7 @@ import vi from '../../messages/vi.json';
 import en from '../../messages/en.json';
 
 export { useFormatter, useLocale, useTranslations } from 'next-intl';
+export { useTerms } from './terms';
 
 export const LOCALES = ['vi', 'en'] as const;
 export type Locale = (typeof LOCALES)[number];

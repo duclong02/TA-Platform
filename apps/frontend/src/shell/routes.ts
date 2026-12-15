@@ -12,6 +12,10 @@ export const TALENTS_PATH = '/talents';
 export const TALENT_VIEW_PATH = '/talents/view';
 /** FE-003: Admin-only user management (BR-002). */
 export const ADMIN_USERS_PATH = '/admin/users';
+/** FE-030 AC1 (Admin): positions catalogue. */
+export const ADMIN_POSITIONS_PATH = '/admin/positions';
+/** FE-040 AC1: status and channel lists. */
+export const ADMIN_LISTS_PATH = '/admin/lists';
 
 /**
  * How a page relates to the session (INT-012):

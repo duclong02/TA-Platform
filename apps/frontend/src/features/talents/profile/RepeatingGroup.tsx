@@ -1,0 +1,64 @@
+'use client';
+// FE-011 AC2: a repeating group (contacts, experience, education, skills, certificates/awards,
+// applications) with add, edit and remove.
+import type { ReactNode } from 'react';
+import { useTranslations } from '@/i18n';
+import { newKey, type Keyed } from './model';
+
+export function RepeatingGroup<T extends object>({
+  id,
+  title,
+  items,
+  onChange,
+  create,
+  renderItem,
+  itemLabel,
+  disabled,
+}: {
+  /** Section id, also the test id prefix (`group-<id>`). */
+  id: string;
+  title: string;
+  items: Keyed<T>[];
+  onChange: (items: Keyed<T>[]) => void;
+  create: () => T;
+  renderItem: (item: Keyed<T>, update: (changes: Partial<T>) => void, index: number) => ReactNode;
+  /** Accessible name of one entry, e.g. "Contact 2". */
+  itemLabel: (index: number) => string;
+  disabled?: boolean;
+}) {
+  const t = useTranslations('talentProfile');
+  const update = (key: string) => (changes: Partial<T>) =>
+    onChange(items.map((it) => (it._key === key ? { ...it, ...changes } : it)));
+  return (
+    <section aria-labelledby={`${id}-title`} className="profile-group" data-testid={`group-${id}`}>
+      <h2 id={`${id}-title`}>{title}</h2>
+      {items.length === 0 && <p className="hint">{t('noEntries')}</p>}
+      <ol className="group-items">
+        {items.map((item, index) => (
+          <li key={item._key} data-testid={`${id}-item`}>
+            <fieldset disabled={disabled}>
+              <legend>{itemLabel(index + 1)}</legend>
+              <div className="field-grid">{renderItem(item, update(item._key), index)}</div>
+              <button
+                type="button"
+                className="button-remove"
+                data-testid={`${id}-remove`}
+                onClick={() => onChange(items.filter((it) => it._key !== item._key))}
+              >
+                {t('remove', { item: itemLabel(index + 1) })}
+              </button>
+            </fieldset>
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        data-testid={`${id}-add`}
+        disabled={disabled}
+        onClick={() => onChange([...items, { ...create(), _key: newKey() }])}
+      >
+        {t('add', { group: title })}
+      </button>
+    </section>
+  );
+}

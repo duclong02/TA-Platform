@@ -114,7 +114,7 @@ describe('i18n catalogue check (TC-020, frontend catalogues)', () => {
     expect(checkCatalogues(viMessages, enMessages)).toEqual([]);
   });
   it('fails on a missing key in either language', () => {
-    const en = structuredClone(enMessages) as Record<string, Record<string, string>>;
+    const en = structuredClone(enMessages) as unknown as Record<string, Record<string, string>>;
     delete en.states!.retry;
     expect(checkCatalogues(viMessages, en)).toContain('missing in en: states.retry');
     expect(checkCatalogues(en, viMessages)).toContain('missing in vi: states.retry');

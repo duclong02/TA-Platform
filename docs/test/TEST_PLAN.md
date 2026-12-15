@@ -23,6 +23,8 @@ Reading guide
 | Plan 12.2 item 16, TC-149 (e), TC-132, TC-131 | TC-149 (e): the worker also cannot start `tahub-ops-refresh` (with or without overrides). TC-132: a job execution with no `--mode` exits 2, and all four Scheduler jobs run as `tahub-scheduler-<env>` (`gcloud scheduler jobs describe ... --format=...`). TC-131 points to the two modes | TC-149, TC-132, TC-131 |
 | 11.2 #22 | **Closed**: no signal exists; the mode is fixed by the job definition (ADR-0012 "how `tahub-ops` knows its mode"). Section 5.3 item 12 states the exact lifecycle value and the API-to-refresh-only boundary | 11.2, 5.3 |
 
+Rev 8 (2026-12-15, CTO): 4 branch edges added to flows.yaml from E2E evidence (INT-001.2→INT-001.1 request another link; INT-004.5→INT-004.3 save the new owner; INT-004.3x→INT-004.2 reload; INT-004.2→INT-004.1 back to the list), covered by TC-015, TC-037 and TC-126; TC-109 reworded (decision #23). Totals: 151 TCs, 208 units, 57 steps, 26 branch edges.
+
 Counts after rev 7 (script, section 9): **151 TCs** (unchanged: no new TC; P0 97, P1 52, P2 2); **204 requirement units**, every one with at least one TC; 57 flow steps and 22 branch edges traced; 0 unknown IDs in `Covers:`; every TC ID named in `IMPLEMENTATION_PLAN.md` (TC-001..TC-151, 151 distinct IDs) exists; the test case index and the headings agree (151 = 151). Extended in place: TC-131, TC-132, TC-138, TC-140, TC-148, TC-149, TC-150, TC-151. Open points: 11.2 #22 closed; no new open point.
 
 ### Changes in rev 6 (P2-004f: G2 review round 3 findings R3-01, R3-02, R3-04; CTO decision #21). The older subsections below keep their numbers 0.0..0.3
@@ -526,7 +528,7 @@ Expected: one email per invite.
 Automated in: (filled during build)
 
 TC-015 E2E: sign in with a magic link, including an invalid link and a new link
-Covers: INT-001.1, INT-001.2, INT-001.3, INT-001.4, INT-001.5, INT-001.5x, INT-001.5→INT-001.5x, INT-001.5x→INT-001.1, FE-002/AC1, FE-002/AC2, FE-002/AC3, BR-004
+Covers: INT-001.1, INT-001.2, INT-001.3, INT-001.4, INT-001.5, INT-001.5x, INT-001.5→INT-001.5x, INT-001.5x→INT-001.1, INT-001.2→INT-001.1, FE-002/AC1, FE-002/AC2, FE-002/AC3, BR-004
 Level: e2e (desktop Chromium; Resend stub exposes captured mails) · Priority: P0
 Given an invited user. When they enter an email (invited, then not invited), then they see the same message "If this email is registered, a sign-in link has been sent (valid 1 hour)" in both cases (FE-002/AC1); they open the captured link and see a "Sign in" button without being signed in yet (AC2); pressing it signs in. Then they re-open the used link: error plus a "send a new link" action (AC3) that returns to the email step; a new link works.
 Expected: every step wrapped in `flowStep`; observed operations: `requestSignInLink`, `confirmSignInLink` (operationIds pending contract).
@@ -684,25 +686,25 @@ Expected: search does not depend on the client's Unicode form; `đ` is folded ex
 Automated in: (filled during build)
 
 TC-037 E2E: find, open and edit a talent
-Covers: INT-004.1, INT-004.2, INT-004.3, INT-004.3x, INT-004.3→INT-004.3x, FE-010/AC1, FE-010/AC2, FE-011/AC2, FE-011/AC3, FE-011/AC5
+Covers: INT-004.1, INT-004.2, INT-004.3, INT-004.3x, INT-004.3→INT-004.3x, INT-004.5→INT-004.3, INT-004.3x→INT-004.2, FE-010/AC1, FE-010/AC2, FE-011/AC2, FE-011/AC3, FE-011/AC5
 Level: e2e · Priority: P0
 Given 30 seeded talents. When the user opens the list (table shows name, headline, primary phone, primary email, province, owner, review status, last updated: AC1), types `duc` in the one search box, filters `unchecked`, opens a talent, edits a field, adds an experience entry, removes a skill, reassigns the owner, saves; opens the History tab. In a second browser context another user saves the same talent first; the first user saves and sees "This talent was changed by <user>. Reload to see their changes." and can reload.
 Expected: states: loading, empty list (search with no result), error (backend stopped), permission-denied (expired session) each shown.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/talent-list.spec.ts (list, search `nguyen van a` / `duc` / phone / e-mail, review filter, empty and error states) and tests/e2e/specs/m1.2/talent-edit.spec.ts (edit, add/remove, owner, 3x conflict + reload, history); `@M1.2 @INT-004`; fixtures `makeE2eTalents` in tests/tools/synthdata/src/e2e-talents.ts. Written red in T-021. The expired-session state is TC-129.
 
 TC-038 E2E: profile layout, repeating groups and consent withdrawal banner
 Covers: FE-011/AC1, FE-011/AC2, FE-011/AC6, BR-012
 Level: e2e · Priority: P1
 Given a talent with data in every group. When opened. Then groups appear: basics, contacts, experience, education, skills, certificates/awards, self-introduction, consent, applications (position, date, channel, status, CV link). Add, edit and remove entries in each repeating group. Record a withdrawal (date + note): the "consent withdrawn" banner appears and persists after reload.
 Expected: all groups present, banner shown.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/talent-edit.spec.ts (`@M1.2 @INT-004`: groups, add/edit/remove in each repeating group, withdrawal banner on a fresh load). Written red in T-021.
 
 TC-039 E2E: create a talent manually, with the duplicate panel
 Covers: INT-005.1, INT-005.1d, INT-005.2, INT-005.1→INT-005.1d, INT-005.1d→INT-005.2, FE-012/AC1, FE-012/AC2
 Level: e2e · Priority: P0
 Given talent T with a phone. When the user opens "Create talent" (empty form, same layout as the profile: AC1), fills a name and the same phone in another format, and saves. Then the duplicate panel (same component as in the review screen) lists T before anything is saved (AC2); choose keep separate; the second talent appears in the list.
 Expected: the sequence of calls is `createTalent` (409) then `createTalent` with decision (201).
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/create-talent.spec.ts (`@M1.2 @INT-005`: 409 → panel → KEEP_SEPARATE 201). Written red in T-021.
 
 TC-040 Permanent delete removes all personal data, files and history values
 Covers: BE-014/AC1, INT-009.2, INT-009.3
@@ -746,7 +748,7 @@ Covers: INT-010.1, INT-010.2, INT-010.3, FE-030/AC1, FE-040/AC1
 Level: e2e · Priority: P1
 Given an Admin and a Recruiter. When the Recruiter opens the position picker (everyone can pick; the window of `INT-010.1` is the picker or catalogue page itself, and `listPositions` is `ambient: true`, so the same call inside other steps is not tested here but in TC-134). The Admin adds a free-title position, edits one, renames and hides a status and a channel (VI and EN label each); tries to delete a value in use (not offered or refused). Then pickers reflect the changes; the Recruiter has no edit controls.
 Expected: `listPositions` (in its own window), `upsertPosition`, `updateValueList` observed.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/catalogues.spec.ts (`@M1.2 @INT-010`: Admin positions and lists, pickers follow; Recruiter read-only + 403s). Written red in T-021.
 
 TC-046 Usage indicator: numbers and the 80% warning
 Covers: BE-044/AC1, FE-040/AC2, INT-011.2
@@ -1201,8 +1203,8 @@ Automated in: tests/security/ (filled during build)
 TC-109 Magic-link tokens are stored hashed and cannot be guessed
 Covers: BE-002 (statement), BR-004
 Level: security · Priority: P1
-Given the database after link requests. When reading the token table. Then no usable token is stored in clear text (hash only); 1,000 random token guesses fail without locking out the real user; confirm attempts per IP are rate-limited (ADR-0015).
-Expected: a database read does not give access.
+Given the database after link requests. When reading the token table. Then tokens are 256-bit random values stored only as a hash (no usable token in clear text), single-use, with a 1 h expiry; 1,000 random token guesses fail (401 `LINK_INVALID`) without locking out the real user, whose link still works afterwards. There is no per-IP confirm-attempt limit in M1 (CTO decision #23: the contract has no 429 on `confirmSignInLink` and the TA office shares one IP); guessing is defeated by the 256-bit token space.
+Expected: a database read does not give access; guesses never succeed.
 Automated in: tests/security/ (filled during build)
 
 TC-110 Injection and script safety
@@ -1326,11 +1328,11 @@ Expected: a small bill is accepted (Q-048); a surprise bill is not possible with
 Automated in: manual checklist (filled during build)
 
 TC-126 Search text never appears in a URL
-Covers: BE-013/AC1, NFR-005
+Covers: BE-013/AC1, NFR-005, INT-004.2→INT-004.1
 Level: contract + e2e · Priority: P0
 Given the contract and the E2E suite with a search for a canary name, a phone and an email. When the frontend searches (typing in the list's search box) and when the contract is linted. Then the search operation is `POST /api/v1/talents/search` with body `{q, reviewStatus, page, pageSize}` (operationId `listTalents`; G2-05), the contract has no `GET /talents` and no query parameter on any operation that carries a name, phone or email (paging and the review-status filter are in the body too), every recorded request URL in the browser trace contains no canary, and the staging platform log query of TC-113 finds none. The paging and filters still work with the body search, and the browser back button restores the list (the search text is kept in page state, not in the URL).
 Expected: names, phones and emails never reach a URL, so never reach request logs of any platform.
-Automated in: tests/contract/ and tests/e2e/ (filled during build)
+Automated in: E2E part: tests/e2e/specs/m1.2/talent-list.spec.ts (`watchUrls` in tests/e2e/src/privacy.ts: no searched text in any request URL or the address bar; Back restores the search). Contract part: tests/contract/ (filled during build).
 
 TC-127 Recruiters read the full user list; only Admins change it
 Covers: BE-001/AC5, BR-001
@@ -1379,14 +1381,14 @@ Covers: INT-004.4, INT-004.5, FE-011/AC2, FE-011/AC3
 Level: e2e · Priority: P1
 Given a talent with three edits by two users, signed in as a Recruiter. When opening the profile, opening the history tab, and opening the owner picker. Then `listTalentHistory` is called when the history tab opens (once per opening), `listUsers` fills the picker (a Recruiter can read it: Q-051) and shows every active user; the observed calls of each step equal the expected `operationId` (no extras); reassigning the owner works (TC-032).
 Expected: both steps VERIFIED in the graph.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/talent-edit.spec.ts (`@M1.2 @INT-004`, Recruiter: history once per opening, owner picker lazy and complete). Written red in T-021.
 
 TC-134 E2E: value lists, provinces and positions are loaded for the pickers without deviating the host step
 Covers: INT-010.0, INT-010.1, FE-030/AC1, BR-015
 Level: e2e · Priority: P1
 Given a signed-in user opening forms with the status, channel, province and position pickers, each time in a fresh browser context (as Playwright does). When (a) a form opens inside the window of `INT-010.0`; (b) the profile page opens inside INT-004.2 (edit talent) and INT-004.3; (c) the manual-create form opens inside INT-005.1; (d) the review screen opens inside INT-007.2 and INT-007.4; (e) the manual-resolve form opens inside INT-008.2 and INT-008.3; (f) the owner picker of the profile (TC-133) is not opened; (g) the page also makes one call that no step lists (a test route that calls `listTalentHistory` inside INT-005.1). Then (a) `listValueLists` and `listProvinces` are both called (the step lists the second one in `extraOperationIds`), the pickers show the bilingual values and the official province list, and a second open of a form in the same session does not repeat the calls (cached) or, if it does, only inside the same step; (b)-(e) the calls of `listValueLists`, `listProvinces` and **`listPositions`** that these forms make on first load are **not "extra"** in the host step (`INT-010.0` and `INT-010.1` are `ambient: true`, 10.1), and every host step is VERIFIED, not DEVIATED, in the generated graph (G2 review R2-01); the forgiven calls are listed under "ambient (allowed)" in `deviations.md`; (f) **`listUsers` is not called on page load** (the owner picker stays lazy, as TC-133 assumes), so it never appears as an extra call in INT-004.2; (g) an unrelated extra call in the host step still makes that step DEVIATED "extra". Each ambient step is still proven in its **own** window (INT-010.0 with both operations; INT-010.1 with `listPositions`, TC-045), and every call is made inside some `flowStep` window (none is "unattributed", TC-129).
 Expected: INT-010.0 and INT-010.1 VERIFIED with their operations; INT-004.2, INT-005.1, INT-007.2 and INT-008.2 not DEVIATED by the pickers; the graph fails only for real deviations.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.2/catalogues.spec.ts (a, cache, b, f) and the INT-005.1 window of tests/e2e/specs/m1.2/create-talent.spec.ts (c); (d)/(e) with M1.3/M1.4; (g) needs a test route (not built). Written red in T-021.
 
 ### 8.13 Added in revision 3 (TC-135..TC-144)
 
@@ -1520,9 +1522,9 @@ Automated in: tests/integration/ and tests/smoke/ (staging date-override run) (f
 
 ## 9. Traceability matrix
 
-Generated from the `Covers:` lines of section 8 and checked by script against `REQUIREMENTS.md`, `backend.md` (with BE-001 AC5 and BE-032 AC4), `frontend.md` and `flows.yaml` (204 units: 15 BR, 9 NFR, 101 BE/FE acceptance criteria (or requirements without ACs), 57 flow steps, 22 branch edges). Level codes: U unit, I integration, C contract, E e2e desktop, EM e2e mobile, B benchmark, NF load/non-functional, Sec security/privacy, St static check, S smoke on a real sandbox or device. "Slice" is the plan's milestone M1.0..M1.6 in which the requirement's **first** TC runs (risk smokes run early, section 5.2); the exit table in 5.2 says which TCs must be green at each slice.
+Generated from the `Covers:` lines of section 8 and checked by script against `REQUIREMENTS.md`, `backend.md` (with BE-001 AC5 and BE-032 AC4), `frontend.md` and `flows.yaml` (208 units: 15 BR, 9 NFR, 101 BE/FE acceptance criteria (or requirements without ACs), 57 flow steps, 26 branch edges; rev 8 added 4 branch edges). Level codes: U unit, I integration, C contract, E e2e desktop, EM e2e mobile, B benchmark, NF load/non-functional, Sec security/privacy, St static check, S smoke on a real sandbox or device. "Slice" is the plan's milestone M1.0..M1.6 in which the requirement's **first** TC runs (risk smokes run early, section 5.2); the exit table in 5.2 says which TCs must be green at each slice.
 
-**Requirements without TC: none.** (checked by script on 2026-12-12: every one of the 204 units below has at least one TC; 151 TCs; 0 unknown IDs in `Covers:`.)
+**Requirements without TC: none.** (checked by script on 2026-12-12: every one of the 208 units has at least one TC (rev 8: the 4 new branch edges are covered by TC-015, TC-037 and TC-126; they are not yet listed in the table below); 151 TCs; 0 unknown IDs in `Covers:`.)
 
 ### Business requirements (BR)
 
@@ -1913,7 +1915,7 @@ Generated from the `Covers:` lines of section 8 and checked by script against `R
 
 Spec: `docs/harness/WORKFLOW-GRAPH.md` (the path the role file and CLAUDE.md use). I own the generator in `tests/tools/workflow-graph/`. It is built in M1.0 (plan task T-004, before the M1.1 exit, because every later gate uses it) and is proven by TC-118 and TC-119.
 
-**What M1 contains.** 14 flows (INT-001..INT-014), 57 steps and 22 branch edges in `flows.yaml`, after the G2-02 additions (INT-004.4, INT-004.5, INT-010.0, INT-012, INT-013, INT-014). All 204 units of section 9 are traced.
+**What M1 contains.** 14 flows (INT-001..INT-014), 57 steps and 26 branch edges in `flows.yaml` (rev 8), after the G2-02 additions (INT-004.4, INT-004.5, INT-010.0, INT-012, INT-013, INT-014). All 204 units of section 9 are traced.
 
 ### 10.1 Producing it
 1. **Inputs.** `flows.yaml` (steps; `operationId` and `extraOperationIds` filled by Agent 3 from the contract: `flows.planned.yaml` has them, `flows.yaml` has empty strings, so the generator must fail on `flows.yaml` until they are filled), `openapi.yaml` (operations, `x-roles`, `x-internal`), this plan's `Covers:` lines (the machine-readable link TC -> requirement/step/branch), JUnit XML of backend/frontend suites, the Playwright JSON report, `test-results/flow-trace/*.json`, and `STATE.md` for gate data.

@@ -38,8 +38,18 @@ export interface ApiErrorBody {
   message_en: string;
 }
 
-/** Which task builds each M1.1 operation (IMPLEMENTATION_PLAN §4), for "missing" messages. */
+/** Which task builds each operation (IMPLEMENTATION_PLAN §4), for "missing" messages. */
 const BUILT_BY: Record<string, string> = {
+  listTalents: 'T-024',
+  getTalent: 'T-024',
+  listTalentHistory: 'T-024',
+  createTalent: 'T-025',
+  updateTalent: 'T-025',
+  listPositions: 'T-026',
+  upsertPosition: 'T-026',
+  listValueLists: 'T-026',
+  updateValueList: 'T-026',
+  listProvinces: 'T-026',
   requestSignInLink: 'T-015',
   confirmSignInLink: 'T-015',
   getCurrentSession: 'T-015',
@@ -185,10 +195,10 @@ export async function ensureUser(admin: APIRequestContext, user: NewUser): Promi
   return (await res.json()) as User;
 }
 
-/** A PATCH/POST/DELETE with the frontend Origin, for negative checks (403s) in specs. */
+/** A POST/PUT/PATCH/DELETE with the frontend Origin, for negative checks (403s) in specs. */
 export function write(
   req: APIRequestContext,
-  method: 'post' | 'patch' | 'delete',
+  method: 'post' | 'put' | 'patch' | 'delete',
   path: string,
   data?: unknown,
 ): Promise<APIResponse> {
@@ -210,6 +220,11 @@ export function countCalls(page: Page, method: string, path: string): { count: (
 }
 
 export const PATH = {
+  talentSearch: `${API}/talents/search`,
+  talents: `${API}/talents`,
+  positions: `${API}/positions`,
+  valueLists: `${API}/value-lists`,
+  provinces: `${API}/provinces`,
   signInLinks: `${API}/auth/sign-in-links`,
   sessions: `${API}/auth/sessions`,
   currentSession: `${API}/auth/sessions/current`,

@@ -17,6 +17,8 @@ export type SessionCache<T> = {
   load: () => void;
   getState: () => QueryState<T> | { status: 'idle' };
   subscribe: (listener: () => void) => () => void;
+  /** After an Admin change (T-030): the saved data replaces the cached data, without a reload. */
+  update: (change: (data: T) => T) => void;
   /** Tests only: forget the data and use this sleep for the 503 retry. */
   reset: (options?: { sleep?: Sleep }) => void;
 };
@@ -53,6 +55,9 @@ export function createSessionCache<T>(loader: Loader<T>): SessionCache<T> {
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    update(change) {
+      if (state.status === 'success') set({ status: 'success', data: change(state.data) });
     },
     reset(options = {}) {
       generation++;

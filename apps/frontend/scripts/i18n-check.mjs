@@ -4,8 +4,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
-/** Keys whose value is legitimately the same in both languages (brand, language names). */
-export const SAME_IN_BOTH = new Set(['app.name', 'header.languageVi', 'header.languageEn']);
+/**
+ * Keys whose value is legitimately the same in both languages: brand, language names, and messages
+ * that are only the product term for "talent" (`terms.*`, kept in one place so it can change).
+ */
+export const SAME_IN_BOTH = new Set([
+  'app.name',
+  'header.languageVi',
+  'header.languageEn',
+  'nav.talents',
+  'talentList.title',
+  'talentList.total',
+]);
 
 function flatten(obj, prefix = '', out = new Map()) {
   for (const [k, v] of Object.entries(obj)) {

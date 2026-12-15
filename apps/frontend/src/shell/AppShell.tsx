@@ -1,21 +1,42 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
-import { LocaleProvider, useLocale, useSetLocale, useTranslations, type Locale } from '@/i18n';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  LocaleProvider,
+  useLocale,
+  useSetLocale,
+  useTerms,
+  useTranslations,
+  type Locale,
+} from '@/i18n';
 import { apiClient, redirectToSignIn } from './api/client';
 import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from '@/states';
-import { ADMIN_USERS_PATH, HEALTH_PATH, HOME_PATH, TALENTS_PATH, routeAccess } from './routes';
+import {
+  ADMIN_LISTS_PATH,
+  ADMIN_POSITIONS_PATH,
+  ADMIN_USERS_PATH,
+  HEALTH_PATH,
+  HOME_PATH,
+  TALENTS_PATH,
+  routeAccess,
+} from './routes';
 import type { ApiFailure } from './api/failure';
 import { runOnce } from './api/useApiQuery';
 import { SessionProvider, useSession, type SessionState } from './session/session';
 
-type NavItem = { href: string; key: 'home' | 'talents' | 'health' | 'users'; adminOnly?: boolean };
+type NavItem = {
+  href: string;
+  key: 'home' | 'talents' | 'health' | 'users' | 'positions' | 'lists';
+  adminOnly?: boolean;
+};
 
 const NAV_ITEMS: readonly NavItem[] = [
   { href: HOME_PATH, key: 'home' },
   { href: TALENTS_PATH, key: 'talents' },
   { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
+  { href: ADMIN_POSITIONS_PATH, key: 'positions', adminOnly: true },
+  { href: ADMIN_LISTS_PATH, key: 'lists', adminOnly: true },
   { href: HEALTH_PATH, key: 'health' },
 ];
 
@@ -25,6 +46,7 @@ const NAV_ITEMS: readonly NavItem[] = [
  */
 export function Nav() {
   const t = useTranslations('nav');
+  const terms = useTerms();
   const pathname = usePathname();
   const { state } = useSession();
   const items = NAV_ITEMS.filter((item) => {
@@ -37,7 +59,7 @@ export function Nav() {
         {items.map((item) => (
           <li key={item.href}>
             <Link href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>
-              {t(item.key)}
+              {item.key === 'talents' ? t('talents', terms) : t(item.key)}
             </Link>
           </li>
         ))}
@@ -165,7 +187,13 @@ export function ShellFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** FE-001: the signed-in user's saved language wins over the stored choice (ADR-0016). */
+/**
+ * FE-001 AC1: the signed-in user's saved language wins over the stored choice (ADR-0016). A switch
+ * applies at once (and is kept in the browser as before); when signed in it is also saved on the
+ * account with exactly one `updateMyPreferences` call (INT-011.1), so it follows the user to other
+ * devices. Signed out (or on the sign-in pages) nothing is sent. A failed save is not retried: the
+ * choice still applies on this device.
+ */
 export function SessionLocale({
   children,
   initialLocale,
@@ -173,10 +201,41 @@ export function SessionLocale({
   children: ReactNode;
   initialLocale?: Locale;
 }) {
-  const { state } = useSession();
+  const { state, signedIn } = useSession();
   const accountLanguage = state.status === 'signedIn' ? state.session.user.language : null;
+  const sessionRef = useRef(state);
+  const latest = useRef<Locale | null>(null);
+  useEffect(() => {
+    sessionRef.current = state;
+  });
+
+  const onLocaleChange = useCallback(
+    (language: Locale) => {
+      const current = sessionRef.current;
+      if (current.status !== 'signedIn') return;
+      latest.current = language;
+      void runOnce(() => apiClient().PATCH('/me/preferences', { body: { language } })).then(
+        (outcome) => {
+          // Only the answer to the latest switch updates the session (two quick switches).
+          if (
+            outcome.ok &&
+            latest.current === language &&
+            outcome.data.user.language === language
+          ) {
+            signedIn(outcome.data);
+          }
+        },
+      );
+    },
+    [signedIn],
+  );
+
   return (
-    <LocaleProvider initialLocale={initialLocale} accountLanguage={accountLanguage}>
+    <LocaleProvider
+      initialLocale={initialLocale}
+      accountLanguage={accountLanguage}
+      onLocaleChange={onLocaleChange}
+    >
       {children}
     </LocaleProvider>
   );
