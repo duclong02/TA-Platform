@@ -15,7 +15,7 @@ export function RepeatingGroup<T extends object>({
   itemLabel,
   disabled,
 }: {
-  /** Section id, also the test id prefix (`group-<id>`). */
+  /** Section name: `section-<id>` (E2E selector contract). */
   id: string;
   title: string;
   items: Keyed<T>[];
@@ -30,19 +30,23 @@ export function RepeatingGroup<T extends object>({
   const update = (key: string) => (changes: Partial<T>) =>
     onChange(items.map((it) => (it._key === key ? { ...it, ...changes } : it)));
   return (
-    <section aria-labelledby={`${id}-title`} className="profile-group" data-testid={`group-${id}`}>
+    <section
+      aria-labelledby={`${id}-title`}
+      className="profile-group"
+      data-testid={`section-${id}`}
+    >
       <h2 id={`${id}-title`}>{title}</h2>
       {items.length === 0 && <p className="hint">{t('noEntries')}</p>}
       <ol className="group-items">
         {items.map((item, index) => (
-          <li key={item._key} data-testid={`${id}-item`}>
+          <li key={item._key} data-testid="group-item">
             <fieldset disabled={disabled}>
               <legend>{itemLabel(index + 1)}</legend>
               <div className="field-grid">{renderItem(item, update(item._key), index)}</div>
               <button
                 type="button"
                 className="button-remove"
-                data-testid={`${id}-remove`}
+                data-testid="group-remove"
                 onClick={() => onChange(items.filter((it) => it._key !== item._key))}
               >
                 {t('remove', { item: itemLabel(index + 1) })}
@@ -53,7 +57,7 @@ export function RepeatingGroup<T extends object>({
       </ol>
       <button
         type="button"
-        data-testid={`${id}-add`}
+        data-testid="group-add"
         disabled={disabled}
         onClick={() => onChange([...items, { ...create(), _key: newKey() }])}
       >

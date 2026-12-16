@@ -116,14 +116,14 @@ function PositionTable({
         </thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id} data-testid="position-row">
-              <th scope="row" data-testid="position-title">
+            <tr key={p.id} data-testid="position-row" data-position-id={p.id}>
+              <th scope="row" data-testid="position-row-title">
                 {p.title}
               </th>
-              <td data-testid="position-level">
+              <td data-testid="position-row-level">
                 {p.levelCode} <span className="hint">{meaning(catalogue.levels, p.levelCode)}</span>
               </td>
-              <td data-testid="position-department">
+              <td data-testid="position-row-department">
                 {p.departmentCode ? (
                   <>
                     {p.departmentCode}{' '}
@@ -226,7 +226,7 @@ function PositionForm({
           <label htmlFor={ids.level}>{t('level')}</label>
           <select
             id={ids.level}
-            data-testid="position-level-select"
+            data-testid="position-level"
             required
             value={levelCode}
             onChange={(e) => setLevelCode(e.target.value)}
@@ -245,7 +245,7 @@ function PositionForm({
           <label htmlFor={ids.department}>{t('department')}</label>
           <select
             id={ids.department}
-            data-testid="position-department-select"
+            data-testid="position-department"
             value={departmentCode}
             onChange={(e) => setDepartmentCode(e.target.value)}
           >
@@ -261,7 +261,7 @@ function PositionForm({
           <label htmlFor={ids.title}>{t('positionTitle')}</label>
           <input
             id={ids.title}
-            data-testid="position-title-input"
+            data-testid="position-title"
             type="text"
             required
             maxLength={200}
@@ -297,7 +297,7 @@ function PositionForm({
         <button
           type="submit"
           className="button-primary"
-          data-testid="position-submit"
+          data-testid="position-save"
           disabled={busy || !levelCode || !title.trim()}
         >
           {busy ? t('saving') : t('save')}

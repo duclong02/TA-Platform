@@ -112,6 +112,14 @@ describe('talent list (FE-010 AC1, INT-004.1)', () => {
     );
   });
 
+  it('rows carry the talent id; "Add a talent" links to the create page', async () => {
+    renderList();
+    await screen.findByTestId('talents-table');
+    expect(rows().map((r) => r.getAttribute('data-talent-id'))).toEqual([an!.id, duc!.id, mau!.id]);
+    expect(screen.getByTestId('create-talent').getAttribute('href')).toBe('/talents/new');
+    expect(screen.getByTestId('create-talent').textContent).toBe('Add a talent');
+  });
+
   it('is offered in the navigation to every signed-in user', async () => {
     renderList();
     expect(screen.getByRole('link', { name: 'Talents' }).getAttribute('href')).toBe('/talents');
@@ -245,7 +253,9 @@ describe('states (loading, empty, error, permission-denied)', () => {
     expect(screen.getByRole('status').textContent).toContain('Loading');
     await screen.findByTestId('talents-table');
     search('khong co ai');
-    expect(await screen.findByText('No talents match this search.')).toBeTruthy();
+    expect((await screen.findByTestId('talents-empty')).textContent).toContain(
+      'No talents match this search.',
+    );
     expect(screen.queryByTestId('talents-table')).toBeNull();
   });
 

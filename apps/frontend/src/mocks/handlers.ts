@@ -314,6 +314,18 @@ const history: ResponseBody<'listTalentHistory', 200> = {
   total: 2,
 };
 
+const duplicateMatch = (t: TalentSummary, on: { type: 'phone' | 'email'; value: string }) => ({
+  talentId: t.id,
+  fullName: t.fullName,
+  primaryPhone: t.primaryPhone ?? null,
+  primaryEmail: t.primaryEmail ?? null,
+  matchedOn: [on],
+  updatedAt: t.updatedAt,
+});
+
+/** Digits of a VN phone with the leading 0 / +84 removed (mock of BE-011, enough for tests). */
+const phoneKey = (v: string) => v.replace(/\D/g, '').replace(/^84/, '').replace(/^0/, '');
+
 export const fixtures = {
   talents,
   talent,
@@ -596,5 +608,67 @@ export const handlers = [
       ...fixtures.session,
       user: { ...fixtures.session.user, language, version: fixtures.session.user.version + 1 },
     });
+  }),
+  http.post(api('/talents'), async ({ request }) => {
+    const body = (await request.json()) as RequestBody<'createTalent'>;
+    const matches = fixtures.talents.flatMap((t) => {
+      const hit = (body.talent.contacts ?? []).find((c) =>
+        c.type === 'phone'
+          ? t.primaryPhone && phoneKey(c.value) === phoneKey(t.primaryPhone)
+          : t.primaryEmail && c.value.trim().toLowerCase() === t.primaryEmail,
+      );
+      return hit ? [duplicateMatch(t, { type: hit.type, value: hit.value })] : [];
+    });
+    const decision = body.duplicateDecision;
+    if (matches.length > 0 && !decision) {
+      return HttpResponse.json(
+        {
+          code: 'DUPLICATE_DECISION_REQUIRED',
+          message_vi: 'Có hồ sơ có thể trùng.',
+          message_en: 'Possible duplicates found.',
+          details: { matches },
+        },
+        { status: 409 },
+      );
+    }
+    if (decision?.decision === 'MERGE') {
+      const target = matches.find((m) => m.talentId === decision.mergeIntoTalentId);
+      if (!target) {
+        return HttpResponse.json(
+          {
+            code: 'VALIDATION_FAILED',
+            message_vi: 'Dữ liệu không hợp lệ.',
+            message_en: 'Invalid input.',
+            details: {
+              fields: [
+                {
+                  path: 'duplicateDecision.mergeIntoTalentId',
+                  rule: decision.mergeIntoTalentId
+                    ? 'merge_target_not_a_match'
+                    : 'merge_target_missing',
+                },
+              ],
+            },
+          },
+          { status: 400 },
+        );
+      }
+      return HttpResponse.json<ResponseBody<'createTalent', 201>>(
+        { ...fixtures.talent, id: target.talentId },
+        { status: 201 },
+      );
+    }
+    return HttpResponse.json<ResponseBody<'createTalent', 201>>(
+      {
+        ...fixtures.talent,
+        ...body.talent,
+        id: '1a2b3c4d-0009-4a00-8000-000000000009',
+        version: 1,
+        owner: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+        consents: [],
+        applications: [],
+      },
+      { status: 201 },
+    );
   }),
 ];

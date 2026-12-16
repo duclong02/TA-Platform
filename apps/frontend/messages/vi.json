@@ -119,7 +119,7 @@
     "name": "Họ tên",
     "headline": "Tiêu đề hồ sơ",
     "phone": "Số điện thoại chính",
-    "email": "Email chính",
+    "email": "Địa chỉ email chính",
     "province": "Tỉnh/thành phố",
     "owner": "Người phụ trách",
     "reviewStatus": "Trạng thái kiểm duyệt",
@@ -130,7 +130,8 @@
     "pageOf": "Trang {page} trên {pages}",
     "previous": "Trang trước",
     "next": "Trang kế tiếp",
-    "pagination": "Các trang danh sách {talentLower}"
+    "pagination": "Các trang danh sách {talentLower}",
+    "create": "Thêm {talentLower}"
   },
   "terms": {
     "talents": "Ứng viên",
@@ -331,5 +332,29 @@
     "codeRule": "Mã mới gồm chữ in hoa, chữ số và dấu _, bắt đầu bằng chữ cái (ví dụ NEW_VALUE).",
     "codeDuplicate": "Mỗi mã chỉ được xuất hiện một lần.",
     "reload": "Tải lại danh mục"
+  },
+  "createTalent": {
+    "title": "Thêm {talentLower}",
+    "consentSource": "Nguồn đồng ý",
+    "evidenceNote": "Ghi chú về sự đồng ý (không bắt buộc)",
+    "province": "Tỉnh/thành phố",
+    "save": "Lưu {talentLower}",
+    "decideFirst": "Chọn \"Giữ riêng\" hoặc \"Gộp\" ở trên để tiếp tục."
+  },
+  "duplicates": {
+    "title": "{count, plural, other {# hồ sơ có thể bị trùng}}",
+    "intro": "Số điện thoại hoặc email trùng với các hồ sơ dưới đây. Chưa có gì được lưu: hãy giữ hồ sơ mới riêng, hoặc gộp vào một hồ sơ trong số đó.",
+    "matches": "Các hồ sơ trùng",
+    "matchedOn": "Trùng theo: {values}",
+    "types": {
+      "phone": "điện thoại",
+      "email": "thư điện tử"
+    },
+    "takeFields": "Các trường lấy từ dữ liệu mới khi gộp",
+    "keepSeparate": "Giữ riêng",
+    "merge": "Gộp vào hồ sơ đã chọn",
+    "chooseTarget": "Chọn hồ sơ để gộp vào",
+    "targetMissing": "Hãy chọn hồ sơ để gộp vào.",
+    "targetNotAMatch": "Hồ sơ đã chọn không còn nằm trong danh sách có thể trùng. Hãy chọn lại."
   }
 }

@@ -139,7 +139,7 @@ function ListEditor({
   return (
     <form
       className="profile-group admin-list"
-      data-testid={`list-${kind}`}
+      data-testid={`value-list-${kind}`}
       aria-labelledby={headingId}
       onSubmit={(e) => void submit(e)}
     >
@@ -157,7 +157,7 @@ function ListEditor({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r._key} data-testid="list-value" data-code={r.code}>
+              <tr key={r._key} data-testid="value-row" data-code={r.code}>
                 <td>
                   {r.isNew ? (
                     <input
@@ -214,7 +214,7 @@ function ListEditor({
                   ) : (
                     <button
                       type="button"
-                      data-testid="value-remove"
+                      data-testid="value-delete"
                       aria-label={t('removeFor', { code: r.code || '…' })}
                       onClick={() => {
                         setSaved(false);
@@ -283,7 +283,7 @@ function ListEditor({
         <button
           type="submit"
           className="button-primary"
-          data-testid="list-save"
+          data-testid="value-list-save"
           disabled={busy || !valid}
         >
           {busy ? t('saving') : t('save')}

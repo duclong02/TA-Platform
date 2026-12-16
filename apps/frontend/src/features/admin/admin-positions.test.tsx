@@ -37,7 +37,7 @@ function renderPage(session: typeof asAdmin | typeof asRecruiter = asAdmin) {
 const rowFor = (title: string) =>
   screen
     .getAllByTestId('position-row')
-    .find((r) => within(r).getByTestId('position-title').textContent === title)!;
+    .find((r) => within(r).getByTestId('position-row-title').textContent === title)!;
 const puts = () => calls.filter((c) => c.method === 'PUT');
 const pickerOptions = () =>
   within(screen.getByLabelText('Position'))
@@ -49,12 +49,18 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
     renderPage();
     await screen.findByTestId('positions-table');
     expect(screen.getAllByTestId('position-row')).toHaveLength(3);
+    expect(
+      screen
+        .getAllByTestId('position-row')
+        .map((r) => r.getAttribute('data-position-id'))
+        .sort(),
+    ).toEqual(fixtures.positions.items.map((p) => p.id).sort());
     const free = rowFor('Quản lý kho vận');
-    expect(within(free).getByTestId('position-department').textContent).toBe(
+    expect(within(free).getByTestId('position-row-department').textContent).toBe(
       'No department (free title)',
     );
     expect(
-      within(rowFor('Chuyên viên cao cấp Kế toán quản trị')).getByTestId('position-level')
+      within(rowFor('Chuyên viên cao cấp Kế toán quản trị')).getByTestId('position-row-level')
         .textContent,
     ).toBe('CVCC Chuyên viên cao cấp');
     expect(calls.filter((c) => c.path === '/api/v1/positions')).toHaveLength(1);
@@ -69,7 +75,7 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
     fireEvent.change(within(form).getByLabelText('Title'), {
       target: { value: '  Quản lý cửa hàng ' },
     });
-    fireEvent.click(within(form).getByTestId('position-submit'));
+    fireEvent.click(within(form).getByTestId('position-save'));
     expect((await screen.findByTestId('position-saved')).textContent).toBe(
       'Saved: Quản lý cửa hàng.',
     );
@@ -98,7 +104,7 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
       target: { value: 'Nhân viên Kinh doanh' },
     });
     fireEvent.change(within(form).getByLabelText('Department'), { target: { value: '' } });
-    fireEvent.click(within(form).getByTestId('position-submit'));
+    fireEvent.click(within(form).getByTestId('position-save'));
     await screen.findByTestId('position-saved');
     expect(puts()).toEqual([
       {
@@ -108,7 +114,7 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
       },
     ]);
     expect(
-      within(rowFor('Nhân viên Kinh doanh')).getByTestId('position-department').textContent,
+      within(rowFor('Nhân viên Kinh doanh')).getByTestId('position-row-department').textContent,
     ).toBe('No department (free title)');
   });
 
@@ -129,7 +135,7 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
     renderPage();
     await screen.findByTestId('positions-table');
     fireEvent.click(within(screen.getAllByTestId('position-row')[0]!).getByTestId('position-edit'));
-    fireEvent.click(screen.getByTestId('position-submit'));
+    fireEvent.click(screen.getByTestId('position-save'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Someone else changed this.');
     fireEvent.click(within(alert).getByRole('button', { name: 'Reload the positions' }));
@@ -144,7 +150,7 @@ describe('positions page (FE-030 AC1 Admin, INT-010.2)', () => {
     renderPage();
     await screen.findByTestId('positions-table');
     fireEvent.click(screen.getByTestId('position-add'));
-    const submit = screen.getByTestId('position-submit') as HTMLButtonElement;
+    const submit = screen.getByTestId('position-save') as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Level'), { target: { value: 'NV' } });
     expect(submit.disabled).toBe(true);

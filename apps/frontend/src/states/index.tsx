@@ -16,10 +16,18 @@ export function Loading({ label }: { label?: string }) {
   );
 }
 
-export function Empty({ message, action }: { message?: string; action?: ReactNode }) {
+export function Empty({
+  message,
+  action,
+  testId,
+}: {
+  message?: string;
+  action?: ReactNode;
+  testId?: string;
+}) {
   const t = useTranslations('states');
   return (
-    <div className="state state-empty">
+    <div className="state state-empty" data-testid={testId}>
       <p>{message ?? t('empty')}</p>
       {action}
     </div>

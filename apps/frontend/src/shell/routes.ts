@@ -8,6 +8,8 @@ export const HOME_PATH = '/';
 export const HEALTH_PATH = '/health';
 /** FE-010: the talent list and search (search text never in the URL, TC-126). */
 export const TALENTS_PATH = '/talents';
+/** FE-012: create a talent by hand (T-029). */
+export const TALENT_NEW_PATH = '/talents/new';
 /** FE-011: one talent, `?id=<uuid>` (ADR-0003). */
 export const TALENT_VIEW_PATH = '/talents/view';
 /** FE-003: Admin-only user management (BR-002). */
