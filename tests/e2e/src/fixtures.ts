@@ -87,8 +87,9 @@ interface Fixtures {
   flowRecorder: FlowRecorder;
   flowStep: FlowStepFn;
   /**
-   * Boots the app on `path` inside flowStep('INT-012.1'). Default: waits for network idle (use
-   * for pages without data calls of their own, e.g. `/`, `/sign-in`). `untilSession`: returns the
+   * Boots the app on `path` inside flowStep('INT-012.1'). Default: waits for the getCurrentSession
+   * answer (not on /sign-in pages, which make no call) and network idle; use for pages without
+   * data calls of their own, e.g. `/`. `untilSession`: returns the
    * getCurrentSession response as soon as it arrives (deep links to pages that load data).
    */
   openApp: (path?: string, opts?: { untilSession?: boolean }) => Promise<Response | undefined>;
@@ -153,9 +154,16 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
           await page.goto(path, { waitUntil: 'commit' });
           return session;
         }
+        // Every page but the sign-in pages asks for the session once on load (T-018). Network idle
+        // alone can come before the app has started that call, which would then land in the next
+        // step's window, so the window also waits for the answer.
+        const session = path.startsWith('/sign-in')
+          ? undefined
+          : page.waitForResponse(isResponse('GET', `${API}/auth/sessions/current`));
         await page.goto(path);
+        const answer = await session;
         await page.waitForLoadState('networkidle');
-        return undefined;
+        return answer;
       }),
     );
   },
