@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 // Typed, validated configuration (T-061). One place reads process.env; everything else gets AppConfig.
 // Errors name the setting and never print its value, so a mistyped secret-like value is not leaked.
 
@@ -14,6 +17,10 @@ export type Role = (typeof ROLES)[number];
 /** T-016: `resend` sends for real (ADR-0006); `capture` keeps mail for tests (local/CI only). */
 export const EMAIL_ADAPTERS = ['resend', 'capture'] as const;
 export type EmailAdapter = (typeof EMAIL_ADAPTERS)[number];
+
+/** T-033: `r2` in staging/production (ADR-0005); `local` = the on-disk stand-in (local/ci only). */
+export const STORAGE_ADAPTERS = ['r2', 'local'] as const;
+export type StorageAdapter = (typeof STORAGE_ADAPTERS)[number];
 
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -60,6 +67,16 @@ export interface AppConfig {
   runApiBaseUrl: string;
   /** Unset = the real R2 endpoint derived from the account (set by the storage task). */
   storageEndpoint: string | undefined;
+  /** T-033. Default local in local/ci, r2 in staging/production; local is refused there. */
+  storageAdapter: StorageAdapter;
+  /** The environment's private CV bucket (ADR-0005 `tahub-<env>-cv`). Required for r2 in staging/production. */
+  storageBucket: string;
+  /** R2 account id (32 hex); the S3 endpoint is https://<id>.r2.cloudflarestorage.com unless STORAGE_ENDPOINT is set. */
+  r2AccountId: string | undefined;
+  /** local adapter: directory holding the bucket (shared by an api and a worker process). */
+  storageLocalDir: string;
+  /** local adapter: origin written into presigned URLs (the backend's own origin by default). */
+  storagePublicOrigin: string;
   neonApiBaseUrl: string;
   /**
    * Decision #24: database pool settings for PrismaPg. min 0 and a short idle timeout let idle
@@ -165,6 +182,69 @@ function levels(env: Env, key: string, fallback: number[]): number[] {
 }
 
 const GIB = 1024 ** 3;
+
+function storageSettings(
+  env: Env,
+  isProtected: boolean,
+  appEnv: AppEnv,
+  port: number,
+): Pick<
+  AppConfig,
+  | 'storageEndpoint'
+  | 'storageAdapter'
+  | 'storageBucket'
+  | 'r2AccountId'
+  | 'storageLocalDir'
+  | 'storagePublicOrigin'
+> {
+  const storageAdapter = oneOf(
+    env,
+    'STORAGE_ADAPTER',
+    STORAGE_ADAPTERS,
+    isProtected ? 'r2' : 'local',
+  );
+  if (isProtected && storageAdapter === 'local') {
+    throw new ConfigError('STORAGE_ADAPTER', `local must not be used when APP_ENV is ${appEnv}`);
+  }
+  const storageEndpoint = url(env, 'STORAGE_ENDPOINT', undefined);
+  const r2AccountId = raw(env, 'R2_ACCOUNT_ID');
+  if (r2AccountId !== undefined && !/^[0-9a-f]{32}$/.test(r2AccountId)) {
+    throw new ConfigError('R2_ACCOUNT_ID', 'must be 32 lower-case hex characters');
+  }
+  if (storageAdapter === 'r2' && r2AccountId === undefined && storageEndpoint === undefined) {
+    throw new ConfigError(
+      'R2_ACCOUNT_ID',
+      'is required when STORAGE_ADAPTER is r2 (or set STORAGE_ENDPOINT)',
+    );
+  }
+  const bucket = raw(env, 'STORAGE_BUCKET');
+  if (bucket === undefined && isProtected) {
+    throw new ConfigError('STORAGE_BUCKET', `is required when APP_ENV is ${appEnv}`);
+  }
+  const storageBucket = bucket ?? 'tahub-local-cv';
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(storageBucket)) {
+    throw new ConfigError('STORAGE_BUCKET', 'must be a bucket name (3-63 of a-z, 0-9, -)');
+  }
+  const storagePublicOrigin = url(
+    env,
+    'STORAGE_PUBLIC_ORIGIN',
+    `http://127.0.0.1:${port}`,
+  ) as string;
+  if (new URL(storagePublicOrigin).origin !== storagePublicOrigin) {
+    throw new ConfigError(
+      'STORAGE_PUBLIC_ORIGIN',
+      'must be an origin (scheme://host[:port], no path)',
+    );
+  }
+  return {
+    storageEndpoint,
+    storageAdapter,
+    storageBucket,
+    r2AccountId,
+    storageLocalDir: raw(env, 'STORAGE_LOCAL_DIR') ?? join(tmpdir(), 'tahub-storage'),
+    storagePublicOrigin,
+  };
+}
 
 /** `Name <local@domain>` or `local@domain`; no CR/LF, quotes or angle brackets in the name (header injection). */
 const EMAIL_FROM = /^(?:[^\r\n<>"]{1,100} )?<?[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}>?$/;
@@ -319,10 +399,11 @@ export function loadConfig(env: Env = process.env): AppConfig {
   }
 
   const role = oneOf(env, 'ROLE', ROLES, 'api');
+  const port = int(env, 'PORT', 8080, 1, 65535);
   const config: AppConfig = {
     appEnv,
     role,
-    port: int(env, 'PORT', 8080, 1, 65535),
+    port,
     frontendOrigin,
     gitSha,
     secretsFile,
@@ -333,7 +414,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
     ...emailSettings(env, isProtected, appEnv, role),
     ...userSettings(env),
-    storageEndpoint: url(env, 'STORAGE_ENDPOINT', undefined),
+    ...storageSettings(env, isProtected, appEnv, port),
     neonApiBaseUrl: url(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2') as string,
     dbPoolMin: int(env, 'DB_POOL_MIN', 0, 0, 10),
     dbPoolIdleTimeoutMs: int(env, 'DB_POOL_IDLE_TIMEOUT_MS', 10_000, 1_000, 10_000),

@@ -69,6 +69,9 @@ describe('email configuration', () => {
     APP_ENV: 'staging',
     FRONTEND_ORIGIN: 'https://app.example.test',
     SECRETS_FILE: '/s',
+    // T-033: R2 storage settings, required in staging/production.
+    R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+    STORAGE_BUCKET: 'tahub-stg-cv',
   };
 
   it('local/ci default to capture with a synthetic sender', () => {

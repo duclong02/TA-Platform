@@ -13,6 +13,7 @@ import { ConfigModule } from './config/config.module.js';
 import { NO_SECRETS, type AppSecrets } from './config/secrets.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { DatabaseModule } from './database/database.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
@@ -76,6 +77,7 @@ export class AppModule {
         CoreModule.forRoot(config, options),
         ClockModule.forRoot(config),
         DatabaseModule.forRoot(config, options.secrets ?? NO_SECRETS),
+        StorageModule.forRoot(config, options.secrets ?? NO_SECRETS),
         TestHooksModule.forRoot(config),
         ...featureModules(config, options.secrets ?? NO_SECRETS),
       ],
