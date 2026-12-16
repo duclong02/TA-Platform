@@ -43,7 +43,7 @@ Statement: Store talents with: full name, headline, summary, birth date (+ preci
 - **consents**: purpose (`recruitment`), source (`job_portal` | `email` | `form` | `other`), granted date, withdrawn date, evidence note (Q-036, data-discovery §4)
 - applications: position, applied date, channel, status, CV file
 
-Application **status** values: New, Not decided, Not suitable, Interview, Offer, Hired, Withdrawn. **Channel** values: Facebook, Chợ Tốt, TikTok, LinkedIn, Referral, Job portal, Other. Admins can edit both lists (Q-043). Each value has a Vietnamese and an English label; a value already in use can be renamed or hidden but not deleted (Default (Agent 1)). Provinces: seeded with the official post-2025 list (Q-043).
+Application **status** values: New, Not decided, Not suitable, Interview, Offer, Hired, Withdrawn. **Channel** values: Facebook, Chợ Tốt, TikTok, LinkedIn, Referral, Job portal, Other. Admins can edit both lists (Q-043). Each value has a Vietnamese and an English label; a value already in use can be renamed or hidden but not deleted (Default (Agent 1)). Provinces: seeded with the official post-2025 list (Q-043). The default status **New** can be renamed but never removed or hidden (CTO decision #25; the API answers 409 VALUE_IN_USE).
 
 **Consent rules** (Q-036; details Default (Agent 1)):
 - Approving an upload, or creating a talent manually, records a consent with the chosen source (default "Job portal"), and sets consent status `given`.

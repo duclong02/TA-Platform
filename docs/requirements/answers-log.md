@@ -270,3 +270,18 @@ Chosen option: A (contracts/openapi.yaml frozen as 1.0.0; later changes go throu
 ## Q-060 How to start building (accounts)   (batch 11, asked 2026-12-12)
 Answer: "Local first (Recommended)"
 Chosen option: A (agents build and test M1.0–M1.2 locally with Docker, local Postgres and storage/email stubs; the user creates GitHub, Google Cloud, Cloudflare, Neon and Resend accounts in parallel from a checklist)
+
+## Q-061 Legacy 11-digit mobile prefixes   (batch 12, asked 2026-12-16)
+Answer: "Use standard table (Recommended)"
+Chosen option: the 2018 conversion table (0162-0169→032-039; 0120→070, 0121→079, 0122→077, 0126→076, 0128→078; 0123→083, 0124→084, 0125→085, 0127→081, 0129→082; 0186→056, 0188→058, 0199→059)
+
+## Q-062 Landline and foreign phone numbers   (batch 12, asked 2026-12-16)
+Answer: "Keep, don't match (Recommended)"
+Chosen option: stored as entered (trimmed, NFC); not normalised; not used for duplicate detection or phone search
+
+## Q-063 Vietnamese status labels   (batch 12, asked 2026-12-16)
+Answer: "Keep these (Recommended)"
+Chosen option: Mới ứng tuyển, Chưa quyết định, Không phù hợp, Phỏng vấn, Mời nhận việc, Đã tuyển, Rút hồ sơ (Admins can rename later)
+
+## Q-064 Vietnamese term for "Talent"   (batch 12, asked 2026-12-16)
+Answer: "Ứng viên"

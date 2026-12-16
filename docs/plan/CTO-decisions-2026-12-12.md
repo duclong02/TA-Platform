@@ -22,3 +22,15 @@ Marked "Default (CTO)" in the requirements. The user can change them at the M1.1
 | # | Question | Decision | Where |
 |---|---|---|---|
 | 21 | 7-day boundary of BE-045 AC4: ">7 days" or "≥7 days"? May there be 8 files? | Strict reading: a dump that is 7 days old or older is deleted, and there are never more than 7 dumps. ADR-0012 must match | BE-045 AC4, TC-151(c) |
+
+## Build decisions (M1.1–M1.2)
+
+| # | Question | Decision | Where |
+|---|---|---|---|
+| 22 | TC-014: invitation email cannot be sent | Keep the invited user; inviteUser answers 503 SERVICE_UNAVAILABLE (Retry-After 60, retryable); a retry gets 409 EMAIL_ALREADY_EXISTS; the UI says the user was added without email and does not auto-retry | T-014, T-019 |
+| 23 | TC-109: per-IP limit on confirm attempts | None in M1: the contract has no 429 on confirmSignInLink and the TA team shares one office IP; protection is 256-bit single-use hashed tokens with 1 h expiry | T-015, TEST_PLAN TC-109 |
+| 24 | Idle DB connections vs Neon suspend | Pool min 0, idle timeout 10 s, explicit in config | T-006 follow-up |
+| 25 | Can the default status NEW be removed or hidden? | No: it can be renamed only; updateValueList answers 409 VALUE_IN_USE with codes ["NEW"]; the UI offers no delete/hide for it | backend.md, T-026, T-030 |
+| 26 | Workflow graph: a once-per-session cached ambient call missing from a later step | Satisfied if the same test already observed it in an earlier step; still missing otherwise | WORKFLOW-GRAPH.md §6 |
+
+User answers on 2026-12-16 (answers-log Q-061..Q-064): standard 2018 mobile prefix table; landline and foreign numbers kept as entered, not used for matching or phone search; Vietnamese status/channel labels kept as seeded; "Talent" is "Ứng viên" in Vietnamese.
