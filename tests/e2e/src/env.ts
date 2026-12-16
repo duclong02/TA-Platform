@@ -76,7 +76,9 @@ export const MAILPIT_URL = str(
 export const MAILPIT_SMTP_URL = str('E2E_MAILPIT_SMTP_URL', 'smtp://127.0.0.1:1025');
 
 /** Origins pages may call besides the app origin: signed storage URLs only (TC-018). Comma list. */
-export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', '')
+// Default: the backend origin, where the local storage stand-in of M1.3 is expected to serve its
+// signed URLs (request to the CTO, T-033). Requests there must still carry no cookie (TC-018).
+export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', BACKEND_ORIGIN)
   .split(',')
   .map((s) => s.trim())
   .filter((s) => s !== '');

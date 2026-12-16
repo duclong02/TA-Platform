@@ -9,3 +9,4 @@ export {
   type E2eTalentInput,
   type E2eTalentSet,
 } from './e2e-talents.ts';
+export { exeAsPdf, oversizedPdf, pageJpegs, uniquePdf, zipFile } from './e2e-files.ts';

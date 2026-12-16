@@ -39,6 +39,7 @@ export const PATHS = {
   talentNew: '/talents/new',
   positions: '/admin/positions',
   lists: '/admin/lists',
+  upload: '/upload',
 } as const;
 
 const both = (key: string): RegExp =>
