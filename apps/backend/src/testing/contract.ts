@@ -21,6 +21,38 @@ export function contractEnum(schema: string): string[] {
   return values;
 }
 
+type ContractComponents = { schemas: Record<string, Record<string, unknown>> } & Record<
+  string,
+  unknown
+>;
+
+/**
+ * Contract gap (change request T-024-CR1): `Talent` is `allOf: [TalentInput, {...}]` and
+ * TalentInput has `additionalProperties: false`, so under JSON Schema every Talent (it has `id`,
+ * `version`, ...) is invalid. For response checks, a schema used as an allOf base is inlined
+ * without its `additionalProperties`; every other rule of it still applies.
+ */
+function openAllOfBases(components: ContractComponents): ContractComponents {
+  const schemas = { ...components.schemas };
+  for (const [name, s] of Object.entries(schemas)) {
+    if (!Array.isArray(s.allOf)) continue;
+    schemas[name] = {
+      ...s,
+      allOf: (s.allOf as Record<string, unknown>[]).map((part) => {
+        const ref = typeof part.$ref === 'string' ? part.$ref : undefined;
+        const base = ref?.startsWith('#/components/schemas/')
+          ? components.schemas[ref.slice('#/components/schemas/'.length)]
+          : undefined;
+        if (base?.additionalProperties !== false) return part;
+        const open = { ...base };
+        delete open.additionalProperties;
+        return open;
+      }),
+    };
+  }
+  return { ...components, schemas };
+}
+
 /**
  * The contract validator, with the $refs inside inline response schemas (e.g. the `allOf` of
  * PageMeta + items of listUsers / listPositions) made absolute, so that they resolve: the shared
@@ -49,7 +81,11 @@ export function createResponseValidator(): ReturnType<typeof createValidator> {
     }
     return out;
   };
-  const fixed = { ...doc, paths: absolute(doc.paths, 'outside') };
+  const fixed = {
+    ...doc,
+    paths: absolute(doc.paths, 'outside'),
+    components: openAllOfBases(doc.components as ContractComponents),
+  };
   const shared = createValidator(fixed);
   return {
     schema: shared.schema,

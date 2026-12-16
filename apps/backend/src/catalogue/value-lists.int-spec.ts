@@ -209,6 +209,30 @@ describe('updateValueList (INT-010.3, BE-010 AC5, TC-025)', () => {
     expect(res.body.values.find((v: Item) => v.code === 'OTHER').hidden).toBe(true);
   });
 
+  it('decision #25: NEW can be renamed, but removing or hiding it is 409 VALUE_IN_USE ["NEW"]', async () => {
+    const cur = (await getLists(admin)).body.status;
+    const without = asInput(cur.values).filter((v) => v.code !== 'NEW');
+    const removed = await putList('status', { version: cur.version, values: without });
+    expect(removed.status).toBe(409);
+    expectContract('updateValueList', 409, removed.body);
+    expect(removed.body).toMatchObject({ code: 'VALUE_IN_USE', details: { codes: ['NEW'] } });
+    const hidden = asInput(cur.values).map((v) => (v.code === 'NEW' ? { ...v, hidden: true } : v));
+    const hid = await putList('status', { version: cur.version, values: hidden });
+    expect(hid.status).toBe(409);
+    expect(hid.body.details.codes).toEqual(['NEW']);
+    expect((await getLists()).body.status.version).toBe(cur.version);
+    const renamed = asInput(cur.values).map((v) =>
+      v.code === 'NEW' ? { ...v, label_vi: 'Mới', label_en: 'New (renamed)' } : v,
+    );
+    const ok = await putList('status', { version: cur.version, values: renamed });
+    expect(ok.status).toBe(200);
+    expect(ok.body.values.find((v: Item) => v.code === 'NEW')).toMatchObject({
+      label_vi: 'Mới',
+      label_en: 'New (renamed)',
+      hidden: false,
+    });
+  });
+
   it('a stale version is 409 VERSION_CONFLICT with who and when', async () => {
     const cur = (await getLists(admin)).body.status;
     const res = await putList('status', { version: cur.version - 1, values: asInput(cur.values) });
