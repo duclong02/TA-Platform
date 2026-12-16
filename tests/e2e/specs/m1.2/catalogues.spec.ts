@@ -105,7 +105,8 @@ test.describe('INT-010 positions and value lists', { tag: ['@M1.2', '@INT-010'] 
       await saveList(page, flowStep, t, 'status', async () => {
         await t.navLists.click();
         await expect(t.valueList('status')).toBeVisible();
-        // A value in use (NEW: the seeded applications use it) cannot be deleted.
+        // NEW can never be removed (CTO decision #25: the default status, whether or not an
+        // application uses it yet); values in use cannot be deleted either (FE-040 AC1).
         const del = t.valueRow('status', 'NEW').getByTestId('value-delete');
         if ((await del.count()) > 0) await expect(del).toBeDisabled();
         await t.valueList('status').getByTestId('value-add').click();
@@ -142,7 +143,12 @@ test.describe('INT-010 positions and value lists', { tag: ['@M1.2', '@INT-010'] 
         expect((await provinces).status()).toBe(200);
         await page.waitForLoadState('networkidle');
       });
-      await t.add('applications').click();
+      // The position picker loads listPositions lazily (INT-010.1), so the row is added in that window.
+      await flowStep('INT-010.1', async () => {
+        const res = page.waitForResponse(isResponse('GET', PATH.positions));
+        await t.add('applications').click();
+        expect((await res).status()).toBe(200);
+      });
       const app = t.items('applications').last();
       expect(
         await optionValues(app.getByTestId('picker-status')),
@@ -184,11 +190,15 @@ test.describe('INT-010 positions and value lists', { tag: ['@M1.2', '@INT-010'] 
     await expect(t.navLists).toHaveCount(0);
     await openTalentList(page, flowStep, t);
     // INT-010.1 in its own window: the form with a position picker opens.
+    // The create form loads positions only when a position picker appears (T-031: the
+    // applications group starts empty and the picker loads lazily), so the window opens on the form
+    // and the listPositions answer is awaited after adding an application.
     await flowStep('INT-010.1', async () => {
-      const res = page.waitForResponse(isResponse('GET', PATH.positions));
       await t.createTalent.click();
-      expect((await res).status()).toBe(200);
+      await expect(t.fullName).toBeVisible();
+      const res = page.waitForResponse(isResponse('GET', PATH.positions));
       await t.add('applications').click();
+      expect((await res).status()).toBe(200);
       const picker = t.items('applications').last().getByTestId('picker-position');
       await expect(picker).toBeEnabled();
       expect((await optionValues(picker)).filter((v) => v !== '').length).toBeGreaterThan(0);
@@ -234,17 +244,27 @@ test.describe('INT-010 positions and value lists', { tag: ['@M1.2', '@INT-010'] 
 
     await openApp(PATHS.home);
     await openTalentList(page, flowStep, t);
-    // (a) the first form of the session: both lists in INT-010.0's window.
+    // (a) the first form of the session: listValueLists in INT-010.0's window. listProvinces may
+    // already be loaded: the list shows province names from the same app-session cache (T-027,
+    // FE-010 AC1); then it is not asked again here.
+    await page.waitForLoadState('networkidle');
+    const provincesBefore = provinceCalls.count();
+    expect(listCalls.count(), 'no value lists before a form opens').toBe(0);
     await flowStep('INT-010.0', async () => {
       const lists = page.waitForResponse(isResponse('GET', PATH.valueLists));
-      const provinces = page.waitForResponse(isResponse('GET', PATH.provinces));
+      const provinces =
+        provincesBefore === 0 ? page.waitForResponse(isResponse('GET', PATH.provinces)) : undefined;
       await t.createTalent.click();
       expect((await lists).status()).toBe(200);
-      expect((await provinces).status()).toBe(200);
+      if (provinces) expect((await provinces).status()).toBe(200);
       await page.waitForLoadState('networkidle');
     });
     const NEW = seeded.catalogues.lists.status.values.find((v) => v.code === 'NEW');
-    await t.add('applications').click();
+    await flowStep('INT-010.1', async () => {
+      const res = page.waitForResponse(isResponse('GET', PATH.positions));
+      await t.add('applications').click();
+      expect((await res).status()).toBe(200);
+    });
     const app = t.items('applications').last();
     if (NEW) expect(await optionLabels(app.getByTestId('picker-status'))).toContain(NEW.label_vi);
     const provinces = (await optionValues(t.provincePicker)).filter((v) => v !== '');

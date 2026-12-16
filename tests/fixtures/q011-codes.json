@@ -1,0 +1,28 @@
+{
+  "$comment": "TC-043 / BE-020 AC1: position level and department codes with their meanings, transcribed from docs/requirements/answers-log.md Q-011 (answer \"All correct\", option A), in the order of the question. Exact spelling: ATLĐ with Đ (NFC), C&B, KY SU with a space. Catalogue data only, no personal data. Owner: Agent 4 (test-planner); changes need the CTO's review against the answers log.",
+  "source": "answers-log Q-011",
+  "levels": [
+    { "code": "CV", "meaning": "Chuyên viên" },
+    { "code": "CVCC", "meaning": "Chuyên viên cao cấp" },
+    { "code": "NV", "meaning": "Nhân viên" },
+    { "code": "GS", "meaning": "Giám sát" },
+    { "code": "QL", "meaning": "Quản lý" },
+    { "code": "QLN", "meaning": "Quản lý nhóm" },
+    { "code": "KY SU", "meaning": "Kỹ sư" }
+  ],
+  "departments": [
+    { "code": "KHNVL", "meaning": "Kế hoạch nguyên vật liệu" },
+    { "code": "KHNLSX", "meaning": "Kế hoạch năng lực sản xuất" },
+    { "code": "KHDN", "meaning": "Khách hàng doanh nghiệp" },
+    { "code": "KDTT", "meaning": "Kinh doanh trực tuyến" },
+    { "code": "KDS", "meaning": "Kinh doanh sỉ" },
+    { "code": "KTQT", "meaning": "Kế toán quản trị" },
+    { "code": "KTSX", "meaning": "Kỹ thuật sản xuất" },
+    { "code": "C&B", "meaning": "Lương thưởng phúc lợi" },
+    { "code": "ATMT", "meaning": "An toàn môi trường" },
+    { "code": "ATLĐ", "meaning": "An toàn lao động" },
+    { "code": "XLDL", "meaning": "Xử lý dữ liệu" },
+    { "code": "KCS", "meaning": "Kiểm tra chất lượng sản phẩm" },
+    { "code": "TK3D", "meaning": "Thiết kế 3D" }
+  ]
+}

@@ -88,6 +88,7 @@ function backend(): void {
       ENABLE_TEST_HOOKS: 'true',
       // T-014: the first Admin (synthetic, @example.test). The only active Admin of the run.
       ADMIN_BOOTSTRAP_EMAIL: BOOTSTRAP_ADMIN.email,
+      ADMIN_BOOTSTRAP_NAME: BOOTSTRAP_ADMIN.displayName,
       // See E2E_RATE_LIMIT_* in src/env.ts: the real limits are integration TCs (TC-011, TC-012).
       RATE_LIMIT_EMAIL_PER_HOUR: E2E_RATE_LIMIT_EMAIL_PER_HOUR,
       RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,

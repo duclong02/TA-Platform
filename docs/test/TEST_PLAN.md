@@ -734,7 +734,7 @@ Covers: BE-020/AC1, BR-011
 Level: integration · Priority: P1
 Given the seed and the fixture `tests/fixtures/q011-codes.json` transcribed from answers-log Q-011 (7 level codes, 13 department codes, meanings in Vietnamese). When compared. Then every code and meaning is present, with exact spelling including `ATLĐ` (with Đ), `C&B`, `KY SU`; no extra code unless added by an Admin.
 Expected: the fixture is the one reviewed by the CTO against the answers log.
-Automated in: (filled during build)
+Automated in: expected codes in tests/fixtures/q011-codes.json (checked against answers-log Q-011 when written); the comparison is apps/backend/src/talents/seeds.int-spec.ts (T-022), to read the fixture instead of its inline copy (request to the backend).
 
 TC-044 Position without a department code and with a free title
 Covers: BE-020/AC2, FE-030/AC1
