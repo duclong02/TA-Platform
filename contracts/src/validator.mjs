@@ -41,6 +41,33 @@ export function createValidator(doc = loadOpenApi()) {
     return cur;
   };
 
+  // Inline response schemas (e.g. allOf of PageMeta + items) carry `#/components/...` refs that
+  // are relative to the OpenAPI document, not to the inline schema: make them absolute against the
+  // root. Compiled once per operation and status, so the same response can be checked many times.
+  const absolute = (node) => {
+    if (Array.isArray(node)) return node.map(absolute);
+    if (node === null || typeof node !== 'object') return node;
+    const out = {};
+    for (const [k, v] of Object.entries(node)) {
+      out[k] =
+        k === '$ref' && typeof v === 'string' && v.startsWith('#/') ? `${root}${v}` : absolute(v);
+    }
+    return out;
+  };
+  const responseCache = new Map();
+  const compileResponse = (operationId, status, schema) => {
+    const key = `${operationId} ${status}`;
+    if (!responseCache.has(key)) {
+      responseCache.set(
+        key,
+        schema.$ref
+          ? compile(schema.$ref)
+          : ajv.compile({ $id: `urn:tahub:op:${operationId}:${status}`, ...absolute(schema) }),
+      );
+    }
+    return responseCache.get(key);
+  };
+
   return {
     schema: (name) => compile(`#/components/schemas/${name}`),
     validateResponse(operationId, status, body) {
@@ -54,11 +81,7 @@ export function createValidator(doc = loadOpenApi()) {
               valid: false,
               errors: [{ message: `no JSON schema for ${operationId} ${status}` }],
             };
-          const validate = ajv.compile(
-            schema.$ref
-              ? { $ref: `${root}${schema.$ref}` }
-              : { $id: `urn:tahub:op:${operationId}:${status}`, ...schema, components: undefined },
-          );
+          const validate = compileResponse(operationId, status, schema);
           const valid = validate(body);
           return { valid, errors: validate.errors ?? [] };
         }
