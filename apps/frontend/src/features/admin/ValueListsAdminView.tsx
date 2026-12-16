@@ -4,6 +4,8 @@
 // are not in use. A value in use can be renamed or hidden but not deleted (no Remove control; the
 // backend answers 409 VALUE_IN_USE as well). A save sends the whole list (`updateValueList`) with
 // the version, and the app-session cache is updated so the pickers follow at once.
+// CTO decision #25: the default status NEW can be renamed but never removed or hidden (no Remove
+// control, the Hidden box is disabled; the backend answers 409 VALUE_IN_USE details.codes ["NEW"]).
 import { useId, useState, type FormEvent } from 'react';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
@@ -23,6 +25,10 @@ type Kind = 'status' | 'channel';
 type Row = ValueListItem & { _key: string; isNew: boolean };
 
 export const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,39}$/;
+/** Decision #25: the default status of a new application. */
+export const DEFAULT_STATUS_CODE = 'NEW';
+const isDefaultStatus = (kind: Kind, r: Row) =>
+  kind === 'status' && !r.isNew && r.code === DEFAULT_STATUS_CODE;
 
 export function ValueListsAdminView({ sleep }: { sleep?: Sleep } = {}) {
   const t = useTranslations('adminLists');
@@ -156,77 +162,90 @@ function ListEditor({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r._key} data-testid="value-row" data-code={r.code}>
-                <td>
-                  {r.isNew ? (
+            {rows.map((r) => {
+              const isDefault = isDefaultStatus(kind, r);
+              return (
+                <tr key={r._key} data-testid="value-row" data-code={r.code}>
+                  <td>
+                    {r.isNew ? (
+                      <input
+                        type="text"
+                        data-testid="value-code"
+                        aria-label={t('code')}
+                        aria-invalid={!CODE_PATTERN.test(r.code) || undefined}
+                        required
+                        maxLength={40}
+                        autoCapitalize="characters"
+                        value={r.code}
+                        onChange={(e) => update(r._key, { code: e.target.value.toUpperCase() })}
+                      />
+                    ) : (
+                      <code>{r.code}</code>
+                    )}
+                  </td>
+                  <td>
                     <input
                       type="text"
-                      data-testid="value-code"
-                      aria-label={t('code')}
-                      aria-invalid={!CODE_PATTERN.test(r.code) || undefined}
+                      data-testid="value-label-vi"
+                      aria-label={t('labelViFor', { code: r.code || '…' })}
                       required
-                      maxLength={40}
-                      autoCapitalize="characters"
-                      value={r.code}
-                      onChange={(e) => update(r._key, { code: e.target.value.toUpperCase() })}
+                      maxLength={100}
+                      value={r.label_vi}
+                      onChange={(e) => update(r._key, { label_vi: e.target.value })}
                     />
-                  ) : (
-                    <code>{r.code}</code>
-                  )}
-                </td>
-                <td>
-                  <input
-                    type="text"
-                    data-testid="value-label-vi"
-                    aria-label={t('labelViFor', { code: r.code || '…' })}
-                    required
-                    maxLength={100}
-                    value={r.label_vi}
-                    onChange={(e) => update(r._key, { label_vi: e.target.value })}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="text"
-                    data-testid="value-label-en"
-                    aria-label={t('labelEnFor', { code: r.code || '…' })}
-                    required
-                    maxLength={100}
-                    value={r.label_en}
-                    onChange={(e) => update(r._key, { label_en: e.target.value })}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="checkbox"
-                    data-testid="value-hidden"
-                    aria-label={t('hideFor', { code: r.code || '…' })}
-                    checked={r.hidden}
-                    onChange={(e) => update(r._key, { hidden: e.target.checked })}
-                  />
-                </td>
-                <td>
-                  {r.inUse ? (
-                    <span className="hint" data-testid="value-in-use">
-                      {t('inUse')}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="value-delete"
-                      aria-label={t('removeFor', { code: r.code || '…' })}
-                      onClick={() => {
-                        setSaved(false);
-                        setRows((rs) => rs.filter((x) => x._key !== r._key));
-                      }}
-                    >
-                      {t('remove')}
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      data-testid="value-label-en"
+                      aria-label={t('labelEnFor', { code: r.code || '…' })}
+                      required
+                      maxLength={100}
+                      value={r.label_en}
+                      onChange={(e) => update(r._key, { label_en: e.target.value })}
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      data-testid="value-hidden"
+                      aria-label={t('hideFor', { code: r.code || '…' })}
+                      checked={r.hidden}
+                      disabled={isDefault}
+                      aria-describedby={isDefault ? `${headingId}-default` : undefined}
+                      onChange={(e) => update(r._key, { hidden: e.target.checked })}
+                    />
+                  </td>
+                  <td>
+                    {isDefault ? (
+                      <span
+                        className="hint"
+                        id={`${headingId}-default`}
+                        data-testid="value-default"
+                      >
+                        {t('defaultStatus')}
+                      </span>
+                    ) : r.inUse ? (
+                      <span className="hint" data-testid="value-in-use">
+                        {t('inUse')}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="value-delete"
+                        aria-label={t('removeFor', { code: r.code || '…' })}
+                        onClick={() => {
+                          setSaved(false);
+                          setRows((rs) => rs.filter((x) => x._key !== r._key));
+                        }}
+                      >
+                        {t('remove')}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
