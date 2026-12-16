@@ -114,6 +114,41 @@ describe('language switch when signed in (INT-011.1)', () => {
     expect(screen.getByTestId('session-language').textContent).toBe('vi');
     expect(document.documentElement.lang).toBe('vi');
   });
+
+  it('a switch made the moment the previous answer lands is not undone, even if its save fails', async () => {
+    let patches = 0;
+    server.use(
+      http.patch(api('/me/preferences'), async ({ request }) => {
+        patches += 1;
+        if (patches > 1) return unavailableResponse();
+        const { language } = (await request.json()) as { language: 'vi' | 'en' };
+        return HttpResponse.json({
+          ...fixtures.session,
+          user: { ...fixtures.session.user, language },
+        });
+      }),
+    );
+    renderShell(signedIn('vi'));
+    const sessionLanguage = screen.getByTestId('session-language');
+    // Switch back in the same task in which the answer to the first switch is committed (before
+    // passive effects run): this was the race behind the flaky "there and back again" test.
+    let switchedBack = false;
+    const observer = new MutationObserver(() => {
+      if (!switchedBack && sessionLanguage.textContent === 'en') {
+        switchedBack = true;
+        switchTo('vi');
+      }
+    });
+    observer.observe(sessionLanguage, { childList: true, characterData: true, subtree: true });
+    switchTo('en');
+    await waitFor(() => expect(preferenceCalls()).toHaveLength(2));
+    observer.disconnect();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(switchedBack).toBe(true);
+    expect(document.documentElement.lang).toBe('vi');
+    expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeTruthy();
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('vi');
+  });
 });
 
 describe('signed out and other devices (FE-001 AC1)', () => {

@@ -580,12 +580,16 @@ export const handlers = [
       const missingInUse = current.values.find(
         (v) => v.inUse && !body.values.some((n) => n.code === v.code),
       );
-      if (missingInUse) {
+      // Decision #25: the default status NEW may be renamed, never removed or hidden.
+      const sentNew = body.values.find((n) => n.code === 'NEW');
+      const defaultTouched = params.kind === 'status' && (!sentNew || sentNew.hidden === true);
+      if (missingInUse || defaultTouched) {
         return HttpResponse.json(
           {
             code: 'VALUE_IN_USE',
             message_vi: 'Giá trị đang được dùng.',
             message_en: 'This value is in use.',
+            ...(defaultTouched ? { details: { codes: ['NEW'] } } : {}),
           },
           { status: 409 },
         );

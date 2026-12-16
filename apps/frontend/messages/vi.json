@@ -323,6 +323,7 @@
     "hideFor": "Ẩn {code}",
     "actions": "Thao tác",
     "inUse": "Đang dùng: có thể ẩn, không thể xóa",
+    "defaultStatus": "Trạng thái mặc định: có thể đổi tên, không thể xóa hoặc ẩn",
     "remove": "Xóa",
     "removeFor": "Xóa {code}",
     "addValue": "Thêm giá trị",

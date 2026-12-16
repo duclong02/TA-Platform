@@ -169,10 +169,13 @@ describe('Recruiters (BR-002)', () => {
     expect(document.querySelector('nav a[href="/admin/positions"]')).toBeNull();
   });
 
-  it('Admins have the menu item', () => {
+  it('Admins have the menu item', async () => {
     renderPage();
     expect(screen.getByRole('link', { name: 'Positions' }).getAttribute('href')).toBe(
       '/admin/positions',
     );
+    // Let the positions load finish here, so it is not counted by the next test.
+    await screen.findByTestId('positions-table');
+    await waitFor(() => expect(positionsCache.getState().status).toBe('success'));
   });
 });

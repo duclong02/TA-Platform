@@ -3,7 +3,15 @@
 // next-intl plugin or middleware (static export, ADR-0003). The locale lives in app state:
 // signed-in -> account language; before sign-in -> localStorage -> `vi` (FE-001 AC1).
 import { NextIntlClientProvider } from 'next-intl';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import vi from '../../messages/vi.json';
 import en from '../../messages/en.json';
 
@@ -81,7 +89,11 @@ export function LocaleProvider({
   // The static HTML is rendered in the default locale; the stored choice is applied after mount.
   const [locale, setLocaleState] = useState<Locale>(initialLocale ?? DEFAULT_LOCALE);
 
-  useEffect(() => {
+  // A layout effect, not a passive one: the account language is applied in the same commit as the
+  // session change. A passive effect could run after a switch the user made in between and undo
+  // it (switch to en, its answer commits, switch back to vi before the effect ran -> stuck on en
+  // until the next answer, or for good if that save fails).
+  useLayoutEffect(() => {
     if (initialLocale) return;
     setLocaleState(resolveLocale({ account: accountLanguage, stored: readStoredLocale() }));
   }, [initialLocale, accountLanguage]);

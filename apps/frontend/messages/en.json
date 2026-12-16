@@ -323,6 +323,7 @@
     "hideFor": "Hide {code}",
     "actions": "Actions",
     "inUse": "In use: can be hidden, not removed",
+    "defaultStatus": "Default status: can be renamed, not removed or hidden",
     "remove": "Remove",
     "removeFor": "Remove {code}",
     "addValue": "Add value",

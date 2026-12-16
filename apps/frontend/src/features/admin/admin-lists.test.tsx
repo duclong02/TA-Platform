@@ -157,10 +157,48 @@ describe('status and channel lists (FE-040 AC1, INT-010.3)', () => {
     );
   });
 
-  it('Recruiters see permission-denied and no edit controls', () => {
+  it('the default status NEW can be renamed but not removed or hidden (decision #25)', async () => {
+    renderPage();
+    await screen.findByTestId('value-list-status');
+    const row = valueRow('status', 'NEW');
+    expect(within(row).queryByTestId('value-delete')).toBeNull();
+    expect(within(row).queryByTestId('value-in-use')).toBeNull();
+    const hint = within(row).getByTestId('value-default');
+    expect(hint.textContent).toBe('Default status: can be renamed, not removed or hidden');
+    const hidden = within(row).getByTestId('value-hidden') as HTMLInputElement;
+    expect(hidden.disabled).toBe(true);
+    expect(hidden.getAttribute('aria-describedby')).toBe(hint.id);
+    // Other unused statuses keep their controls; a channel coded NEW would not be special.
+    const other = valueRow('status', 'NOT_DECIDED');
+    expect(within(other).getByTestId('value-delete')).toBeTruthy();
+    expect((within(other).getByTestId('value-hidden') as HTMLInputElement).disabled).toBe(false);
+    // Renaming NEW is saved with hidden: false.
+    fireEvent.change(within(row).getByTestId('value-label-en'), { target: { value: 'Applied' } });
+    fireEvent.click(within(list('status')).getByTestId('value-list-save'));
+    await screen.findByTestId('list-saved');
+    const body = puts()[0]!.body as { values: unknown[] };
+    expect(body.values[0]).toEqual({
+      code: 'NEW',
+      label_vi: 'Mới',
+      label_en: 'Applied',
+      hidden: false,
+    });
+  });
+
+  it('the default-status hint is shown in Vietnamese', async () => {
+    renderPage(asAdmin, 'vi');
+    await screen.findByTestId('value-list-status');
+    expect(within(valueRow('status', 'NEW')).getByTestId('value-default').textContent).toBe(
+      'Trạng thái mặc định: có thể đổi tên, không thể xóa hoặc ẩn',
+    );
+  });
+
+  it('Recruiters see permission-denied and no edit controls', async () => {
     renderPage(asRecruiter);
     expect(screen.getByRole('heading', { name: 'Access denied' })).toBeTruthy();
     expect(screen.queryByTestId('value-list-status')).toBeNull();
     expect(document.querySelector('nav a[href="/admin/lists"]')).toBeNull();
+    // Let the pickers' load finish here, so it is not counted by the next test.
+    await waitFor(() => expect(options('Application status').length).toBeGreaterThan(1));
   });
 });
