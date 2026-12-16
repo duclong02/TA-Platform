@@ -40,6 +40,11 @@ export interface ApiErrorBody {
 
 /** Which task builds each operation (IMPLEMENTATION_PLAN §4), for "missing" messages. */
 const BUILT_BY: Record<string, string> = {
+  createCvUpload: 'T-034',
+  completeCvUpload: 'T-034/T-069',
+  getParseItem: 'T-039',
+  listParseItems: 'T-039',
+  runMaintenance: 'T-041',
   listTalents: 'T-024',
   getTalent: 'T-024',
   listTalentHistory: 'T-024',
@@ -220,6 +225,8 @@ export function countCalls(page: Page, method: string, path: string): { count: (
 }
 
 export const PATH = {
+  cvUploads: `${API}/cv-uploads`,
+  parseItems: `${API}/parse-items`,
   talentSearch: `${API}/talents/search`,
   talents: `${API}/talents`,
   positions: `${API}/positions`,

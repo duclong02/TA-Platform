@@ -799,7 +799,7 @@ Covers: BE-030/AC5
 Level: integration (injected clock) · Priority: P1
 Given incoming objects from (a) a duplicate, (b) a rejected file, (c) an upload whose `completeCvUpload` is never called. When the clean-up job runs at T+23h59m and, hourly, up to T+25h (the hourly sweep makes "gone within 25 h" the confirmed tolerance, D-03, Q-053). Then (a) and (b) are gone immediately, (c) is kept until 24 h and is gone at the first sweep after 24 h and no later than 25 h; a completed upload is never removed by the job; the job is idempotent.
 Expected: no incoming object remains.
-Automated in: (filled during build)
+Automated in: case (c) end to end: tests/e2e/specs/m1.3/maintenance.clock.spec.ts (`@M1.3 @INT-014`, clock project; needs the `/__test/maintenance` hook); (a), (b) and the storage check: backend integration (T-034/T-041).
 
 TC-053 Three photos become one 3-page PDF in the chosen order
 Covers: BE-030/AC4, BR-014
@@ -1009,28 +1009,28 @@ Covers: INT-006.1, INT-006.2, INT-006.3, INT-006.4, INT-006.6, FE-020/AC1, FE-02
 Level: e2e · Priority: P0
 Given the Resend, storage and queue stubs wired to the real backend. When the user chooses (and separately drags) a synthetic PDF. Then the status shows Processing, then Parsed without a reload (polling every 3 s: AC4; observed calls `createCvUpload`, a storage PUT, `completeCvUpload`, `getParseItem` repeated); uploading the same file again shows the existing item (AC5); a file over 10 MB is blocked in the browser with the file name in the message (AC1).
 Expected: spinner, then result; the storage request goes straight to the signed URL, not through the API origin.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.3/upload.spec.ts (`@M1.3 @INT-006`: choose and drag, Processing → Parsed, duplicate, > 10 MB blocked in the browser, a no-contact CV → FAILED; all projects). Written red in T-032.
 
 TC-083 E2E mobile: take several photos, reorder, remove, Done
 Covers: FE-020/AC2, BE-030/AC4, BR-014, INT-006.1, NFR-008
 Level: e2e-mobile (iPhone WebKit and Pixel Chromium profiles) · Priority: P0
 Given a phone-sized viewport and synthetic page images fed through the file input (`capture` environment camera attribute checked on the element; fake camera stream for the in-page camera if the design uses `getUserMedia`, pending design). When pressing "Take photos" and adding 4 pages, thumbnails appear; reorder page 3 to 1; remove page 4; press Done. Then one CV with 3 pages in the new order is uploaded and parsed; Back/cancel before Done discards the pending photos without upload.
 Expected: the page order on the server equals the thumbnails' order; 44 px minimum touch targets on thumbnails and Done (P-07, TC-117).
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.3/photos.spec.ts (`@M1.3 @INT-006`, mobile profiles: 4 photos, reorder, remove, Done → 3 pages in order; Cancel; 44 px targets). Written red in T-032.
 
 TC-084 E2E: polling interval and the "still processing" message
 Covers: FE-020/AC4
 Level: e2e (fake clock) · Priority: P1
 Given a parse job held by the queue stub. When 3 s pass, `getParseItem` is called every 3 s (+/- 0.5 s) (the step INT-006.6 is marked `repeat: true`, so the repeated calls are expected, section 10.1); after 2 minutes the screen shows "Still processing, you'll find it in the review or failed list" and polling stops; the item later appears in the correct list. **A 503 while polling (decision #20, FE-020 AC4, Default (CTO)):** with a second run in which `getParseItem` answers 503 `SERVICE_UNAVAILABLE` (with `Retry-After: 60`) at the polls of 9 s and 12 s and then 200 `PROCESSING`, polling **keeps going** (a later poll is sent after each 503; the page does not stop or give up), and the **2-minute limit keeps counting from the first poll: it is neither paused nor restarted by the 503** (the "Still processing" message appears at 2:00 +/- 1 s on the fake clock whether or not 503s happened, and `Retry-After` does not extend it); the 503 on a poll creates no talent, CV file or parse item and does not trigger the upload retry of TC-145. Whether a banner shows during a poll 503 is not specified and is not asserted.
 Expected: polling stops after 2 minutes, and a 503 neither stops it nor pauses the count.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.3/polling.spec.ts (`@M1.3 @INT-006`, Playwright fake clock; getParseItem held as PROCESSING by route, 503 at polls 3 and 4). Written red in T-032.
 
 TC-085 E2E: rejected uploads and duplicate files
 Covers: INT-006.2x, INT-006.2→INT-006.2x, INT-006.4r, INT-006.4→INT-006.4r, INT-006.4s, INT-006.4→INT-006.4s
 Level: e2e · Priority: P0
 Given the upload page. When choosing a 10.1 MB file; a fake-PDF text file; a previously uploaded file; a file type outside the list (a ZIP); 11 photos in one capture. Then the 10.1 MB file shows the size message from `UPLOAD_TOO_LARGE` (400 at `createCvUpload`), the ZIP shows the message from `UPLOAD_TYPE_NOT_ALLOWED` (400 at `createCvUpload`), the fake PDF passes the first call and shows the same type message after completion (real type rejected, `UPLOAD_TYPE_NOT_ALLOWED` at `completeCvUpload`), the 11 photos show the message from `TOO_MANY_PAGES` (or the page prevents an 11th photo, TC-083), the previously uploaded file shows the existing item or talent (200 `DUPLICATE_FILE`); none creates a new parse item. Each message is a catalogue entry for the specific code in Vietnamese and English, not the generic validation text. The over-40-MP photo (`IMAGE_TOO_LARGE`) has its own TC-144.
 Expected: errors in the user's language and specific to the cause; no spinner stuck.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.3/upload.spec.ts (ZIP 2x, fake PDF 4r, duplicate 4s) and tests/e2e/specs/m1.3/photos.spec.ts (11th photo). Written red in T-032.
 
 TC-086 E2E: review queue and approval
 Covers: INT-007.1, INT-007.2, INT-007.3, INT-007.4, FE-021/AC1, FE-021/AC2, BR-006
@@ -1367,7 +1367,7 @@ Covers: INT-014.1, BE-030/AC5, BE-032/AC3, BE-044 (statement), BE-045/AC1
 Level: integration (injected clock) · Priority: P0
 Given a database with stuck `PROCESSING` items, expired incoming objects, expired links, sessions and rate-limit events, a failed storage delete in the outbox, and usage near the alert levels (TC-124), so that any alert logic left in this call would show. When `runMaintenance` is called (a) with no token, (b) with a token of another identity, (c) with the scheduler's identity token, twice in a row. Then (a) and (b) are refused and change nothing; (c) fails stuck items as `PARSER_ERROR` (TC-067), deletes expired incoming objects (TC-052), purges expired links, sessions and rate-limit events, retries failed storage deletes (BE-014), records the database and storage sizes for BE-044, and the second call changes nothing (idempotent). **Round 3 (R2-04): the call sends no alert.** The Resend stub, the Neon API stub, the Cloud Monitoring stub and the stubs of the ops and backups buckets show **zero calls** made by `runMaintenance` (the worker has no credentials for them, TC-149); the usage alerts are the `tahub-ops` job's (TC-124). The 200 body has exactly the contract's fields `databasePartRan`, `incomingDeleted`, `staleParseItemsFailed`, `sessionsPurged` and `storageDeletesRetried` (**no `alertsSent`**; validated against the contract, TC-096). The call is not reachable from a browser through the Worker. **Neon is not woken outside the daily window (N-03, ADR-0009); the same holds for the hourly start of the `tahub-ops` job, whose two modes (`tahub-ops --mode=hourly`, `tahub-ops-refresh --mode=refresh`) are asserted in TC-150 (h) and TC-140:** an `auto` run at an hour that is not `MAINTENANCE_DB_HOUR` opens **zero database connections** (a connection counter on the pool) and still deletes incoming objects older than 24 h from storage; an `auto` run inside the window and a run with `scope=full` at any hour execute the database part; `scope=storage` never opens a connection, even inside the window; `scope=full` is refused for a non-scheduler identity like everything else.
 Expected: one authenticated entry point for the scheduled sweeps; safe to call more often than needed; the hourly call costs no CU-hours outside the window and holds no alert logic.
-Automated in: tests/integration/ (filled during build)
+Automated in: case (a) end to end: tests/e2e/specs/m1.3/maintenance.clock.spec.ts; the rest: backend integration (T-041).
 
 TC-132 Cloud Scheduler observed firing in staging and in production
 Covers: INT-014.1, BE-045/AC1, BE-045/AC2
