@@ -108,3 +108,5 @@ A flow's colour is its worst step's colour. External steps proven only with stub
 - Has its own unit tests, with fixture inputs covering every status, a deviation, a branch and an untested requirement.
 - Fails with a non-zero exit code if `flows.yaml` and `interactions.md` disagree, a step ID is duplicated, or an `operationId` is not in `openapi.yaml`.
 - Runs in CI after E2E. Graphs are uploaded as a CI artifact, and committed at each G3M and at G4.
+
+**Cached ambient operations (CTO decision #26).** An operation of an `ambient: true` step that the frontend caches once per app session may be missing from a later step that requires it (as `operationId` or in `extraOperationIds`). It counts as satisfied there only if the same test already observed it in an earlier step window; `deviations.md` lists it under "ambient (cached earlier in the same test)". If that test never observed it before the step, it is still `missing`. Non-ambient operations are always required in their own window.

@@ -45,6 +45,11 @@ export interface StepEval {
   traceRuns: number;
   deviations: Deviation[];
   ambientAllowed: ForgivenCall[];
+  /**
+   * Decision #26: ambient operations this step requires but did not call, because the same test
+   * had already observed them in an earlier step (cached once per app session). `count` is 0.
+   */
+  ambientCached: ForgivenCall[];
   ignoredInternal: ForgivenCall[];
   slice: string;
 }
@@ -174,6 +179,7 @@ export function evaluate(inputs: Inputs, run: RunId): Evaluation {
 
   const deviations = new Map<string, Deviation[]>();
   const ambientAllowed = new Map<string, ForgivenCall[]>();
+  const ambientCached = new Map<string, ForgivenCall[]>();
   const ignoredInternal = new Map<string, ForgivenCall[]>();
   const records = new Map<string, { status: 'passed' | 'failed'; test: string }[]>();
   const observedEdges = new Map<string, number>();
@@ -198,9 +204,13 @@ export function evaluate(inputs: Inputs, run: RunId): Evaluation {
     let lastAny: string | undefined;
     let lastMain: string | undefined;
     const perFlow = new Map<string, ObservedStep[]>();
+    // Operations observed so far in this test, in any step window (decision #26).
+    const seenInTest = new Set<string>();
     for (const r of t.steps) {
       const step = stepById.get(r.step);
       if (!step) continue;
+      const seenBefore = new Set(seenInTest);
+      for (const c of r.operations) if (c.operationId !== null) seenInTest.add(c.operationId);
       push(records, step.id, { status: r.status, test: t.test });
       push(perFlow, step.flow, {
         step: step.id,
@@ -245,7 +255,11 @@ export function evaluate(inputs: Inputs, run: RunId): Evaluation {
       for (const [operation, count] of [...internal].sort())
         push(ignoredInternal, step.id, { step: step.id, operation, count, test: t.test });
       for (const op of expected) {
-        if (!counts.has(op)) {
+        if (!counts.has(op) && ambient.has(op) && seenBefore.has(op)) {
+          // Decision #26: an ambient operation cached once per app session, already observed
+          // earlier in the same test, satisfies a later step that requires it.
+          push(ambientCached, step.id, { step: step.id, operation: op, count: 0, test: t.test });
+        } else if (!counts.has(op)) {
           push(deviations, step.id, {
             step: step.id,
             kind: 'missing',
@@ -337,6 +351,7 @@ export function evaluate(inputs: Inputs, run: RunId): Evaluation {
         traceRuns: recs.length,
         deviations: status === 'DEVIATED' ? devs : [],
         ambientAllowed: ambientAllowed.get(step.id) ?? [],
+        ambientCached: ambientCached.get(step.id) ?? [],
         ignoredInternal: ignoredInternal.get(step.id) ?? [],
         slice: inputs.slices.get(step.id) ?? inputs.slices.get(flow.id) ?? '',
       };

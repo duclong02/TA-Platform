@@ -322,6 +322,11 @@ export function renderDeviations(ev: Evaluation): string {
       out.push('', '### ambient (allowed)', '');
       for (const a of amb) out.push(`- ${a.step}: ${a.operation} × ${a.count} (${mdCell(a.test)})`);
     }
+    const cached = f.steps.flatMap((s) => s.ambientCached);
+    if (cached.length > 0) {
+      out.push('', '### ambient (cached earlier in the same test)', '');
+      for (const a of cached) out.push(`- ${a.step}: ${a.operation} (${mdCell(a.test)})`);
+    }
     const internal = f.steps.flatMap((s) => s.ignoredInternal);
     if (internal.length > 0) {
       out.push('', '### ignored (x-internal)', '');

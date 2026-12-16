@@ -247,6 +247,43 @@ describe('ambient: true', () => {
     expect(deviationsOf(r, 'INT-003.2')).toEqual(['missing:listPositions']);
   });
 
+  it('decision #26: an ambient operation observed earlier in the same test satisfies a later step that requires it', () => {
+    const root = fixtureRepo();
+    addTrace(root, 'TC-006 cached', [
+      step('INT-003.3', ['openForm', 'listPositions']),
+      step('INT-003.2', []),
+    ]);
+    const r = run(root);
+    expect(deviationsOf(r, 'INT-003.2')).toEqual([]);
+    expect(stepStatus(r, 'INT-003.2')).toBe('VERIFIED');
+    const md = r.files.get('deviations.md') ?? '';
+    expect(md).toContain('### ambient (cached earlier in the same test)');
+    expect(md).toContain('- INT-003.2: listPositions (TC-006 cached)');
+  });
+
+  it('decision #26: still "missing" when the ambient operation was not observed before the step in that test', () => {
+    const root = fixtureRepo();
+    // Seen only AFTER the step, and only in ANOTHER test: neither counts.
+    addTrace(root, 'TC-006 later', [
+      step('INT-003.2', []),
+      step('INT-003.3', ['openForm', 'listPositions']),
+    ]);
+    addTrace(root, 'TC-006 other', [step('INT-003.3', ['openForm', 'listPositions'])]);
+    addTrace(root, 'TC-006 alone', [step('INT-003.2', [])]);
+    const r = run(root);
+    expect(deviationsOf(r, 'INT-003.2')).toEqual([
+      'missing:listPositions',
+      'missing:listPositions',
+    ]);
+    expect(stepStatus(r, 'INT-003.2')).toBe('DEVIATED');
+  });
+
+  it('decision #26 applies to ambient operations only: a non-ambient operation seen earlier is still required', () => {
+    const root = fixtureRepo();
+    addTrace(root, 'TC-006 non-ambient', [step('INT-003.3', ['openForm']), step('INT-003.3', [])]);
+    expect(deviationsOf(run(root), 'INT-003.3')).toEqual(['missing:openForm']);
+  });
+
   it('does not forgive a non-ambient extra call', () => {
     const root = fixtureRepo();
     addTrace(root, 'TC-006 extra', [step('INT-003.3', ['openForm', 'getSession', 'getItem'])]);
