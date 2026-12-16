@@ -7,7 +7,12 @@ import { join } from 'node:path';
 export const APP_ENVS = ['local', 'ci', 'staging', 'production'] as const;
 export type AppEnv = (typeof APP_ENVS)[number];
 
-export const QUEUE_ADAPTERS = ['cloud-tasks', 'memory', 'faulty'] as const;
+/**
+ * T-035 (ADR-0009): `cloud-tasks` in staging/production; `memory` runs the parse job in this
+ * process and `http` posts it to a local worker process (PARSE_JOB_URL), both with Cloud Tasks'
+ * retry rules and both local/ci only; `faulty` is the T-062 test adapter.
+ */
+export const QUEUE_ADAPTERS = ['cloud-tasks', 'memory', 'http', 'faulty'] as const;
 export type QueueAdapter = (typeof QUEUE_ADAPTERS)[number];
 
 /** Which half of the backend this process is (ADR-0002): `api` behind the Worker, `worker` IAM-only. */
@@ -86,6 +91,19 @@ export interface AppConfig {
   dbPoolIdleTimeoutMs: number;
   rateLimitEmailPerHour: number;
   rateLimitIpPerHour: number;
+  /** cloud-tasks: `projects/<p>/locations/<l>/queues/<q>` (ADR-0009 queue `parse-cv`). */
+  cloudTasksQueue: string | undefined;
+  /** cloud-tasks and http: the worker's runParseJob URL (`https://tahub-worker-…/internal/parse-jobs`). */
+  parseJobUrl: string | undefined;
+  /** cloud-tasks: service account whose OIDC token Cloud Tasks sends to the worker (`tahub-tasks-<env>`). */
+  cloudTasksServiceAccount: string | undefined;
+  /** Cloud Tasks API base (a stub in tests). */
+  cloudTasksBaseUrl: string;
+  /** Metadata server base for the access token (a stub in tests). */
+  metadataBaseUrl: string;
+  /** memory/http: retry backoff, ADR-0009 minBackoff 5 s, maxBackoff 30 s. */
+  queueMinBackoffMs: number;
+  queueMaxBackoffMs: number;
   parseStuckTimeoutMs: number;
   parseBudgetBaseMs: number;
   parseBudgetPerPageMs: number;
@@ -301,6 +319,102 @@ function emailSettings(
   return { emailAdapter, emailFrom, captureSmtpUrl, emailCaptureDir };
 }
 
+const QUEUE_PATH =
+  /^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/locations\/[a-z0-9-]+\/queues\/[A-Za-z0-9-]{1,100}$/;
+const SERVICE_ACCOUNT =
+  /^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/;
+
+/** The adapter, with the TC-143 guard (checked first, before any other setting). */
+function queueAdapterOf(
+  env: Env,
+  isProtected: boolean,
+  appEnv: AppEnv,
+  enableTestHooks: boolean,
+): QueueAdapter {
+  const queueAdapter = oneOf(
+    env,
+    'QUEUE_ADAPTER',
+    QUEUE_ADAPTERS,
+    isProtected ? 'cloud-tasks' : 'memory',
+  );
+  if (queueAdapter === 'faulty' && (isProtected || !enableTestHooks)) {
+    throw new ConfigError(
+      'QUEUE_ADAPTER',
+      isProtected
+        ? `faulty queue must not be used when APP_ENV is ${appEnv}`
+        : 'faulty needs ENABLE_TEST_HOOKS=true',
+    );
+  }
+  if (isProtected && (queueAdapter === 'memory' || queueAdapter === 'http')) {
+    throw new ConfigError(
+      'QUEUE_ADAPTER',
+      `${queueAdapter} must not be used when APP_ENV is ${appEnv}`,
+    );
+  }
+  return queueAdapter;
+}
+
+function queueSettings(
+  env: Env,
+  queueAdapter: QueueAdapter,
+  role: Role,
+): Pick<
+  AppConfig,
+  | 'queueAdapter'
+  | 'cloudTasksQueue'
+  | 'parseJobUrl'
+  | 'cloudTasksServiceAccount'
+  | 'cloudTasksBaseUrl'
+  | 'metadataBaseUrl'
+  | 'queueMinBackoffMs'
+  | 'queueMaxBackoffMs'
+> {
+  const cloudTasksQueue = raw(env, 'CLOUD_TASKS_QUEUE');
+  if (cloudTasksQueue !== undefined && !QUEUE_PATH.test(cloudTasksQueue)) {
+    throw new ConfigError(
+      'CLOUD_TASKS_QUEUE',
+      'must be projects/<project>/locations/<region>/queues/<queue>',
+    );
+  }
+  const parseJobUrl = url(env, 'PARSE_JOB_URL', undefined);
+  const sa = raw(env, 'CLOUD_TASKS_SERVICE_ACCOUNT');
+  if (sa !== undefined && !SERVICE_ACCOUNT.test(sa)) {
+    throw new ConfigError('CLOUD_TASKS_SERVICE_ACCOUNT', 'must be a service account email');
+  }
+  // Only the api enqueues; the worker serves the tasks.
+  if (role === 'api' && queueAdapter === 'cloud-tasks') {
+    for (const [k, v] of [
+      ['CLOUD_TASKS_QUEUE', cloudTasksQueue],
+      ['PARSE_JOB_URL', parseJobUrl],
+      ['CLOUD_TASKS_SERVICE_ACCOUNT', sa],
+    ] as const)
+      if (v === undefined)
+        throw new ConfigError(k, 'is required when QUEUE_ADAPTER is cloud-tasks');
+  }
+  if (role === 'api' && queueAdapter === 'http' && parseJobUrl === undefined) {
+    throw new ConfigError('PARSE_JOB_URL', 'is required when QUEUE_ADAPTER is http');
+  }
+  const queueMinBackoffMs = int(env, 'QUEUE_MIN_BACKOFF_MS', 5_000, 0, 600_000);
+  const queueMaxBackoffMs = int(env, 'QUEUE_MAX_BACKOFF_MS', 30_000, 0, 3_600_000);
+  if (queueMaxBackoffMs < queueMinBackoffMs) {
+    throw new ConfigError('QUEUE_MAX_BACKOFF_MS', 'must be at least QUEUE_MIN_BACKOFF_MS');
+  }
+  return {
+    queueAdapter,
+    cloudTasksQueue,
+    parseJobUrl,
+    cloudTasksServiceAccount: sa,
+    cloudTasksBaseUrl: url(
+      env,
+      'CLOUD_TASKS_BASE_URL',
+      'https://cloudtasks.googleapis.com',
+    ) as string,
+    metadataBaseUrl: url(env, 'METADATA_BASE_URL', 'http://metadata.google.internal') as string,
+    queueMinBackoffMs,
+    queueMaxBackoffMs,
+  };
+}
+
 const PLAIN_EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const JOB_NAME =
   /^projects\/[a-z][a-z0-9-]{4,28}[a-z0-9]\/locations\/[a-z0-9-]+\/jobs\/[a-z][a-z0-9-]{0,62}$/;
@@ -354,7 +468,6 @@ export function loadConfig(env: Env = process.env): AppConfig {
 
   const enableTestHooks = bool(env, 'ENABLE_TEST_HOOKS');
   const parserImpl = oneOf(env, 'PARSER_IMPL', PARSER_IMPLS, 'rules');
-  const queueAdapter = oneOf(env, 'QUEUE_ADAPTER', QUEUE_ADAPTERS, 'cloud-tasks');
 
   // TC-143: nothing that fakes behaviour may run where real data lives, whatever else is set.
   const isProtected = PROTECTED_ENVS.includes(appEnv);
@@ -369,14 +482,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
         : 'is a test parser and needs ENABLE_TEST_HOOKS=true',
     );
   }
-  if (queueAdapter === 'faulty' && (isProtected || !enableTestHooks)) {
-    throw new ConfigError(
-      'QUEUE_ADAPTER',
-      isProtected
-        ? `faulty queue must not be used when APP_ENV is ${appEnv}`
-        : 'faulty needs ENABLE_TEST_HOOKS=true',
-    );
-  }
+  const queueAdapter = queueAdapterOf(env, isProtected, appEnv, enableTestHooks);
 
   const frontendOrigin = url(
     env,
@@ -410,7 +516,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     logLevel: oneOf(env, 'LOG_LEVEL', LOG_LEVELS, 'info'),
     enableTestHooks,
     parserImpl,
-    queueAdapter,
+    ...queueSettings(env, queueAdapter, role),
     resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
     ...emailSettings(env, isProtected, appEnv, role),
     ...userSettings(env),

@@ -66,6 +66,10 @@ model User {
   updatedValueLists ValueList[]
   createdConsents   Consent[]
   historyEntries    TalentHistory[]
+  uploads           Upload[]
+  createdCvFiles    CvFile[]
+  uploadedItems     ParseItem[]     @relation("ParseItemUploadedBy")
+  resolvedItems     ParseItem[]     @relation("ParseItemResolvedBy")
 
   @@map("users")
 }
@@ -360,6 +364,7 @@ model Talent {
   consents     Consent[]
   applications Application[]
   history      TalentHistory[]
+  parseItems   ParseItem[]
 
   @@index([searchName(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([updatedAt(sort: Desc), id])
@@ -470,7 +475,7 @@ model Consent {
   @@map("consents")
 }
 
-/// One talent, many applications (BR-010). cvFileId gets its foreign key with cv_files (M1.3).
+/// One talent, many applications (BR-010). cvFileId references cv_files since migration 0005.
 model Application {
   id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   talentId    String         @map("talent_id") @db.Uuid
@@ -487,6 +492,7 @@ model Application {
   position    Position?      @relation(fields: [positionId], references: [id], onDelete: Restrict)
   status      ValueListItem  @relation("ApplicationStatus", fields: [statusList, statusCode], references: [kind, code], onDelete: Restrict)
   channel     ValueListItem? @relation("ApplicationChannel", fields: [channelList, channelCode], references: [kind, code], onDelete: Restrict)
+  cvFile      CvFile?        @relation(fields: [cvFileId], references: [id], onDelete: SetNull)
 
   @@index([talentId])
   @@index([positionId])
@@ -512,4 +518,127 @@ model TalentHistory {
 
   @@index([talentId, seq])
   @@map("talent_history")
+}
+
+// ---------------------------------------------------------------- uploads and parsing (migration 0005, T-035)
+// BE-030..BE-034, ADR-0009, ADR-0010. CHECK constraints and the db_write_marker triggers are in the
+// migration only. No column holds CV text.
+
+enum UploadKind {
+  document
+  photos
+
+  @@map("upload_kind")
+}
+
+enum UploadStatus {
+  PENDING
+  COMPLETED
+  REJECTED
+  EXPIRED
+
+  @@map("upload_status")
+}
+
+enum ParseStatus {
+  PROCESSING
+  PARSED
+  FAILED
+  APPROVED
+  RESOLVED_MANUALLY
+
+  @@map("parse_status")
+}
+
+/// One createCvUpload call (ADR-0010): expires 24 h after creation unless completed.
+model Upload {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind          UploadKind
+  status        UploadStatus  @default(PENDING)
+  consentSource ConsentSource @default(job_portal) @map("consent_source")
+  createdById   String?       @map("created_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
+  completedAt   DateTime?     @map("completed_at") @db.Timestamptz(3)
+  /// The completion result (idempotent completeCvUpload).
+  parseItemId   String?       @map("parse_item_id") @db.Uuid
+  createdBy     User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  parseItem     ParseItem?    @relation("UploadResult", fields: [parseItemId], references: [id], onDelete: SetNull)
+  parts         UploadPart[]
+  items         ParseItem[]   @relation("ParseItemUpload")
+
+  @@index([status, expiresAt])
+  @@map("uploads")
+}
+
+/// One file or photo of an upload, in TA's order. fileName is for display only, never a storage key.
+model UploadPart {
+  uploadId  String  @map("upload_id") @db.Uuid
+  index     Int
+  fileName  String? @map("file_name")
+  mimeType  String  @map("mime_type")
+  sizeBytes Int     @map("size_bytes")
+  upload    Upload  @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+
+  @@id([uploadId, index])
+  @@map("upload_parts")
+}
+
+/// A CV file, identified by its SHA-256 (BE-030 AC1; the combined PDF for photos, Q-050).
+model CvFile {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sha256           String        @unique
+  storageKey       String        @unique @map("storage_key")
+  renditionKey     String?       @map("rendition_key")
+  mimeType         String        @map("mime_type")
+  originalFileName String?       @map("original_file_name")
+  sizeBytes        Int           @map("size_bytes")
+  pages            Int?
+  hasTextLayer     Boolean?      @map("has_text_layer")
+  createdById      String?       @map("created_by") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy        User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  parseItems       ParseItem[]
+  applications     Application[]
+
+  @@map("cv_files")
+}
+
+/// BE-032: PROCESSING until the worker writes PARSED (draft) or FAILED (reasons) in one
+/// transaction, with total_pages and pages_read (FE-021 AC4).
+model ParseItem {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cvFileId            String        @map("cv_file_id") @db.Uuid
+  uploadId            String?       @map("upload_id") @db.Uuid
+  status              ParseStatus   @default(PROCESSING)
+  reasons             String[]      @default([])
+  draft               Json?
+  /// Field name -> where the parser found it (no CV text).
+  provenance          Json?
+  consentSource       ConsentSource @default(job_portal) @map("consent_source")
+  version             Int           @default(1)
+  /// Deliveries claimed by the worker (ADR-0009: 3 attempts).
+  attempt             Int           @default(0)
+  /// Bumped when a new task is enqueued for the item (task name parse-<id>-<generation>).
+  attemptGeneration   Int           @default(0) @map("attempt_generation")
+  processingStartedAt DateTime?     @map("processing_started_at") @db.Timestamptz(3)
+  finishedAt          DateTime?     @map("finished_at") @db.Timestamptz(3)
+  totalPages          Int?          @map("total_pages")
+  pagesRead           Int?          @map("pages_read")
+  uploadedById        String?       @map("uploaded_by") @db.Uuid
+  resolvedById        String?       @map("resolved_by") @db.Uuid
+  resolvedAt          DateTime?     @map("resolved_at") @db.Timestamptz(3)
+  talentId            String?       @map("talent_id") @db.Uuid
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  cvFile              CvFile        @relation(fields: [cvFileId], references: [id], onDelete: Restrict)
+  upload              Upload?       @relation("ParseItemUpload", fields: [uploadId], references: [id], onDelete: SetNull)
+  uploadedBy          User?         @relation("ParseItemUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  resolvedBy          User?         @relation("ParseItemResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  talent              Talent?       @relation(fields: [talentId], references: [id], onDelete: SetNull)
+  uploadResults       Upload[]      @relation("UploadResult")
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([cvFileId])
+  @@map("parse_items")
 }

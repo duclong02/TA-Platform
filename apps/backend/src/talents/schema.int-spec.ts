@@ -71,7 +71,8 @@ describe('migrations 0002 and 0003', () => {
     const m = await q(
       `SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY 1`,
     );
-    expect(m.rows.map((r) => r.migration_name)).toEqual([
+    // Later migrations (0005 uploads/parsing, T-035) follow; these four come first, in order.
+    expect(m.rows.map((r) => r.migration_name).slice(0, 4)).toEqual([
       '0001_baseline',
       '0002_talents',
       '0003_reference_data',

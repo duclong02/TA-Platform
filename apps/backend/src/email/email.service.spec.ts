@@ -1,4 +1,5 @@
 import { RESEND_TEST_KEY } from '../testing/boot.js';
+import { TEST_CLOUD_TASKS_ENV } from '../testing/gcp.js';
 // T-016: EmailService logs `email_send_failed` without addresses; adapter selection by config.
 import { JsonLogger } from '../common/logging/json-logger.js';
 import { loadConfig } from '../config/config.js';
@@ -72,6 +73,8 @@ describe('email configuration', () => {
     // T-033: R2 storage settings, required in staging/production.
     R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
     STORAGE_BUCKET: 'tahub-stg-cv',
+    // T-035: the api enqueues parse jobs to Cloud Tasks there.
+    ...TEST_CLOUD_TASKS_ENV,
   };
 
   it('local/ci default to capture with a synthetic sender', () => {
