@@ -76,6 +76,9 @@ beforeAll(async () => {
 }, 600_000);
 afterAll(async () => {
   await b.close();
+  // Leave the shared test database as other suites expect it (they delete users freely).
+  await pgc.query(`DELETE FROM talents WHERE full_name = 'Người Trùng Thử'`);
+  await pgc.query(`DELETE FROM users WHERE email = 'parser.owner@example.test'`);
   await pgc.end();
   rmSync(storageDir, { recursive: true, force: true });
 });
