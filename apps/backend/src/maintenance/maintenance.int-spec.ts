@@ -152,12 +152,11 @@ describe('database part (daily window or scope=full)', () => {
     const r = await run('auto');
     expect(r.status).toBe(200);
     expect(contract.validateResponse('runMaintenance', 200, r.body).errors).toEqual([]);
-    expect(r.body).toMatchObject({
-      databasePartRan: true,
-      staleParseItemsFailed: 1,
-      sessionsPurged: 1,
-      storageDeletesRetried: 1,
-    });
+    // Other suites share this database, so the counts are at least ours; the rows below are exact.
+    expect(r.body.databasePartRan).toBe(true);
+    expect(r.body.staleParseItemsFailed).toBeGreaterThanOrEqual(1);
+    expect(r.body.sessionsPurged).toBeGreaterThanOrEqual(1);
+    expect(r.body.storageDeletesRetried).toBe(1);
     expect(
       (await pgc.query(`SELECT status, reasons FROM parse_items WHERE id = $1`, [stale.rows[0].id]))
         .rows[0],
