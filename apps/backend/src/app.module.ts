@@ -17,6 +17,7 @@ import { ParsingModule } from './parsing/parsing.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
 import { ParseItemsModule } from './parse-items/parse-items.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
@@ -69,9 +70,11 @@ function featureModules(
       parsing,
       UploadsModule.forRoot(config),
       ParseItemsModule.forRoot(parsing),
+      MaintenanceModule.forRoot(config),
     ];
   }
-  return [ParsingModule.forRoot(config)]; // worker: runParseJob (T-035); runMaintenance with T-041
+  // worker: runParseJob (T-035) and runMaintenance (T-041)
+  return [ParsingModule.forRoot(config), MaintenanceModule.forRoot(config)];
 }
 
 /** Root module. Feature modules (auth, users, talents, ...) are added by later tasks. */
