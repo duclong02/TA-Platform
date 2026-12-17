@@ -2,6 +2,7 @@ import { Module, type DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { TestClockController } from './test-clock.controller.js';
 import { TestMailController } from './test-mail.controller.js';
+import { TestQueueController } from './test-queue.controller.js';
 
 @Module({})
 export class TestHooksModule {
@@ -13,6 +14,7 @@ export class TestHooksModule {
       ? []
       : [
           TestClockController,
+          TestQueueController,
           ...(config.role === 'api' && config.emailAdapter === 'capture'
             ? [TestMailController]
             : []),

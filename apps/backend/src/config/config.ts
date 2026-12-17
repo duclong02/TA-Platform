@@ -56,6 +56,10 @@ export interface AppConfig {
   /** Mounts /__test/* routes and swaps in the TestClock. Refused in staging and production. */
   enableTestHooks: boolean;
   parserImpl: ParserImpl;
+  /** T-062: PARSER_IMPL=crash crashes the first N parses of each file, then succeeds (0 = always). */
+  parserCrashTimes: number;
+  /** T-062: QUEUE_ADAPTER=faulty only: injected faults (redeliver=N,delay=MS,crash=0+1). */
+  queueFaults: string;
   queueAdapter: QueueAdapter;
   resendBaseUrl: string;
   /** T-016. Default capture in local/ci, resend in staging/production; capture is refused there. */
@@ -524,6 +528,23 @@ export function loadConfig(env: Env = process.env): AppConfig {
     logLevel: oneOf(env, 'LOG_LEVEL', LOG_LEVELS, 'info'),
     enableTestHooks,
     parserImpl,
+    parserCrashTimes: int(env, 'PARSER_CRASH_TIMES', 0, 0, 10),
+    queueFaults: ((): string => {
+      const v = raw(env, 'QUEUE_FAULTS') ?? '';
+      if (v !== '' && queueAdapter !== 'faulty')
+        throw new ConfigError('QUEUE_FAULTS', 'needs QUEUE_ADAPTER=faulty');
+      if (
+        v !== '' &&
+        !/^(?:(?:redeliver|delay)=\d+|crash=\d+(?:\+\d+)*)(?:,(?:(?:redeliver|delay)=\d+|crash=\d+(?:\+\d+)*))*$/.test(
+          v,
+        )
+      )
+        throw new ConfigError(
+          'QUEUE_FAULTS',
+          'must be a comma list of redeliver=N, delay=MS, crash=0+1',
+        );
+      return v;
+    })(),
     ...queueSettings(env, queueAdapter, role),
     resendBaseUrl: url(env, 'RESEND_BASE_URL', 'https://api.resend.com') as string,
     ...emailSettings(env, isProtected, appEnv, role),
