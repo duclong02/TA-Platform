@@ -27,6 +27,10 @@ export type EmailAdapter = (typeof EMAIL_ADAPTERS)[number];
 export const STORAGE_ADAPTERS = ['r2', 'local'] as const;
 export type StorageAdapter = (typeof STORAGE_ADAPTERS)[number];
 
+/** T-069: `vips` in the image (ADR-0011); `imagemagick` is a local/CI stand-in, refused in staging/production. */
+export const PHOTO_TOOLS = ['vips', 'imagemagick'] as const;
+export type PhotoToolsName = (typeof PHOTO_TOOLS)[number];
+
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -120,6 +124,10 @@ export interface AppConfig {
   /** Hour of day (Asia/Ho_Chi_Minh) of the daily database maintenance window (ADR-0009). */
   maintenanceDbHour: number;
   photoMaxMegapixels: number;
+  /** T-069: image tools of the photo combine. Default vips in staging/production, imagemagick in local/ci. */
+  photoTools: PhotoToolsName;
+  /** T-069: how long a capture waits for the instance's combine slot before 503 BUSY (ADR-0011: 20 s). */
+  combineSlotWaitMs: number;
   pageMaxMegapixels: number;
   pdfMaxPages: number;
 }
@@ -540,6 +548,16 @@ export function loadConfig(env: Env = process.env): AppConfig {
     alertLevels: levels(env, 'ALERT_LEVELS', [70, 90]),
     maintenanceDbHour: int(env, 'MAINTENANCE_DB_HOUR', 2, 0, 23),
     photoMaxMegapixels: int(env, 'PHOTO_MAX_MEGAPIXELS', 40, 1),
+    photoTools: ((): PhotoToolsName => {
+      const t = oneOf(env, 'PHOTO_TOOLS', PHOTO_TOOLS, isProtected ? 'vips' : 'imagemagick');
+      if (isProtected && t === 'imagemagick')
+        throw new ConfigError(
+          'PHOTO_TOOLS',
+          `imagemagick must not be used when APP_ENV is ${appEnv}`,
+        );
+      return t;
+    })(),
+    combineSlotWaitMs: int(env, 'COMBINE_SLOT_WAIT_MS', 20_000, 0, 120_000),
     pageMaxMegapixels: int(env, 'PAGE_MAX_MEGAPIXELS', 40, 1),
     pdfMaxPages: int(env, 'PDF_MAX_PAGES', 20, 1),
   };

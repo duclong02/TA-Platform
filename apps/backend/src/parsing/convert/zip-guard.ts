@@ -40,6 +40,7 @@ const EOCD = 0x06054b50;
 const CDH = 0x02014b50;
 
 export function readZipDirectory(buf: Buffer): ZipSummary | 'not_zip' | 'zip64' | 'malformed' {
+  if (buf.length < 22) return 'not_zip';
   const min = Math.max(0, buf.length - 22 - 0xffff);
   let eocd = -1;
   for (let i = buf.length - 22; i >= min; i--) {

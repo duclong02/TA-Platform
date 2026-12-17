@@ -67,3 +67,27 @@ export interface Truth {
 export function truth(dir: string, id: string): Truth {
   return JSON.parse(readFileSync(join(dir, `${id}.truth.json`), 'utf8')) as Truth;
 }
+
+/** `synthdata photos` from two seeded CVs: page sets, EXIF orientations, 12 MP JPEG, PNG, HEIC stubs. */
+export function photoFixtures(): string {
+  const cvs = run(join(tmpdir(), 'tahub-synth-photo-src-v1'), [
+    'cvs',
+    '--count',
+    '2',
+    '--seed',
+    '3',
+  ]);
+  const out = join(tmpdir(), 'tahub-synth-photos-v1');
+  if (existsSync(join(out, 'manifest.json'))) return out;
+  mkdirSync(out, { recursive: true });
+  const r = spawnSync(
+    process.execPath,
+    [CLI, 'photos', '--from', cvs, '--seed', '3', '--out', out],
+    {
+      encoding: 'utf8',
+      timeout: 300_000,
+    },
+  );
+  if (r.status !== 0) throw new Error(`synthdata photos failed: ${r.stderr}`);
+  return out;
+}
