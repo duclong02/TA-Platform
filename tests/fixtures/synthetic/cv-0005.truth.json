@@ -27,7 +27,7 @@
   "firstExperienceTitle": "Trưởng nhóm vận hành",
   "educationCount": 2,
   "firstEducationMajor": "Công nghệ thông tin",
-  "wordsExcludingMarker": 137,
+  "wordsExcludingMarker": 110,
   "expected": {
     "status": "PARSED",
     "reasons": []

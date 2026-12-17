@@ -30,7 +30,7 @@
   "firstExperienceTitle": "Chuyên viên đào tạo",
   "educationCount": 3,
   "firstEducationMajor": "Tài chính ngân hàng",
-  "wordsExcludingMarker": 350,
+  "wordsExcludingMarker": 277,
   "expected": {
     "status": "PARSED",
     "reasons": []

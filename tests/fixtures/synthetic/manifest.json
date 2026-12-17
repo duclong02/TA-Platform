@@ -23,7 +23,7 @@
     },
     {
       "path": "cv-0000.truth.json",
-      "sha256": "cce744f05d4a1c61796830ebb227e08c83e3844c556d58bcd7fabf775b2ce3a0",
+      "sha256": "1bc503b0e028febc6250573000079889c1e8b49a15aa6507acf90eb9f79eef06",
       "bytes": 908,
       "kind": "truth",
       "marker": "json-field"
@@ -45,7 +45,7 @@
     },
     {
       "path": "cv-0001.truth.json",
-      "sha256": "e54d22a287bdbd61a1d10a9d8a9f7aa3f4ad23d24a1ee31edab58c3e3056f684",
+      "sha256": "0690213a8ac6026f8e231055a29faed7c7923db9e22e1a9a5c7c956ded9bd3d5",
       "bytes": 940,
       "kind": "truth",
       "marker": "json-field"
@@ -67,7 +67,7 @@
     },
     {
       "path": "cv-0002.truth.json",
-      "sha256": "167b491dbea761bef6e9537db465adcba9ac5148c1342ab76888171bb88c8530",
+      "sha256": "fc8c76da6943312358624aa20ec2726f45580863f31eef235769dba13a0f0a87",
       "bytes": 998,
       "kind": "truth",
       "marker": "json-field"
@@ -81,16 +81,16 @@
     },
     {
       "path": "cv-0003.pdf",
-      "sha256": "6336e3cbb739ff85fe279d744ed641ca6377604933e45eb49aeaecc74aa6a3b1",
-      "bytes": 56905,
+      "sha256": "22bce8655052952c93487bad13f159f8a1febb67b032828425463422c7bd3e85",
+      "bytes": 163797,
       "kind": "cv-pdf",
       "marker": "pdf-info",
       "textLayer": "present"
     },
     {
       "path": "cv-0003.truth.json",
-      "sha256": "8fe14feb4e800f9886ad561c11104fcfbf53d63fa78aa98c2046425bb205bbf7",
-      "bytes": 911,
+      "sha256": "f028bf8e53b5eb8221c48782634b3b8402b3b96c8f921dbfc380c1ec59119d6b",
+      "bytes": 910,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -111,7 +111,7 @@
     },
     {
       "path": "cv-0004.truth.json",
-      "sha256": "34d78fcf579cf74163496002363f02b601dd1a1a856ef38431ae942cc304372b",
+      "sha256": "5569592205b5fa7f2f4b14caeefc2d1c6910cf341afe61642b1723b5caa2240c",
       "bytes": 939,
       "kind": "truth",
       "marker": "json-field"
@@ -125,7 +125,7 @@
     },
     {
       "path": "cv-0005.truth.json",
-      "sha256": "dba5971e1c495cdb757c2c8391d02da5308872173739a9613aa8f11440442f2f",
+      "sha256": "525782db9dfe4317f88cbd00c4a16793b08012d1ff81e7c4dd81bbf4576c5574",
       "bytes": 902,
       "kind": "truth",
       "marker": "json-field"

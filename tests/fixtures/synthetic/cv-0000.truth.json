@@ -27,7 +27,7 @@
   "firstExperienceTitle": "Nhân viên kinh doanh",
   "educationCount": 1,
   "firstEducationMajor": "Công nghệ thông tin",
-  "wordsExcludingMarker": 304,
+  "wordsExcludingMarker": 248,
   "expected": {
     "status": "PARSED",
     "reasons": []

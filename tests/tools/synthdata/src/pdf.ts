@@ -72,16 +72,41 @@ export interface PdfOptions {
 export function buildPdf(doc: Doc, opts: PdfOptions = {}): Buffer {
   const { font, bytes } = loadFont();
   const upm = font.unitsPerEm;
-  const used = new Map<number, string>(); // glyph id -> unicode string
-  const widths = new Map<number, number>();
+  const used = new Map<number, string>(); // CID -> unicode string (ToUnicode)
+  const widths = new Map<number, number>(); // CID -> width
+  // CIDs equal glyph ids, except for decomposed (NFD) clusters such as "e" + U+0302 + U+0303: the
+  // subset font has no combining-mark glyphs, so the cluster is drawn with its precomposed glyph
+  // under an extra CID from EXTRA_CID on, whose ToUnicode entry is the decomposed sequence. A PDF
+  // reader then extracts exactly the NFD text that was written (fixture defect fixed in T-032 wave 2;
+  // before, every mark became the .notdef glyph with one shared, wrong ToUnicode entry).
+  const EXTRA_CID = 0xe000;
+  const extraCid = new Map<string, number>(); // NFD cluster -> CID
+  const cidToGid = new Map<number, number>();
+  const put = (cid: number, gid: number, unicode: string): string => {
+    used.set(cid, unicode);
+    widths.set(cid, Math.round(((font.glyphs.get(gid).advanceWidth ?? 0) * 1000) / upm));
+    return hex4(cid);
+  };
 
   const encodeText = (text: string): string => {
     let out = '';
-    for (const ch of text) {
-      const gid = font.charToGlyphIndex(ch);
-      used.set(gid, ch);
-      widths.set(gid, Math.round(((font.glyphs.get(gid).advanceWidth ?? 0) * 1000) / upm));
-      out += hex4(gid);
+    for (const cluster of text.match(/\P{M}\p{M}*|\p{M}/gu) ?? []) {
+      const composed = cluster.normalize('NFC');
+      if ([...cluster].length > 1 && [...composed].length === 1) {
+        const gid = font.charToGlyphIndex(composed);
+        let cid = extraCid.get(cluster);
+        if (cid === undefined) {
+          cid = EXTRA_CID + extraCid.size;
+          extraCid.set(cluster, cid);
+          cidToGid.set(cid, gid);
+        }
+        out += put(cid, gid, cluster);
+        continue;
+      }
+      for (const ch of cluster) {
+        const gid = font.charToGlyphIndex(ch);
+        out += put(gid, gid, ch);
+      }
     }
     return out;
   };
@@ -132,7 +157,19 @@ export function buildPdf(doc: Doc, opts: PdfOptions = {}): Buffer {
   );
 
   // Font objects.
-  const gids = [...used.keys()].sort((a, c) => a - c);
+  const gids = [...used.keys()].sort((a, c) => a - c); // CIDs
+  // Identity unless extra CIDs exist; then a CIDToGIDMap stream (2 bytes per CID, big-endian).
+  let cidToGidMap = '/Identity';
+  if (cidToGid.size > 0) {
+    const maxCid = Math.max(...cidToGid.keys());
+    const map = new Uint8Array((maxCid + 1) * 2);
+    for (let cid = 0; cid <= maxCid; cid++) {
+      const gid = cid < EXTRA_CID ? cid : (cidToGid.get(cid) ?? 0);
+      map[cid * 2] = gid >> 8;
+      map[cid * 2 + 1] = gid & 0xff;
+    }
+    cidToGidMap = `${b.add('/Filter /FlateDecode', z(map))} 0 R`;
+  }
   const descRef = b.reserve();
   const cidRef = b.reserve();
   const toUniRef = b.reserve();
@@ -146,7 +183,7 @@ export function buildPdf(doc: Doc, opts: PdfOptions = {}): Buffer {
   const w = gids.map((g) => `${g} [${widths.get(g) ?? 0}]`).join(' ');
   b.put(
     cidRef,
-    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+DejaVuSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descRef} 0 R /CIDToGIDMap /Identity /DW 600 /W [${w}] >>`,
+    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+DejaVuSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descRef} 0 R /CIDToGIDMap ${cidToGidMap} /DW 600 /W [${w}] >>`,
   );
   const bf = gids.map(
     (g) =>

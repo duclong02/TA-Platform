@@ -28,7 +28,7 @@
   "firstExperienceTitle": "Software Engineer",
   "educationCount": 1,
   "firstEducationMajor": "Accounting",
-  "wordsExcludingMarker": 113,
+  "wordsExcludingMarker": 85,
   "expected": {
     "status": "PARSED",
     "reasons": []
