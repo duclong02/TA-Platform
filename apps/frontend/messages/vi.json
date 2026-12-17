@@ -10,7 +10,8 @@
     "users": "Người dùng",
     "talents": "{talents}",
     "positions": "Vị trí",
-    "lists": "Danh mục trạng thái và kênh"
+    "lists": "Danh mục trạng thái và kênh",
+    "upload": "Tải CV lên"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -357,5 +358,52 @@
     "chooseTarget": "Chọn hồ sơ để gộp vào",
     "targetMissing": "Hãy chọn hồ sơ để gộp vào.",
     "targetNotAMatch": "Hồ sơ đã chọn không còn nằm trong danh sách có thể trùng. Hãy chọn lại."
+  },
+  "upload": {
+    "title": "Tải CV lên",
+    "intro": "Chọn hoặc kéo một tệp CV vào đây, hoặc chụp ảnh từng trang của CV giấy. Hệ thống sẽ đọc CV và tạo bản nháp để bạn duyệt.",
+    "consentSource": "Nguồn đồng ý",
+    "chooseFile": "Chọn tệp",
+    "dropHint": "hoặc kéo và thả tệp vào khung này",
+    "allowed": "Định dạng: PDF, DOC, DOCX, JPEG, PNG, HEIC; tối đa 10 MB mỗi tệp.",
+    "submit": "Tải lên",
+    "retry": "Thử lại",
+    "status": {
+      "uploading": "Đang tải lên…",
+      "PROCESSING": "Đang xử lý…",
+      "PARSED": "Đã đọc xong CV, bản nháp đang chờ duyệt.",
+      "FAILED": "Không đọc được CV.",
+      "DUPLICATE": "Tệp này đã được tải lên trước đây.",
+      "STILL_PROCESSING": "Vẫn đang xử lý, bạn sẽ thấy kết quả trong danh sách chờ duyệt hoặc danh sách lỗi.",
+      "ERROR": "Chưa tải lên được."
+    },
+    "openDraft": "Mở bản nháp",
+    "openFailed": "Mở mục lỗi",
+    "openExistingTalent": "Mở hồ sơ {talentLower} đã có",
+    "openExistingItem": "Mở mục đã có",
+    "partialOne": "Chỉ đọc được trang 1; hãy kiểm tra phần còn lại bằng tay.",
+    "partialMany": "Chỉ đọc được các trang 1–{pages}; hãy kiểm tra phần còn lại bằng tay.",
+    "errors": {
+      "tooLarge": "Tệp “{name}” lớn hơn 10 MB nên không thể tải lên.",
+      "tooManyPhotos": "Mỗi lần chụp chỉ được tối đa 10 ảnh.",
+      "imageTooLarge": "Ảnh quá lớn (trên 40 megapixel). Hãy chuyển camera sang chế độ chụp thường và chụp lại.",
+      "unreadable": "Không đọc được ảnh, hãy chụp lại.",
+      "photoPage": "Trang số {page}: {message}",
+      "storage": "Không gửi được tệp lên kho lưu trữ. Vui lòng thử lại."
+    },
+    "photos": {
+      "takePhotos": "Chụp ảnh CV",
+      "title": "Chụp ảnh CV giấy",
+      "hint": "Chụp từng trang theo thứ tự, sắp xếp lại nếu cần, rồi bấm Xong để gửi thành một CV.",
+      "addPage": "Chụp một trang",
+      "count": "{count}/{max} ảnh",
+      "page": "Trang số {page}",
+      "pageAlt": "Ảnh trang {page}",
+      "moveUp": "Đưa trang {page} lên trước",
+      "moveDown": "Đưa trang {page} xuống sau",
+      "remove": "Xóa trang {page}",
+      "done": "Hoàn tất",
+      "cancel": "Hủy"
+    }
   }
 }

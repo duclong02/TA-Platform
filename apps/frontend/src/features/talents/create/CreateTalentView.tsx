@@ -7,7 +7,6 @@
 // (Q-034), so no owner picker and no `listUsers` here (TC-134).
 import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
-import type { components } from '@tahub/contracts';
 import { useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
@@ -24,11 +23,8 @@ import {
 } from '../duplicates/DuplicatePanel';
 import { TextArea } from '../profile/Fields';
 import { TalentForm } from '../profile/TalentForm';
+import { CONSENT_SOURCES, type ConsentSource } from '../consent';
 import { draftToInput, emptyDraft, type TalentDraft } from '../profile/model';
-
-type ConsentSource = components['schemas']['ConsentSource'];
-
-export const CONSENT_SOURCES: readonly ConsentSource[] = ['job_portal', 'email', 'form', 'other'];
 
 /** Top-level scalar fields a merge may take (repeating groups are appended by the backend). */
 const TAKEABLE = [

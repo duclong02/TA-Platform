@@ -10,7 +10,8 @@
     "users": "Users",
     "talents": "{talents}",
     "positions": "Positions",
-    "lists": "Status & channel lists"
+    "lists": "Status & channel lists",
+    "upload": "Upload CV"
   },
   "header": {
     "signOut": "Sign out",
@@ -357,5 +358,52 @@
     "chooseTarget": "Choose a talent to merge into",
     "targetMissing": "Choose the talent to merge into.",
     "targetNotAMatch": "The chosen talent is no longer one of the possible duplicates. Choose again."
+  },
+  "upload": {
+    "title": "Upload a CV",
+    "intro": "Choose or drag a CV file here, or take photos of each page of a paper CV. The system reads the CV and makes a draft for you to review.",
+    "consentSource": "Consent source",
+    "chooseFile": "Choose a file",
+    "dropHint": "or drag and drop a file onto this box",
+    "allowed": "Formats: PDF, DOC, DOCX, JPEG, PNG, HEIC; up to 10 MB per file.",
+    "submit": "Upload",
+    "retry": "Try again",
+    "status": {
+      "uploading": "Uploading…",
+      "PROCESSING": "Processing…",
+      "PARSED": "The CV was read; the draft is waiting for review.",
+      "FAILED": "The CV could not be read.",
+      "DUPLICATE": "This file was uploaded before.",
+      "STILL_PROCESSING": "Still processing, you'll find it in the review or failed list.",
+      "ERROR": "The upload did not go through."
+    },
+    "openDraft": "Open the draft",
+    "openFailed": "Open the failed item",
+    "openExistingTalent": "Open the existing {talentLower}",
+    "openExistingItem": "Open the existing item",
+    "partialOne": "Only page 1 was read; check the rest by hand.",
+    "partialMany": "Only pages 1–{pages} were read; check the rest by hand.",
+    "errors": {
+      "tooLarge": "“{name}” is larger than 10 MB and cannot be uploaded.",
+      "tooManyPhotos": "One capture can have at most 10 photos.",
+      "imageTooLarge": "Photo is too large (over 40 megapixels). Switch the camera to its normal photo mode and retake it.",
+      "unreadable": "The photo cannot be read; please take it again.",
+      "photoPage": "Page {page}: {message}",
+      "storage": "The file could not be sent to storage. Please try again."
+    },
+    "photos": {
+      "takePhotos": "Take photos",
+      "title": "Photos of a paper CV",
+      "hint": "Take each page in order, rearrange them if needed, then press Done to send them as one CV.",
+      "addPage": "Take a page",
+      "count": "{count}/{max} photos",
+      "page": "Page {page}",
+      "pageAlt": "Photo of page {page}",
+      "moveUp": "Move page {page} up",
+      "moveDown": "Move page {page} down",
+      "remove": "Remove page {page}",
+      "done": "Done",
+      "cancel": "Cancel"
+    }
   }
 }

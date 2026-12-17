@@ -385,6 +385,39 @@ export const fixtures = {
   } satisfies ResponseBody<'getHealth', 403>,
 };
 
+/** Synthetic upload (INT-006): ids, the signed storage URL of the mock, a parse item. */
+export const UPLOAD_ID = 'a1000000-0000-4000-8000-000000000001';
+export const PARSE_ITEM_ID = 'a2000000-0000-4000-8000-000000000002';
+export const STORAGE_ORIGIN = 'https://storage.example.test';
+export const storageUrl = (index: number) =>
+  `${STORAGE_ORIGIN}/incoming/${UPLOAD_ID}/${index}?X-Amz-Signature=synthetic`;
+
+export const parseItem = (
+  over: Partial<ResponseBody<'getParseItem', 200>> = {},
+): ResponseBody<'getParseItem', 200> => ({
+  id: PARSE_ITEM_ID,
+  status: 'PARSED',
+  version: 1,
+  cvFile: {
+    id: 'a3000000-0000-4000-8000-000000000003',
+    originalFileName: 'cv-mau.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 2048,
+    pages: 2,
+    hasTextLayer: true,
+  },
+  totalPages: 2,
+  pagesRead: 2,
+  reasons: [],
+  draft: { fullName: 'Phạm Văn Mẫu' },
+  consentDefault: { source: 'job_portal' },
+  possibleDuplicates: [],
+  uploadedBy: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+  createdAt: '2027-01-15T03:00:00Z',
+  finishedAt: '2027-01-15T03:00:09Z',
+  ...over,
+});
+
 export const unavailableResponse = (retryAfter = '60') =>
   HttpResponse.json(fixtures.unavailable, { status: 503, headers: { 'Retry-After': retryAfter } });
 
@@ -675,4 +708,31 @@ export const handlers = [
       { status: 201 },
     );
   }),
+  http.post(api('/cv-uploads'), async ({ request }) => {
+    const body = (await request.json()) as RequestBody<'createCvUpload'>;
+    return HttpResponse.json<ResponseBody<'createCvUpload', 201>>(
+      {
+        uploadId: UPLOAD_ID,
+        expiresAt: '2027-01-16T03:00:00Z',
+        targets: body.files.map((f, index) => ({
+          index,
+          method: 'PUT',
+          url: storageUrl(index),
+          headers: { 'Content-Type': f.mimeType, 'Content-Length': String(f.sizeBytes) },
+          expiresAt: '2027-01-15T03:10:00Z',
+        })),
+      },
+      { status: 201 },
+    );
+  }),
+  http.put(`${STORAGE_ORIGIN}/incoming/*`, () => new HttpResponse(null, { status: 200 })),
+  http.post(api('/cv-uploads/:uploadId/complete'), () =>
+    HttpResponse.json<ResponseBody<'completeCvUpload', 202>>(
+      { outcome: 'PROCESSING', parseItemId: PARSE_ITEM_ID },
+      { status: 202 },
+    ),
+  ),
+  http.get(api('/parse-items/:parseItemId'), () =>
+    HttpResponse.json<ResponseBody<'getParseItem', 200>>(parseItem()),
+  ),
 ];
