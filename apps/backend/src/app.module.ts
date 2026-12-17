@@ -16,6 +16,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { ParsingModule } from './parsing/parsing.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
+import { ParseItemsModule } from './parse-items/parse-items.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
@@ -56,6 +57,7 @@ function featureModules(
 ): NonNullable<ModuleMetadata['imports']> {
   if (config.role === 'api') {
     const users = UsersModule.forRoot(config);
+    const parsing = ParsingModule.forRoot(config);
     return [
       AuditModule,
       EmailModule.forRoot(config, secrets),
@@ -64,8 +66,9 @@ function featureModules(
       AuthModule.forRoot(users),
       CatalogueModule,
       TalentsModule,
-      ParsingModule.forRoot(config),
+      parsing,
       UploadsModule.forRoot(config),
+      ParseItemsModule.forRoot(parsing),
     ];
   }
   return [ParsingModule.forRoot(config)]; // worker: runParseJob (T-035); runMaintenance with T-041
