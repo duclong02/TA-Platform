@@ -19,6 +19,7 @@ import {
   HEALTH_PATH,
   HOME_PATH,
   TALENTS_PATH,
+  UPLOAD_PATH,
   routeAccess,
 } from './routes';
 import type { ApiFailure } from './api/failure';
@@ -27,13 +28,14 @@ import { SessionProvider, useSession, type SessionState } from './session/sessio
 
 type NavItem = {
   href: string;
-  key: 'home' | 'talents' | 'health' | 'users' | 'positions' | 'lists';
+  key: 'home' | 'talents' | 'upload' | 'health' | 'users' | 'positions' | 'lists';
   adminOnly?: boolean;
 };
 
 const NAV_ITEMS: readonly NavItem[] = [
   { href: HOME_PATH, key: 'home' },
   { href: TALENTS_PATH, key: 'talents' },
+  { href: UPLOAD_PATH, key: 'upload' },
   { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
   { href: ADMIN_POSITIONS_PATH, key: 'positions', adminOnly: true },
   { href: ADMIN_LISTS_PATH, key: 'lists', adminOnly: true },
