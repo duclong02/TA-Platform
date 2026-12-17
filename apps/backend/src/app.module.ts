@@ -15,6 +15,7 @@ import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { ParsingModule } from './parsing/parsing.module.js';
 import { QueueModule } from './queue/queue.module.js';
+import { UploadsModule } from './uploads/uploads.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
@@ -64,6 +65,7 @@ function featureModules(
       CatalogueModule,
       TalentsModule,
       ParsingModule.forRoot(config),
+      UploadsModule.forRoot(config),
     ];
   }
   return [ParsingModule.forRoot(config)]; // worker: runParseJob (T-035); runMaintenance with T-041
