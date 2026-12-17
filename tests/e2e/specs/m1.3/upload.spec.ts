@@ -202,6 +202,7 @@ test.describe('INT-006 upload a CV', { tag: ['@M1.3', '@INT-006'] }, () => {
     const fake = await uploadChain(page, flowStep, () => u.submit.click());
     expect(fake.create.status()).toBe(201);
     expect(fake.complete?.status()).toBe(400);
+    expect(completes.count(), 'exactly one completion: the fake PDF').toBe(1);
     const fakeErr = (await fake.complete?.json()) as ApiErrorBody;
     expect(fakeErr.code).toBe('UPLOAD_TYPE_NOT_ALLOWED');
     await flowStep('INT-006.4r', async () => {
