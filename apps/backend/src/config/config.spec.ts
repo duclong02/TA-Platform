@@ -273,6 +273,27 @@ describe('T-035 queue settings', () => {
   });
 });
 
+describe('T-069 photo combine settings', () => {
+  it('local/ci default to the ImageMagick stand-in; staging/production to vips and refuse the stand-in', () => {
+    expect(loadConfig({ APP_ENV: 'ci' })).toMatchObject({
+      photoTools: 'imagemagick',
+      combineSlotWaitMs: 20_000,
+    });
+    const prot = {
+      FRONTEND_ORIGIN: 'https://tahub.example.dev',
+      SECRETS_FILE: '/s',
+      EMAIL_FROM: 'no-reply@example.test',
+      R2_ACCOUNT_ID: 'a'.repeat(32),
+      STORAGE_BUCKET: 'tahub-x-cv',
+      ...CLOUD_TASKS,
+    };
+    expect(loadConfig({ APP_ENV: 'staging', ...prot }).photoTools).toBe('vips');
+    expect(() =>
+      loadConfig({ APP_ENV: 'production', ...prot, PHOTO_TOOLS: 'imagemagick' }),
+    ).toThrow(/PHOTO_TOOLS/);
+  });
+});
+
 describe('T-014 settings', () => {
   it('reads and normalises ADMIN_BOOTSTRAP_EMAIL, OPS_REFRESH_JOB and RUN_API_BASE_URL', () => {
     const c = loadConfig({

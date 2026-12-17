@@ -642,3 +642,28 @@ model ParseItem {
   @@index([cvFileId])
   @@map("parse_items")
 }
+
+// ---------------------------------------------------------------- maintenance (migration 0006, T-041)
+
+/// BE-044: sizes recorded by the daily maintenance run (no personal data).
+model UsageCounter {
+  id            BigInt   @id @default(autoincrement())
+  measuredAt    DateTime @map("measured_at") @db.Timestamptz(3)
+  dbBytes       BigInt   @map("db_bytes")
+  storageBytes  BigInt   @map("storage_bytes")
+  incomingBytes BigInt   @map("incoming_bytes")
+
+  @@index([measuredAt(sort: Desc)])
+  @@map("usage_counters")
+}
+
+/// BE-014: storage deletes to retry (generated keys only).
+model StorageDeleteOutbox {
+  id            BigInt    @id @default(autoincrement())
+  storageKey    String    @unique @map("storage_key")
+  attempts      Int       @default(0)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(3)
+
+  @@map("storage_delete_outbox")
+}

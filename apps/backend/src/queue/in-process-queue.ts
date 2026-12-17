@@ -19,7 +19,15 @@ export interface RetryingQueueOptions {
   logger?: JsonLogger;
 }
 
-abstract class RetryingQueue extends TaskQueue {
+export interface DeliveryRecord {
+  parseItemId: string;
+  retryCount: number;
+  outcome: Delivery | 'dropped';
+}
+
+export abstract class RetryingQueue extends TaskQueue {
+  /** Every delivery made (tests and the faulty queue read it). */
+  readonly deliveries: DeliveryRecord[] = [];
   private readonly seen = new Set<string>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private running = 0;
@@ -36,11 +44,16 @@ abstract class RetryingQueue extends TaskQueue {
     const id = taskId(task);
     if (this.seen.has(id)) return Promise.resolve(); // same task name: already queued
     this.seen.add(id);
-    this.schedule(task.parseItemId, 0, 0);
+    this.firstDelivery(task.parseItemId);
     return Promise.resolve();
   }
 
-  private schedule(parseItemId: string, retryCount: number, delayMs: number): void {
+  /** The first delivery of a new task (the faulty queue delays or duplicates it). */
+  protected firstDelivery(parseItemId: string): void {
+    this.schedule(parseItemId, 0, 0);
+  }
+
+  protected schedule(parseItemId: string, retryCount: number, delayMs: number): void {
     if (this.closed) return;
     this.running += 1;
     const t = setTimeout(() => {
@@ -52,11 +65,14 @@ abstract class RetryingQueue extends TaskQueue {
 
   private async attempt(parseItemId: string, retryCount: number): Promise<void> {
     let outcome: Delivery;
+    let dropped = false;
     try {
       outcome = await this.deliver(parseItemId, retryCount);
     } catch {
       outcome = 'retry'; // like a dropped connection or a crashed worker
+      dropped = true;
     }
+    this.deliveries.push({ parseItemId, retryCount, outcome: dropped ? 'dropped' : outcome });
     if (outcome === 'retry' && retryCount + 1 < MAX_ATTEMPTS) {
       this.schedule(
         parseItemId,
@@ -89,7 +105,7 @@ abstract class RetryingQueue extends TaskQueue {
 
 /** `memory`: the parse job runs in this process (the handler is the ParseJobService). */
 export class InProcessQueue extends RetryingQueue {
-  readonly kind = 'memory';
+  readonly kind: string = 'memory';
   private handler: ParseJobHandler | undefined;
 
   setHandler(h: ParseJobHandler): void {
@@ -128,4 +144,55 @@ export class HttpQueue extends RetryingQueue {
     });
     return res.status >= 200 && res.status < 300 ? 'done' : 'retry';
   }
+}
+
+export interface QueueFaults {
+  /** Extra copies of every first delivery, sent at the same time (Cloud Tasks may deliver twice). */
+  redeliver: number;
+  /** Delay before the first delivery. */
+  delayMs: number;
+  /** Deliveries (by retry count, 0 = first) that are lost before reaching the worker, like a crash. */
+  crashOn: ReadonlySet<number>;
+}
+
+/**
+ * `faulty` (T-062, ENABLE_TEST_HOOKS only, never staging/production): the in-process queue with
+ * injected faults from QUEUE_FAULTS, for TC-067/TC-069/TC-142. Same retry rules otherwise.
+ */
+export class FaultyQueue extends InProcessQueue {
+  override readonly kind = 'faulty';
+
+  constructor(
+    opts: RetryingQueueOptions,
+    readonly faults: QueueFaults,
+  ) {
+    super(opts);
+  }
+
+  protected override firstDelivery(parseItemId: string): void {
+    for (let i = 0; i <= this.faults.redeliver; i++)
+      this.schedule(parseItemId, 0, this.faults.delayMs);
+  }
+
+  protected override deliver(parseItemId: string, retryCount: number): Promise<Delivery> {
+    if (this.faults.crashOn.has(retryCount)) return Promise.reject(new Error('injected crash'));
+    return super.deliver(parseItemId, retryCount);
+  }
+}
+
+/** QUEUE_FAULTS: comma list of `redeliver=N`, `delay=MS`, `crash=0+1` (retry counts). */
+export function parseQueueFaults(spec: string): QueueFaults | null {
+  const f = { redeliver: 0, delayMs: 0, crashOn: new Set<number>() };
+  for (const part of spec
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    const m = /^(redeliver|delay|crash)=(\d+(?:\+\d+)*)$/.exec(part);
+    if (!m) return null;
+    const nums = (m[2] as string).split('+').map(Number);
+    if (m[1] === 'redeliver') f.redeliver = Math.min(nums[0] as number, 5);
+    else if (m[1] === 'delay') f.delayMs = Math.min(nums[0] as number, 600_000);
+    else for (const n of nums) f.crashOn.add(n);
+  }
+  return f;
 }

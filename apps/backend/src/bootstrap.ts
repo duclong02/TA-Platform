@@ -5,6 +5,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { APP_SECRETS } from './app.module.js';
 import { proxyGuardMiddleware } from './common/http/proxy-guard.js';
+import { internalPathsRefused } from './common/http/internal-paths.js';
 import { originCheckMiddleware } from './common/http/origin-check.js';
 import { requestIdMiddleware } from './common/http/request-context.js';
 import { JsonLogger } from './common/logging/json-logger.js';
@@ -30,6 +31,7 @@ export function configureApp(app: NestExpressApplication): NestExpressApplicatio
   app.use(requestIdMiddleware);
   app.use(requestLogMiddleware(logger));
   app.use(proxyGuardMiddleware(secrets.proxyAuthKeys, logger));
+  if (config.role === 'api') app.use(internalPathsRefused); // TC-131: /internal/* is worker-only
   app.use(originCheckMiddleware(config.frontendOrigin, logger));
   // T-033: the local storage stand-in's presigned PUT/GET (local/ci only; never under /api).
   // Mounted before the body parser so the upload streams to disk.

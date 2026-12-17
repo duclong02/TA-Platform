@@ -442,11 +442,11 @@ describe('POST /internal/parse-jobs (runParseJob)', () => {
     expect(unknown.status).toBe(200);
   });
 
-  it('the api never serves it', async () => {
+  it('the api never serves it: /internal/* is 403 there (T-041, TC-131)', async () => {
     const res = await request(b.server)
       .post('/internal/parse-jobs')
       .send({ parseItemId: randomUUID() });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(403);
   });
 
   it('the parse_job metric carries counts and codes only', async () => {
