@@ -37,7 +37,7 @@ describe('createResponseValidator', () => {
     expect(v.schema('Position')(position)).toBe(true);
   });
 
-  it('validates a Talent (allOf over TalentInput) and still checks its fields', () => {
+  it('validates a Talent (allOf over TalentFields) and still checks its fields', () => {
     const talent = {
       id: position.id,
       version: 1,
@@ -53,5 +53,7 @@ describe('createResponseValidator', () => {
     expect(v.validateResponse('getTalent', 200, talent).errors).toEqual([]);
     expect(v.validateResponse('getTalent', 200, { ...talent, gender: 'other' }).valid).toBe(false);
     expect(v.validateResponse('getTalent', 200, { ...talent, fullName: '' }).valid).toBe(false);
+    // 1.0.1: strict over the whole allOf, so an unknown property is still caught.
+    expect(v.validateResponse('getTalent', 200, { ...talent, hobby: 'x' }).valid).toBe(false);
   });
 });

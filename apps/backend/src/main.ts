@@ -4,7 +4,12 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { configureApp } from './bootstrap.js';
 import { ConfigError, loadConfig, type AppConfig } from './config/config.js';
-import { checkSecretsFor, loadSecrets, type AppSecrets } from './config/secrets.js';
+import {
+  checkSecretsFor,
+  checkStorageSecrets,
+  loadSecrets,
+  type AppSecrets,
+} from './config/secrets.js';
 
 function startupOrExit(): { config: AppConfig; secrets: AppSecrets } {
   try {
@@ -12,6 +17,7 @@ function startupOrExit(): { config: AppConfig; secrets: AppSecrets } {
     // Read once, from the mounted file only (ADR-0012 round 3); never from the environment.
     const secrets = loadSecrets(config.secretsFile);
     checkSecretsFor(config, secrets);
+    checkStorageSecrets(config, secrets);
     return { config, secrets };
   } catch (e) {
     if (e instanceof ConfigError) {

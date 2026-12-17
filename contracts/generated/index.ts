@@ -1068,8 +1068,17 @@ export interface components {
             /** Format: uuid */
             cvFileId?: string | null;
         };
-        /** @description Fields TA can enter or edit (BE-010). No hobbies, bank, social-insurance or health fields (NFR-005, BE-010 AC2). */
-        TalentInput: {
+        /**
+         * @description Fields TA can enter or edit (BE-010). No hobbies, bank, social-insurance or health fields
+         *     (NFR-005, BE-010 AC2). Strict: no property outside TalentFields (1.0.1, CR1).
+         */
+        TalentInput: components["schemas"]["TalentFields"];
+        /**
+         * @description The editable talent fields shared by TalentInput (request, strict) and Talent (response,
+         *     strict over its own allOf). Open on its own, so that both can extend it (1.0.1, CR1:
+         *     `additionalProperties: false` here made every Talent invalid under JSON Schema).
+         */
+        TalentFields: {
             fullName: string;
             headline?: string | null;
             summary?: string | null;
@@ -1145,7 +1154,7 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        Talent: components["schemas"]["TalentInput"] & {
+        Talent: components["schemas"]["TalentFields"] & {
             /** Format: uuid */
             id: string;
             version: number;

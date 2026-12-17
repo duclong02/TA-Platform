@@ -15,6 +15,9 @@ export interface AppSecrets {
   databaseUrl: string | undefined;
   /** Resend API key (T-016, ADR-0006). Required when EMAIL_ADAPTER is resend; sending access only. */
   resendApiKey?: string | undefined;
+  /** R2 API token as S3 credentials (T-033, ADR-0005): CV bucket only. Required when STORAGE_ADAPTER is r2. */
+  r2AccessKeyId?: string | undefined;
+  r2SecretAccessKey?: string | undefined;
 }
 
 export const NO_SECRETS: AppSecrets = Object.freeze({ proxyAuthKeys: [], databaseUrl: undefined });
@@ -65,10 +68,22 @@ export function parseSecrets(json: string): AppSecrets {
     fail('resendApiKey', 'must be a string of 16-256 printable characters');
   }
 
+  for (const k of ['r2AccessKeyId', 'r2SecretAccessKey'] as const) {
+    const v = obj[k];
+    if (v !== undefined && (typeof v !== 'string' || !/^[\x21-\x7e]{16,128}$/.test(v))) {
+      fail(k, 'must be a string of 16-128 printable characters');
+    }
+  }
+  if ((obj.r2AccessKeyId === undefined) !== (obj.r2SecretAccessKey === undefined)) {
+    fail('r2AccessKeyId', 'and r2SecretAccessKey must be given together');
+  }
+
   return Object.freeze({
     proxyAuthKeys: Object.freeze([...(keys as string[])]),
     databaseUrl: db as string | undefined,
     resendApiKey: resend as string | undefined,
+    r2AccessKeyId: obj.r2AccessKeyId as string | undefined,
+    r2SecretAccessKey: obj.r2SecretAccessKey as string | undefined,
   });
 }
 
@@ -84,6 +99,16 @@ export function checkSecretsFor(
     secrets.resendApiKey === undefined
   ) {
     fail('resendApiKey', 'is required when EMAIL_ADAPTER is resend');
+  }
+}
+
+/** T-033: both roles read and write the CV bucket, so r2 storage needs the R2 key pair. */
+export function checkStorageSecrets(
+  config: Pick<AppConfig, 'storageAdapter'>,
+  secrets: AppSecrets,
+): void {
+  if (config.storageAdapter === 'r2' && secrets.r2AccessKeyId === undefined) {
+    fail('r2AccessKeyId', 'is required when STORAGE_ADAPTER is r2');
   }
 }
 

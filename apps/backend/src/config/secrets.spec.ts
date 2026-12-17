@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigError } from './config.js';
-import { loadSecrets, NO_SECRETS, parseSecrets } from './secrets.js';
+import { checkStorageSecrets, loadSecrets, NO_SECRETS, parseSecrets } from './secrets.js';
 
 const KEY_A = 'a'.repeat(32);
 const KEY_B = 'b'.repeat(40);
@@ -69,6 +69,26 @@ describe('secrets file', () => {
       expect((e as Error).message).toMatch(name);
       expect((e as Error).message).not.toMatch(/short-secret-value|secret-db-value|abc/);
     }
+  });
+
+  it('T-033: reads the R2 key pair, only as a pair; r2 storage needs it', () => {
+    const pair = {
+      r2AccessKeyId: 'R2KEYID0123456789',
+      r2SecretAccessKey: 'r2-secret-value-0123456789',
+    };
+    expect(parseSecrets(JSON.stringify(pair))).toMatchObject(pair);
+    expect(() => parseSecrets(JSON.stringify({ r2AccessKeyId: pair.r2AccessKeyId }))).toThrow(
+      /r2AccessKeyId/,
+    );
+    expect(() => parseSecrets(JSON.stringify({ ...pair, r2SecretAccessKey: 'short' }))).toThrow(
+      /r2SecretAccessKey/,
+    );
+    const cfg = { storageAdapter: 'r2' } as const;
+    expect(() => checkStorageSecrets(cfg, NO_SECRETS)).toThrow(/r2AccessKeyId/);
+    expect(() => checkStorageSecrets(cfg, parseSecrets(JSON.stringify(pair)))).not.toThrow();
+    expect(() =>
+      checkStorageSecrets({ ...cfg, storageAdapter: 'local' }, NO_SECRETS),
+    ).not.toThrow();
   });
 
   it('an unreadable file is a ConfigError without the path contents', () => {

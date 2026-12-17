@@ -106,6 +106,41 @@ check('runMaintenance 200 has no alertsSent', maint && !('alertsSent' in maintPr
 for (const op of ops)
   check(`${op.operationId} has x-roles`, Array.isArray(op['x-roles']) && op['x-roles'].length > 0);
 
+// 5. 1.0.1 CR1: a real Talent response is valid and still strict; request bodies stay strict;
+// inline response schemas with nested component $refs compile and can be checked twice.
+const uuid = '7e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a01';
+const talent = {
+  id: uuid,
+  version: 1,
+  fullName: 'Nguyễn Văn A',
+  contacts: [],
+  owner: { id: uuid, displayName: 'Người Thử' },
+  reviewStatus: 'checked',
+  consentStatus: 'given',
+  consents: [],
+  applications: [],
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const talentSchema = v.schema('Talent');
+check('Talent accepts a real response', talentSchema(talent), JSON.stringify(talentSchema.errors));
+check('Talent rejects an unknown property', talentSchema({ ...talent, hobby: 'x' }) === false);
+check('Talent still checks TalentFields', talentSchema({ ...talent, fullName: '' }) === false);
+const input = v.schema('TalentInput');
+check('TalentInput accepts its fields', input({ fullName: 'Nguyễn Văn A', contacts: [] }));
+check('TalentInput rejects a response field', input({ fullName: 'A', id: uuid }) === false);
+for (let i = 0; i < 2; i += 1) {
+  const r = v.validateResponse('getTalent', 200, talent);
+  check(`getTalent 200 validates (run ${i + 1})`, r.valid, JSON.stringify(r.errors));
+  const page = { page: 1, pageSize: 25, total: 0, items: [] };
+  const u = v.validateResponse('listUsers', 200, page);
+  check(`inline listUsers 200 validates (run ${i + 1})`, u.valid, JSON.stringify(u.errors));
+  check(
+    `inline listUsers 200 checks nested refs (run ${i + 1})`,
+    v.validateResponse('listUsers', 200, { ...page, items: [{ id: 1 }] }).valid === false,
+  );
+}
+
 if (failures.length) {
   console.error(`contract:selftest FAILED (${failures.length} of ${checks} checks)`);
   for (const f of failures) console.error(`  - ${f}`);

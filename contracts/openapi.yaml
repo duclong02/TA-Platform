@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TA Talent Hub API
-  version: 1.0.0
+  version: 1.0.1
   summary: Backend <-> frontend contract for Milestone 1 (owner Agent 3 until the CTO freezes it).
   contact: { name: 'Agent 3 (delivery-planner), see docs/plan/IMPLEMENTATION_PLAN.md' }
   description: |
@@ -1511,10 +1511,19 @@ components:
         statusCode: { type: string }
         cvFileId: { type: [string, 'null'], format: uuid }
     TalentInput:
+      description: |
+        Fields TA can enter or edit (BE-010). No hobbies, bank, social-insurance or health fields
+        (NFR-005, BE-010 AC2). Strict: no property outside TalentFields (1.0.1, CR1).
+      allOf:
+        - $ref: '#/components/schemas/TalentFields'
+      unevaluatedProperties: false
+    TalentFields:
       type: object
       required: [fullName]
-      additionalProperties: false
-      description: Fields TA can enter or edit (BE-010). No hobbies, bank, social-insurance or health fields (NFR-005, BE-010 AC2).
+      description: |
+        The editable talent fields shared by TalentInput (request, strict) and Talent (response,
+        strict over its own allOf). Open on its own, so that both can extend it (1.0.1, CR1:
+        `additionalProperties: false` here made every Talent invalid under JSON Schema).
       properties:
         fullName: { type: string, minLength: 1, maxLength: 200 }
         headline: { type: [string, 'null'], maxLength: 300 }
@@ -1598,8 +1607,9 @@ components:
         consentStatus: { $ref: '#/components/schemas/ConsentStatus' }
         updatedAt: { type: string, format: date-time }
     Talent:
+      unevaluatedProperties: false
       allOf:
-        - $ref: '#/components/schemas/TalentInput'
+        - $ref: '#/components/schemas/TalentFields'
         - type: object
           required: [id, version, owner, reviewStatus, consentStatus, consents, applications, createdAt, updatedAt]
           properties:

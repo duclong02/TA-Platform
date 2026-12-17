@@ -1,6 +1,10 @@
 import { ConfigError, loadConfig } from './config.js';
+import { TEST_CLOUD_TASKS_ENV } from '../testing/gcp.js';
 
 const base = { APP_ENV: 'local' };
+const CLOUD_TASKS = {
+  ...TEST_CLOUD_TASKS_ENV,
+};
 
 describe('loadConfig', () => {
   it('requires APP_ENV and names it in the error', () => {
@@ -17,7 +21,7 @@ describe('loadConfig', () => {
       enableTestHooks: false,
       resendBaseUrl: 'https://api.resend.com',
       neonApiBaseUrl: 'https://console.neon.tech/api/v2',
-      queueAdapter: 'cloud-tasks',
+      queueAdapter: 'memory', // T-035: local/ci run parse jobs in process by default
       rateLimitEmailPerHour: 5,
       rateLimitIpPerHour: 20,
       parseStuckTimeoutMs: 5 * 60_000,
@@ -146,9 +150,126 @@ describe('loadConfig', () => {
           FRONTEND_ORIGIN: 'https://tahub.example.dev',
           SECRETS_FILE: '/s',
           EMAIL_FROM: 'no-reply@example.test', // T-016: the api's sender is required there too
+          R2_ACCOUNT_ID: '0123456789abcdef0123456789abcdef', // T-033: R2 is the storage there
+          STORAGE_BUCKET: `tahub-${env}-cv`,
+          ...CLOUD_TASKS, // T-035
         }).appEnv,
       ).toBe(env);
     });
+  });
+});
+
+describe('T-033 storage settings', () => {
+  const prot = {
+    FRONTEND_ORIGIN: 'https://tahub.example.dev',
+    SECRETS_FILE: '/s',
+    EMAIL_FROM: 'no-reply@example.test',
+    ...CLOUD_TASKS,
+  };
+
+  it('local/ci default to the local stand-in on the backend origin', () => {
+    const c = loadConfig({ APP_ENV: 'ci', PORT: '18480' });
+    expect(c).toMatchObject({
+      storageAdapter: 'local',
+      storageBucket: 'tahub-local-cv',
+      storagePublicOrigin: 'http://127.0.0.1:18480',
+    });
+    expect(c.storageLocalDir).toMatch(/tahub-storage$/);
+  });
+
+  it.each(['staging', 'production'])(
+    '%s defaults to r2, refuses local and needs the account and the bucket',
+    (env) => {
+      expect(() => loadConfig({ APP_ENV: env, ...prot, STORAGE_BUCKET: 'tahub-x-cv' })).toThrow(
+        /R2_ACCOUNT_ID/,
+      );
+      expect(() => loadConfig({ APP_ENV: env, ...prot, R2_ACCOUNT_ID: 'a'.repeat(32) })).toThrow(
+        /STORAGE_BUCKET/,
+      );
+      expect(() =>
+        loadConfig({
+          APP_ENV: env,
+          ...prot,
+          STORAGE_ADAPTER: 'local',
+          STORAGE_BUCKET: 'tahub-x-cv',
+        }),
+      ).toThrow(/STORAGE_ADAPTER/);
+      const c = loadConfig({
+        APP_ENV: env,
+        ...prot,
+        R2_ACCOUNT_ID: 'a'.repeat(32),
+        STORAGE_BUCKET: 'tahub-x-cv',
+      });
+      expect(c).toMatchObject({ storageAdapter: 'r2', storageBucket: 'tahub-x-cv' });
+    },
+  );
+
+  it.each([
+    ['R2_ACCOUNT_ID', 'ABC'],
+    ['STORAGE_BUCKET', 'Bad_Bucket'],
+    ['STORAGE_PUBLIC_ORIGIN', 'http://127.0.0.1:1/path'],
+    ['STORAGE_ADAPTER', 's3'],
+  ])('rejects %s=%j', (key, value) => {
+    expect(() => loadConfig({ APP_ENV: 'local', [key]: value })).toThrow(new RegExp(key));
+  });
+});
+
+describe('T-035 queue settings', () => {
+  const prot = {
+    FRONTEND_ORIGIN: 'https://tahub.example.dev',
+    SECRETS_FILE: '/s',
+    EMAIL_FROM: 'no-reply@example.test',
+    R2_ACCOUNT_ID: 'a'.repeat(32),
+    STORAGE_BUCKET: 'tahub-x-cv',
+  };
+
+  it('staging/production use Cloud Tasks; the api needs queue, worker URL and invoker account', () => {
+    for (const k of Object.keys(CLOUD_TASKS)) {
+      const env: Record<string, string> = { APP_ENV: 'staging', ...prot, ...CLOUD_TASKS };
+      delete env[k];
+      expect(() => loadConfig(env)).toThrow(new RegExp(k));
+    }
+    const c = loadConfig({ APP_ENV: 'production', ...prot, ...CLOUD_TASKS });
+    expect(c).toMatchObject({
+      queueAdapter: 'cloud-tasks',
+      cloudTasksQueue: CLOUD_TASKS.CLOUD_TASKS_QUEUE,
+      parseJobUrl: CLOUD_TASKS.PARSE_JOB_URL,
+      cloudTasksBaseUrl: 'https://cloudtasks.googleapis.com',
+      metadataBaseUrl: 'http://metadata.google.internal',
+      queueMinBackoffMs: 5_000,
+      queueMaxBackoffMs: 30_000,
+    });
+    // The worker only serves tasks.
+    expect(loadConfig({ APP_ENV: 'staging', ...prot, ROLE: 'worker' }).queueAdapter).toBe(
+      'cloud-tasks',
+    );
+  });
+
+  it.each(['memory', 'http'])('%s is refused in staging and production', (q) => {
+    for (const env of ['staging', 'production'])
+      expect(() => loadConfig({ APP_ENV: env, ...prot, ...CLOUD_TASKS, QUEUE_ADAPTER: q })).toThrow(
+        /QUEUE_ADAPTER/,
+      );
+  });
+
+  it('http needs PARSE_JOB_URL; bad values name the setting', () => {
+    expect(() => loadConfig({ APP_ENV: 'ci', QUEUE_ADAPTER: 'http' })).toThrow(/PARSE_JOB_URL/);
+    expect(
+      loadConfig({
+        APP_ENV: 'ci',
+        QUEUE_ADAPTER: 'http',
+        PARSE_JOB_URL: 'http://127.0.0.1:8081/internal/parse-jobs',
+      }).parseJobUrl,
+    ).toBe('http://127.0.0.1:8081/internal/parse-jobs');
+    expect(() => loadConfig({ APP_ENV: 'ci', CLOUD_TASKS_QUEUE: 'parse-cv' })).toThrow(
+      /CLOUD_TASKS_QUEUE/,
+    );
+    expect(() => loadConfig({ APP_ENV: 'ci', CLOUD_TASKS_SERVICE_ACCOUNT: 'x@y' })).toThrow(
+      /CLOUD_TASKS_SERVICE_ACCOUNT/,
+    );
+    expect(() =>
+      loadConfig({ APP_ENV: 'ci', QUEUE_MIN_BACKOFF_MS: '10', QUEUE_MAX_BACKOFF_MS: '5' }),
+    ).toThrow(/QUEUE_MAX_BACKOFF_MS/);
   });
 });
 

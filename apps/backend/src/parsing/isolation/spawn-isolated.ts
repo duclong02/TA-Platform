@@ -1,0 +1,246 @@
+// spawnIsolated() (ADR-0011 round 3, R2-04 d; TC-147): the only way the backend starts a tool on
+// an untrusted file. Each child:
+// - gets an EMPTY environment plus the allow-list CHILD_ENV_KEYS (no secret can be inherited: the
+//   parent's secrets are in a mounted file, never in its environment, ADR-0012 round 3);
+// - runs in its own private temp dir (cwd, HOME, TMPDIR), as the leader of its own process group,
+//   with stdin closed and no inherited descriptors beyond stdout/stderr (Node closes the rest);
+// - runs under `prlimit` (address space, CPU seconds, open files, file size) and a wall-clock
+//   timeout; on timeout the whole process group gets SIGKILL. Optionally an RSS watchdog (ADR-0011
+//   round 3 fallback) kills the group above a resident-memory limit;
+// - never gets a secret on its command line (callers pass file paths only).
+// Which memory mechanism each tool uses is decided by T-036's measurement inside the image; until
+// then `prlimit --as` (measured here well below 70% of the ADR limits, see the T-037 report).
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+/** ADR-0011 round 3: the only environment keys a child ever gets. Read by the TC-147 test. */
+export const CHILD_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'LANG',
+  'VIPS_CONCURRENCY',
+  'OMP_THREAD_LIMIT',
+  'TESSDATA_PREFIX',
+  'MALLOC_ARENA_MAX',
+] as const;
+
+/** Fixed PATH: no directory the parent's environment could add. */
+export const CHILD_PATH = '/usr/local/bin:/usr/bin:/bin';
+
+const TESSDATA_CANDIDATES = [
+  '/usr/share/tesseract-ocr/5/tessdata',
+  '/usr/share/tesseract-ocr/4.00/tessdata',
+  '/usr/share/tessdata',
+  '/usr/local/share/tessdata',
+];
+/** Where vie/eng traineddata live (Debian/Ubuntu tesseract-ocr 5 by default). */
+export const TESSDATA_PREFIX =
+  TESSDATA_CANDIDATES.find((d) => existsSync(join(d, 'eng.traineddata'))) ??
+  (TESSDATA_CANDIDATES[0] as string);
+
+export function childEnv(dir: string): Record<(typeof CHILD_ENV_KEYS)[number], string> {
+  return {
+    PATH: CHILD_PATH,
+    HOME: dir,
+    TMPDIR: dir,
+    LANG: 'C.UTF-8',
+    VIPS_CONCURRENCY: '1',
+    OMP_THREAD_LIMIT: '1',
+    TESSDATA_PREFIX,
+    MALLOC_ARENA_MAX: '2',
+  };
+}
+
+export interface ChildLimits {
+  /** prlimit --as (virtual memory). */
+  asBytes?: number;
+  /** prlimit --cpu (CPU seconds; SIGXCPU/SIGKILL). */
+  cpuSeconds?: number;
+  /** prlimit --nofile. */
+  nofile?: number;
+  /** prlimit --fsize (largest file the child may write). */
+  fsizeBytes?: number;
+}
+
+export interface IsolatedOptions {
+  /** The private temp dir from withPrivateDir(): cwd, HOME and TMPDIR of the child. */
+  dir: string;
+  timeoutMs: number;
+  limits: ChildLimits;
+  /** RSS watchdog (ADR-0011 round 3 fallback): SIGKILL the group above this resident size. */
+  rssLimitBytes?: number;
+  /** stdout kept at most (the rest is dropped and `outputTruncated` set). Default 32 MiB. */
+  maxOutputBytes?: number;
+}
+
+export interface IsolatedResult {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: Buffer;
+  /** Last 4 KiB of stderr, for classification only; never logged (it could quote file content). */
+  stderr: string;
+  timedOut: boolean;
+  memoryKilled: boolean;
+  outputTruncated: boolean;
+}
+
+/** Thrown when the tool itself cannot be started (missing binary): an infrastructure error, retried. */
+export class ToolStartError extends Error {
+  constructor(readonly tool: string) {
+    super(`cannot start ${tool}`);
+    this.name = 'ToolStartError';
+  }
+}
+
+/** A private 0700 temp dir for one job, always removed afterwards. */
+export async function withPrivateDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'tahub-child-'));
+  try {
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function prlimitArgs(l: ChildLimits): string[] {
+  const out: string[] = [];
+  if (l.asBytes !== undefined) out.push(`--as=${l.asBytes}`);
+  // soft:hard — SIGXCPU at the soft limit (classified as a time limit), SIGKILL a second later.
+  if (l.cpuSeconds !== undefined) out.push(`--cpu=${l.cpuSeconds}:${l.cpuSeconds + 1}`);
+  if (l.nofile !== undefined) out.push(`--nofile=${l.nofile}`);
+  if (l.fsizeBytes !== undefined) out.push(`--fsize=${l.fsizeBytes}`);
+  return out;
+}
+
+/** Resident memory of every process in the group (Linux /proc). */
+async function groupRssBytes(pgid: number): Promise<number> {
+  let total = 0;
+  for (const p of await readdir('/proc').catch(() => [] as string[])) {
+    if (!/^\d+$/.test(p)) continue;
+    try {
+      const stat = await readFile(`/proc/${p}/stat`, 'utf8');
+      const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      if (Number(fields[2]) !== pgid) continue; // field 5 (pgrp)
+      const status = await readFile(`/proc/${p}/status`, 'utf8');
+      const m = /^VmRSS:\s+(\d+) kB/m.exec(status);
+      if (m) total += Number(m[1]) * 1024;
+    } catch {
+      // process ended meanwhile
+    }
+  }
+  return total;
+}
+
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Runs `tool args…` isolated. Resolves with the outcome (non-zero exit, signal, timeout); rejects
+ * only with ToolStartError when the tool cannot be started at all.
+ */
+export function spawnIsolated(
+  tool: string,
+  args: readonly string[],
+  o: IsolatedOptions,
+): Promise<IsolatedResult> {
+  const maxOut = o.maxOutputBytes ?? 32 * 1024 * 1024;
+  return new Promise((resolve, reject) => {
+    const child = spawn('prlimit', [...prlimitArgs(o.limits), '--', tool, ...args], {
+      cwd: o.dir,
+      env: childEnv(o.dir),
+      detached: true, // own session and process group
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const out: Buffer[] = [];
+    let outLen = 0;
+    let truncated = false;
+    let err = '';
+    let timedOut = false;
+    let memoryKilled = false;
+    let watchdog: NodeJS.Timeout | undefined;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child.pid);
+    }, o.timeoutMs);
+    if (o.rssLimitBytes !== undefined && child.pid !== undefined) {
+      const pgid = child.pid;
+      const limit = o.rssLimitBytes;
+      watchdog = setInterval(() => {
+        void groupRssBytes(pgid).then((rss) => {
+          if (rss > limit) {
+            memoryKilled = true;
+            killGroup(pgid);
+          }
+        });
+      }, 100);
+    }
+    child.stdout.on('data', (d: Buffer) => {
+      if (outLen + d.length > maxOut) {
+        truncated = true;
+        const room = maxOut - outLen;
+        if (room > 0) out.push(d.subarray(0, room));
+        outLen = maxOut;
+        return;
+      }
+      out.push(d);
+      outLen += d.length;
+    });
+    child.stderr.on('data', (d: Buffer) => {
+      err = (err + d.toString('utf8')).slice(-4096);
+    });
+    child.on('error', () => {
+      clearTimeout(timer);
+      if (watchdog) clearInterval(watchdog);
+      reject(new ToolStartError(tool));
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (watchdog) clearInterval(watchdog);
+      killGroup(child.pid); // stray grandchildren (soffice.bin, …)
+      // prlimit says "failed to execute" (exit 126/127) when the tool is missing or not runnable.
+      if (code !== 0 && /^prlimit: failed to execute/m.test(err)) {
+        reject(new ToolStartError(tool));
+        return;
+      }
+      resolve({
+        code,
+        signal,
+        stdout: Buffer.concat(out),
+        stderr: err,
+        timedOut,
+        memoryKilled,
+        outputTruncated: truncated,
+      });
+    });
+  });
+}
+
+/**
+ * How a failed child ended, for the reason code (Q-056): a time or memory limit hit, or a plain
+ * failure on this input. Both are deterministic for the file, so both end FILE_UNREADABLE.
+ */
+export function failureKind(r: IsolatedResult): 'limit_time' | 'limit_memory' | 'failed' | null {
+  if (r.timedOut || r.signal === 'SIGXCPU') return 'limit_time';
+  if (r.memoryKilled) return 'limit_memory';
+  if (
+    r.signal === 'SIGKILL' ||
+    r.signal === 'SIGSEGV' ||
+    r.signal === 'SIGABRT' ||
+    r.signal === 'SIGBUS'
+  )
+    return /alloc|memory/i.test(r.stderr) || r.signal === 'SIGKILL' ? 'limit_memory' : 'failed';
+  if (r.code !== 0)
+    return /cannot allocate|out of memory|bad_alloc/i.test(r.stderr) ? 'limit_memory' : 'failed';
+  return null;
+}
