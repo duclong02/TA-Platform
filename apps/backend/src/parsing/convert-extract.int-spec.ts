@@ -105,10 +105,11 @@ End Sub</ooo:source-code></ooo:module></ooo:library-embedded></ooo:libraries></o
   });
 
   it.each([
-    ['docx-bomb-50MiB-plus1.docx', 'size'],
+    ['docx-size-50MiB-plus1-lowratio.docx', 'size'],
     ['docx-entries-2001.docx', 'entries'],
     ['docx-high-ratio.docx', 'ratio'],
-  ])('%s → FILE_UNREADABLE (bomb) before LibreOffice runs', async (name) => {
+  ])('%s → FILE_UNREADABLE (bomb, %s rule) before LibreOffice runs', async (name, rule) => {
+    expect(checkZip(file(edge, name))).toMatchObject({ ok: false, rule });
     const t0 = Date.now();
     const e = await failure(convertToPdf(file(edge, name), 'docx'));
     expect(e).toBeInstanceOf(FileUnreadableError);
@@ -116,15 +117,21 @@ End Sub</ooo:source-code></ooo:module></ooo:library-embedded></ooo:libraries></o
     expect(Date.now() - t0).toBeLessThan(1_000); // directory read only, nothing inflated
   });
 
-  it('docx-entries-2000.docx passes the zip limits (LibreOffice cannot load this fixture at all: reported)', () => {
+  it('at the boundaries the zip limits pass: 50 MiB exactly (low ratio) and 2,000 entries', () => {
+    // The low-ratio files isolate the 50 MiB size rule; docx-bomb-50MiB.docx (ratio ≈ 1,000) is
+    // refused by the ratio rule instead, and its +1 twin by either.
+    expect(checkZip(file(edge, 'docx-size-50MiB-lowratio.docx'))).toMatchObject({ ok: true });
     expect(checkZip(file(edge, 'docx-entries-2000.docx'))).toMatchObject({ ok: true });
-    // docx-bomb-50MiB.docx is at the size boundary but its ratio is ≈ 1,000 (> 100), so the ratio
-    // rule refuses it; the fixture cannot prove the size boundary alone (reported to Agent 4).
     expect(checkZip(file(edge, 'docx-bomb-50MiB.docx'))).toMatchObject({
       ok: false,
       rule: 'ratio',
     });
   });
+
+  it('docx-entries-2000.docx (at the entry limit) converts to a PDF', async () => {
+    const pdf = await convertToPdf(file(edge, 'docx-entries-2000.docx'), 'docx');
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  }, 60_000);
 
   it('a conversion killed by its time or memory limit → FILE_UNREADABLE (limit), never a crash', async () => {
     const input = file(cvs, 'cv-0005.docx');
@@ -300,21 +307,13 @@ describe('real files: text layer, scans and DOC/DOCX (TC-059, TC-147 real tools)
     expect(doc.hasTextLayer).toBe(true);
   });
 
-  it('real OCR on the synthdata words-29 / words-30 scans (P-13 count reported)', async () => {
-    const results: Record<string, string> = {};
-    for (const id of ['cv-defect-words-29', 'cv-defect-words-30']) {
-      const t = truth(cvs, id);
-      try {
-        const doc = await extractText(file(cvs, t.file), ctx());
-        results[id] =
-          `read: ${doc.readableWords} readable words, confidence ${Math.round(doc.ocrConfidence ?? 0)}`;
-      } catch (e) {
-        results[id] = `FILE_UNREADABLE (${(e as FileUnreadableError).reason})`;
-      }
-    }
-    // Recorded for the report: the fixtures' 29/30 boundary counts every white-space token
-    // (including the phone number and, for the marker, excluding it), not P-13 words.
-    console.log(`[T-037] real OCR words-29/30: ${JSON.stringify(results)}`);
-    expect(Object.keys(results)).toHaveLength(2);
+  it('real OCR (vie+eng) on the synthdata scans: words-29 → FILE_UNREADABLE, words-30 read (P-13, marker excluded)', async () => {
+    const w29 = truth(cvs, 'cv-defect-words-29');
+    const e = await failure(extractText(file(cvs, w29.file), ctx()));
+    expect(e).toBeInstanceOf(FileUnreadableError);
+    expect((e as FileUnreadableError).reason).toBe('ocr_quality');
+    const w30 = truth(cvs, 'cv-defect-words-30');
+    const doc = await extractText(file(cvs, w30.file), ctx());
+    expect(doc.readableWords).toBe(w30.wordsExcludingMarker);
   });
 });

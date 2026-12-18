@@ -3,8 +3,8 @@
 // interleaved, NFC), TC-059 (DOC/DOCX parsed like the PDFs), TC-065 (name/contact reasons),
 // TC-075 (hobbies, bank, insurance never in the draft or the logs), TC-071 with the real parser
 // through the parse job, and the BE-035 pre-check (a draft's contacts find the existing talent
-// through DuplicateService). Fixture issues found (reported, listed in KNOWN_FIXTURE_ISSUES) are
-// generator bugs, not parser expectations.
+// through DuplicateService). Every corpus file is held to its truth.json (the fixture defects
+// reported in T-038 were fixed in T-032 wave 2).
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ import { DuplicateService } from '../talents/duplicates.service.js';
 import { ObjectStorage, cvKey } from '../storage/object-storage.js';
 import { boot, type Booted } from '../testing/boot.js';
 import { cvFixtures, truth, type Truth } from '../testing/synthdata.js';
-import { CvParser, type ParseContext, type ParseResult } from './cv-parser.js';
+import { CvParser, FileUnreadableError, type ParseContext, type ParseResult } from './cv-parser.js';
 import { DOC_MIME, DOCX_MIME } from './document-reader.js';
 import { draftContactKeys } from './draft-keys.js';
 import { ParseJobService } from './parse-job.service.js';
@@ -25,13 +25,6 @@ import { RulesParser } from './rules-parser.js';
 
 const url = process.env.INT_DATABASE_URL as string;
 const contract = createValidator();
-
-/**
- * Synthdata defects found by T-038 (reported to Agent 4): NFD names are written with every
- * combining mark mapped to U+1F64 in the PDF text layer, so the diacritics cannot be recovered;
- * for "upper" + "noDiacritics" the truth expects Title Case although the document shows capitals.
- */
-const KNOWN_FIXTURE_ISSUES: Record<string, 'name'> = {};
 
 let dir: string;
 let b: Booted;
@@ -67,11 +60,7 @@ beforeAll(async () => {
     .filter((x) => x.endsWith('.truth.json'))
     .sort()) {
     const t = truth(dir, f.replace('.truth.json', ''));
-    results.set(
-      t.id,
-      await parser.parse({ bytes: readFileSync(join(dir, t.file)), mimeType: mimeOf(t) }, ctx()),
-    );
-    for (const issue of detectFixtureIssues(t)) KNOWN_FIXTURE_ISSUES[t.id] = issue;
+    results.set(t.id, await parseLikeTheJob(t));
   }
 }, 600_000);
 afterAll(async () => {
@@ -83,14 +72,22 @@ afterAll(async () => {
   rmSync(storageDir, { recursive: true, force: true });
 });
 
-function detectFixtureIssues(t: Truth): 'name'[] {
-  const shown = JSON.parse(readFileSync(join(dir, `${t.id}.truth.json`), 'utf8')) as {
-    nameForm: string;
-    language: string;
-  };
-  if (shown.nameForm === 'nfd' && t.format === 'pdf') return ['name'];
-  if (shown.nameForm === 'upper' && shown.language === 'vi-nodiacritics') return ['name'];
-  return [];
+/** As runParseJob maps it: a FileUnreadableError is FAILED / FILE_UNREADABLE (BE-032, Q-056). */
+async function parseLikeTheJob(t: Truth): Promise<ParseResult> {
+  try {
+    return await parser.parse(
+      { bytes: readFileSync(join(dir, t.file)), mimeType: mimeOf(t) },
+      ctx(),
+    );
+  } catch (e) {
+    if (!(e instanceof FileUnreadableError)) throw e;
+    return {
+      status: 'FAILED',
+      reasons: ['FILE_UNREADABLE'],
+      totalPages: e.totalPages,
+      pagesRead: null,
+    };
+  }
 }
 
 const ids = () => [...results.keys()];
@@ -108,13 +105,10 @@ describe('the parser is the configured RulesParser (TC-061 part)', () => {
 });
 
 describe('synthetic corpus vs truth.json (TC-057, TC-059, TC-065)', () => {
-  it('every file ends with the status and reasons its truth expects (words-29 excepted, reported)', () => {
+  it('every file ends with the status and reasons its truth expects', () => {
     for (const id of ids()) {
       const t = truth(dir, id);
       const r = results.get(id) as ParseResult;
-      // words-29: the fixture's 29 counts white-space tokens incl. the phone; real OCR reads 31
-      // P-13 words (≥ 2 letters, approved Q-053) once the "SYNTHETIC TEST DATA" marker is counted.
-      if (id === 'cv-defect-words-29') continue;
       expect([id, r.status, r.status === 'FAILED' ? r.reasons : []]).toEqual([
         id,
         t.expected.status,
@@ -128,7 +122,7 @@ describe('synthetic corpus vs truth.json (TC-057, TC-059, TC-065)', () => {
       const t = truth(dir, id);
       if (t.expected.status !== 'PARSED' || id.startsWith('cv-defect-words')) continue;
       const d = draftOf(id);
-      if (KNOWN_FIXTURE_ISSUES[id] !== 'name') expect([id, d.fullName]).toEqual([id, t.name]);
+      expect([id, d.fullName]).toEqual([id, t.name]);
       expect([id, d.fullName?.normalize('NFC')]).toEqual([id, d.fullName]);
       const phones = (d.contacts ?? []).filter((c) => c.type === 'phone').map((c) => c.value);
       const emails = (d.contacts ?? []).filter((c) => c.type === 'email').map((c) => c.value);

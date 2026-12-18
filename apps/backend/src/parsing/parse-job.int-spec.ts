@@ -17,6 +17,7 @@ import { ObjectStorage, cvKey } from '../storage/object-storage.js';
 import { boot, type Booted } from '../testing/boot.js';
 import {
   CvParser,
+  budgetMs,
   FileTooLongError,
   FileUnreadableError,
   type ParseContext,
@@ -325,24 +326,31 @@ describe('TC-142: limit hits end FILE_UNREADABLE with no retry; transient errors
 });
 
 describe('TC-141 storage part: pagesRead and totalPages are written with the result', () => {
-  it('OCR stopped at the budget: 7 of 20 pages read, PARSED, both counts stored in the same write', async () => {
+  it('OCR stopped at the budget: pagesRead = min(totalPages, floor((budget − t0) / tPage)) = 11 of 20, PARSED, both counts stored in the same write', async () => {
     const id = await newItem();
+    const totalPages = 20;
+    const tPage = 10_000; // the slow fixture of TC-141: 10 s a page
     let budget: ParseContext['budget'] | undefined;
+    let derived: number | undefined;
     parser.steps = [
       (ctx) => {
         budget = ctx.budget;
-        return parsed({ totalPages: 20, pagesRead: 7, hasTextLayer: false })(ctx);
+        // t0: the time the backend has already used before OCR starts, on the injected clock.
+        const t0 = ctx.clock.now().getTime() - ctx.startedAt.getTime();
+        derived = Math.min(totalPages, Math.floor((budgetMs(ctx.budget, totalPages) - t0) / tPage));
+        return parsed({ totalPages, pagesRead: derived, hasTextLayer: false })(ctx);
       },
     ];
     expect((await item(id)).total_pages).toBeNull();
     await enqueue(id);
+    expect(budget).toEqual({ baseMs: 30_000, perPageMs: 6_000, maxMs: 110_000 });
+    expect(derived).toBe(11);
     expect(await item(id)).toMatchObject({
       status: 'PARSED',
       total_pages: 20,
-      pages_read: 7,
+      pages_read: 11,
       pages: 20,
     });
-    expect(budget).toEqual({ baseMs: 30_000, perPageMs: 6_000, maxMs: 110_000 });
   });
 
   it('the database refuses pagesRead > totalPages or one without the other', async () => {
