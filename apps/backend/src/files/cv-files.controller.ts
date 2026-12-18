@@ -1,6 +1,7 @@
 // getCvFileLink (T-039; BE-030 AC2, BE-034 AC2, NFR-008; INT-007.3, INT-008.2): a short-lived
 // presigned GET (SIGNED_GET_TTL_S, 5 min, inline), only for signed-in users (x-roles). The PDF
-// rendition is served when one exists. `previewable=false` when the file cannot be shown: the
+// rendition is served when one exists (decision #28: the parse job stores it for every DOC/DOCX it
+// converts, so those preview inline; the original stays in storage, unchanged, for download). `previewable=false` when the file cannot be shown: the
 // object is gone, or its parse found it unreadable; the URL is then still given while the object
 // exists (download), and null when nothing can be served.
 import { Controller, Inject, Injectable, Param } from '@nestjs/common';

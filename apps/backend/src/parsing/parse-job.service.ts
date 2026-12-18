@@ -5,6 +5,9 @@
 // 3. write the result (PARSED + draft, or FAILED + reasons, with total_pages/pages_read) in ONE
 //    transaction that also flips the status, guarded by the same claim condition, so a late result
 //    (the item was swept meanwhile) is ignored and nothing partial is ever stored.
+// Decision #28: the PDF a DOC/DOCX was converted to is stored at cv/<sha256>.rendition.pdf before
+// step 3 and recorded on the CV file in the same transaction (getCvFileLink then previews it); when
+// the result is dropped the orphan rendition is deleted (or queued in storage_delete_outbox).
 // Failures: FileUnreadableError (limit hit, bomb, corrupt, OCR quality) → FAILED/FILE_UNREADABLE at
 // once, no retry (Q-056); FileTooLongError → FAILED/FILE_TOO_LONG; anything else → retry (5xx),
 // and on the third attempt FAILED/PARSER_ERROR.
@@ -17,7 +20,8 @@ import { DATABASE, type Database } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { InProcessQueue } from '../queue/in-process-queue.js';
 import { MAX_ATTEMPTS, TaskQueue, type Delivery } from '../queue/task-queue.js';
-import { ObjectStorage } from '../storage/object-storage.js';
+import { ObjectStorage, renditionKey } from '../storage/object-storage.js';
+import { deleteOrQueue } from '../storage/storage-cleanup.js';
 import {
   CvParser,
   FileTooLongError,
@@ -87,11 +91,13 @@ export class ParseJobService implements OnModuleInit {
     const final = claim.attempt >= MAX_ATTEMPTS || retryCount >= MAX_ATTEMPTS - 1;
 
     let result: ParseResult;
+    let sha256: string | undefined;
     try {
       const file = await this.db.cvFile.findUniqueOrThrow({
         where: { id: claim.cv_file_id },
-        select: { storageKey: true, mimeType: true },
+        select: { storageKey: true, mimeType: true, sha256: true },
       });
+      sha256 = file.sha256;
       const bytes = await this.storage.get(file.storageKey);
       const ctx: ParseContext = {
         clock: this.clock,
@@ -136,7 +142,18 @@ export class ParseJobService implements OnModuleInit {
         result = { status: 'FAILED', reasons: ['PARSER_ERROR'], totalPages: null, pagesRead: null };
       }
     }
-    const written = await this.write(parseItemId, claim.cv_file_id, result);
+    const rendition =
+      result.rendition && sha256 !== undefined
+        ? await this.storeRendition(sha256, result.rendition)
+        : null;
+    let written: boolean;
+    try {
+      written = await this.write(parseItemId, claim.cv_file_id, result, rendition);
+    } catch (e) {
+      if (rendition) await this.dropOrphanRendition(claim.cv_file_id, rendition.key);
+      throw e;
+    }
+    if (!written && rendition) await this.dropOrphanRendition(claim.cv_file_id, rendition.key);
     return this.done(
       written ? (result.status === 'PARSED' ? 'parsed' : 'failed') : 'late_result_ignored',
       t0,
@@ -149,8 +166,44 @@ export class ParseJobService implements OnModuleInit {
     );
   }
 
-  /** One transaction: status + draft/reasons + page counts (+ the file's page facts). */
-  private async write(parseItemId: string, cvFileId: string, r: ParseResult): Promise<boolean> {
+  /**
+   * Decision #28: stores the PDF rendition. A storage failure only costs the preview (the original
+   * stays downloadable), so the parse result is written without it rather than retried.
+   */
+  private async storeRendition(
+    sha256: string,
+    pdf: Buffer,
+  ): Promise<{ key: string; size: number } | null> {
+    const key = renditionKey(sha256);
+    try {
+      await this.storage.put(key, pdf, 'application/pdf');
+      return { key, size: pdf.length };
+    } catch (e) {
+      this.logger.warn('rendition_store_failed', {
+        metric: 'rendition_store_failed',
+        error: e instanceof Error ? e.name : 'unknown',
+      });
+      return null;
+    }
+  }
+
+  /** The result was not written: delete the rendition unless the CV file already records it. */
+  private async dropOrphanRendition(cvFileId: string, key: string): Promise<void> {
+    const f = await this.db.cvFile.findUnique({
+      where: { id: cvFileId },
+      select: { renditionKey: true },
+    });
+    if (f?.renditionKey === key) return;
+    await deleteOrQueue(this.db, this.storage, [key]);
+  }
+
+  /** One transaction: status + draft/reasons + page counts (+ the file's page facts, rendition). */
+  private async write(
+    parseItemId: string,
+    cvFileId: string,
+    r: ParseResult,
+    rendition: { key: string; size: number } | null,
+  ): Promise<boolean> {
     return this.db.$transaction(
       async (tx) => {
         const now = this.clock.now();
@@ -170,12 +223,15 @@ export class ParseJobService implements OnModuleInit {
           await sweepStuckItems(tx, now, this.config.parseStuckTimeoutMs, parseItemId);
           return false;
         }
-        if (r.totalPages !== null || r.hasTextLayer !== undefined)
+        if (r.totalPages !== null || r.hasTextLayer !== undefined || rendition)
           await tx.cvFile.update({
             where: { id: cvFileId },
             data: {
               ...(r.totalPages !== null ? { pages: r.totalPages } : {}),
               ...(r.hasTextLayer !== undefined ? { hasTextLayer: r.hasTextLayer } : {}),
+              ...(rendition
+                ? { renditionKey: rendition.key, renditionSizeBytes: rendition.size }
+                : {}),
             },
           });
         return true;
