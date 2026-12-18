@@ -30,31 +30,41 @@ async function holdProcessing(
     if (route.request().method() !== 'GET') return route.continue();
     n++;
     if (fail(n)) {
-      return route.fulfill({
-        status: 503,
-        headers: { 'Retry-After': '60', 'content-type': 'application/json' },
-        json: {
-          code: 'SERVICE_UNAVAILABLE',
-          message_vi: 'Dịch vụ tạm thời không khả dụng (mẫu).',
-          message_en: 'Service temporarily unavailable (sample).',
-          details: { retryable: true },
-        },
-      });
+      return route
+        .fulfill({
+          status: 503,
+          headers: { 'Retry-After': '60', 'content-type': 'application/json' },
+          json: {
+            code: 'SERVICE_UNAVAILABLE',
+            message_vi: 'Dịch vụ tạm thời không khả dụng (mẫu).',
+            message_en: 'Service temporarily unavailable (sample).',
+            details: { retryable: true },
+          },
+        })
+        .catch(() => undefined);
     }
-    const res = await route.fetch();
-    const body = (await res.json()) as Record<string, unknown>;
-    return route.fulfill({
-      response: res,
-      json: {
-        ...body,
-        status: 'PROCESSING',
-        reasons: [],
-        draft: null,
-        finishedAt: null,
-        pagesRead: null,
-        totalPages: null,
-      },
-    });
+    let res;
+    let body: Record<string, unknown>;
+    try {
+      res = await route.fetch();
+      body = (await res.json()) as Record<string, unknown>;
+    } catch {
+      return undefined; // the page or the route went away while this poll was in flight
+    }
+    return route
+      .fulfill({
+        response: res,
+        json: {
+          ...body,
+          status: 'PROCESSING',
+          reasons: [],
+          draft: null,
+          finishedAt: null,
+          pagesRead: null,
+          totalPages: null,
+        },
+      })
+      .catch(() => undefined);
   });
   return { calls: () => n };
 }
@@ -84,6 +94,10 @@ async function uploadAndPause(
 
 test.describe('INT-006 polling on a fake clock', { tag: ['@M1.3', '@INT-006'] }, () => {
   test.describe.configure({ timeout: 150_000 });
+  // CR-3: polls still in flight when a test ends must not fail it ("Route is already handled").
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
 
   test('TC-084 polls every 3 s, shows "Still processing" after 2 minutes and stops', async ({
     page,
@@ -123,7 +137,7 @@ test.describe('INT-006 polling on a fake clock', { tag: ['@M1.3', '@INT-006'] },
     });
 
     // The real item ends in the review queue or the failed list.
-    await page.unroute(POLL);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await expect
       .poll(
         async () =>

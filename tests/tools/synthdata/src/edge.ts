@@ -1,3 +1,4 @@
+import { Rng } from './rng.ts';
 import { Zlib } from 'fflate';
 import sharp from 'sharp';
 import { OutDir } from './manifest.ts';
@@ -110,14 +111,35 @@ export function docxWithTotalUncompressed(total: number): Buffer {
   return makeZip({ ...base, 'word/media/filler.bin': new Uint8Array(Math.max(0, total - small)) });
 }
 
+/**
+ * A minimal but VALID Word document (content types with the main-document override, package
+ * relationship to word/document.xml), so LibreOffice can load it: the bomb and entry-count files
+ * then test the limits themselves, not a broken package (T-032 wave 2). Extra media parts
+ * (`.bin`) get a default content type.
+ */
 function baseDocxParts(): Record<string, string> {
   return {
     '[Content_Types].xml':
-      '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/octet-stream"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
     '_rels/.rels':
-      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>',
-    'word/document.xml': `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${MARKER}</w:t></w:r></w:p></w:body></w:document>`,
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/document.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${MARKER}</w:t></w:r></w:p></w:body></w:document>`,
   };
+}
+
+/**
+ * A DOCX whose parts sum to exactly `total` uncompressed bytes at a LOW ratio (about 10:1, far
+ * below the limit of 100), so only the size rule can reject it. The filler is mostly one byte
+ * with 4 % seeded random bytes; the file stays near 5 MiB, under the 10 MiB upload limit.
+ */
+export function docxLowRatio(total: number, seed: string): Buffer {
+  const base = baseDocxParts();
+  const small = Object.values(base).reduce((sum, v) => sum + Buffer.byteLength(v), 0);
+  const filler = new Uint8Array(Math.max(0, total - small)).fill(0x41);
+  const rng = new Rng(seed);
+  for (let i = 0; i < filler.length; i++)
+    if (rng.next() < 0.04) filler[i] = Math.floor(rng.next() * 256);
+  return makeZip({ ...base, 'word/media/filler.bin': filler });
 }
 
 export async function generateEdgeFiles(out: OutDir): Promise<void> {
@@ -247,6 +269,18 @@ export async function generateEdgeFiles(out: OutDir): Promise<void> {
     const f = docxWithTotalUncompressed(total);
     out.write(`${name}.docx`, f, 'edge-bomb', 'manifest-only', {
       totalUncompressed: total,
+      expected: total > 50 * MIB ? 'FILE_UNREADABLE' : 'processed',
+    });
+  }
+  // Size boundary at a low ratio: only the 50 MiB rule applies (the files above have ratio ~1000).
+  for (const [name, total] of [
+    ['docx-size-50MiB-lowratio', 50 * MIB],
+    ['docx-size-50MiB-plus1-lowratio', 50 * MIB + 1],
+  ] as const) {
+    const f = docxLowRatio(total, name);
+    out.write(`${name}.docx`, f, 'edge-bomb', 'manifest-only', {
+      totalUncompressed: total,
+      approxRatio: Math.round(total / f.length),
       expected: total > 50 * MIB ? 'FILE_UNREADABLE' : 'processed',
     });
   }

@@ -204,7 +204,9 @@ export function buildContent(seed: number, spec: CvSpec, talent: Talent): CvCont
     tokens.push(...nm.slice(0, 3));
     tokens.push(phones[0]?.replace(/\s/g, '') ?? t.phones[0]!.national);
     tokens.push(emails[0] ?? `${t.canary.nameToken.toLowerCase()}@example.test`);
-    while (tokens.length < n)
+    // Exactly n READABLE words (P-13: a token with at least 2 letters; the phone token has none),
+    // so the FILE_UNREADABLE boundary sits between words-29 and words-30.
+    while (readableWords(tokens.join(' ')) < n)
       tokens.push(rng.pick(['kinh', 'nghiệm', 'làm', 'việc', 'quản', 'lý', 'hồ', 'sơ', 'thử']));
     const nameTokens = tokens.slice(0, 3);
     push('head', 'name', nameTokens.join(' '));
@@ -416,13 +418,19 @@ export function layoutDoc(spec: CvSpec, c: CvContent, seed: number): Doc {
   return doc;
 }
 
+/** P-13 (approved, Q-053): a readable word is a whitespace-separated token with >= 2 letters. */
+export function readableWords(text: string): number {
+  return text.split(/\s+/).filter((tok) => (tok.match(/\p{L}/gu) ?? []).length >= 2).length;
+}
+
+/** Readable words of a document (P-13), the "SYNTHETIC TEST DATA" marker excluded. */
 export function wordsInDoc(doc: Doc): number {
   return doc.pages.reduce(
     (n, p) =>
       n +
       p.items
         .filter((i): i is Extract<DrawItem, { t: 'text' }> => i.t === 'text' && i.text !== MARKER)
-        .reduce((m, i) => m + i.text.split(/\s+/).filter(Boolean).length, 0),
+        .reduce((m, i) => m + readableWords(i.text), 0),
     0,
   );
 }

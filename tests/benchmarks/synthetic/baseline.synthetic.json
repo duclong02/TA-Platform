@@ -1,0 +1,53 @@
+{
+  "schema": "benchmark-synthetic/1",
+  "parser": "rules",
+  "corpus": {
+    "items": 500,
+    "regular": 493,
+    "defects": 7,
+    "groups": {
+      "pdf-mixed": 315,
+      "doc-text": 78,
+      "docx-text": 78,
+      "defect": 7,
+      "pdf-present": 1,
+      "photo": 21
+    },
+    "version": "v2"
+  },
+  "defectsWrong": ["cv-defect-words-29: PARSED "],
+  "rates": {
+    "phoneOrEmail": 100,
+    "nameAndContact": 98.8,
+    "failed": 0,
+    "defectOutcomes": 85.7
+  },
+  "fields": {
+    "name": {
+      "precision": 98.8,
+      "recall": 98.8
+    },
+    "phone": {
+      "precision": 100,
+      "recall": 100
+    },
+    "email": {
+      "precision": 99,
+      "recall": 97.7
+    },
+    "birthDate": {
+      "precision": 100,
+      "recall": 100
+    },
+    "experienceCount": {
+      "accuracy": 96
+    },
+    "educationCount": {
+      "accuracy": 99.8
+    }
+  },
+  "seconds": {
+    "p50": 1,
+    "p95": 8.1
+  }
+}

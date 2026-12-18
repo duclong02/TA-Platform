@@ -217,9 +217,14 @@ export function isResponse(method: string, path: string): (r: Response) => boole
 
 /** Counts the page's requests to one API call from now on (e.g. getCurrentSession once per load). */
 export function countCalls(page: Page, method: string, path: string): { count: () => number } {
+  // A path ending in "/" is a prefix (e.g. `${PATH.parseItems}/` = getParseItem for any id);
+  // otherwise the pathname must be equal.
+  const matches = path.endsWith('/')
+    ? (p: string): boolean => p.startsWith(path) && p.length > path.length
+    : (p: string): boolean => p === path;
   let n = 0;
   page.on('request', (r: Request) => {
-    if (r.method() === method && new URL(r.url()).pathname === path) n++;
+    if (r.method() === method && matches(new URL(r.url()).pathname)) n++;
   });
   return { count: () => n };
 }

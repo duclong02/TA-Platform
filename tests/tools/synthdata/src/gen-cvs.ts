@@ -156,16 +156,23 @@ export async function generateCvs(out: OutDir, o: CvOptions): Promise<void> {
       defect: spec.defect,
       sensitiveSection: spec.sensitiveSection,
       nameForm: spec.nameForm,
-      nameDisplayed: content.nameShown,
+      nameDisplayed:
+        content.nameShown !== null && spec.lang === 'vi-nodiacritics'
+          ? stripDiacritics(content.nameShown)
+          : content.nameShown,
       /** Expected stored name: NFC, original diacritics are only recoverable when the document carries them. */
+      // One rule for every form (T-032 wave 2): the name as the document shows it, in NFC, with
+      // single spaces. Diacritics only where the document carries them; capitals kept as shown
+      // (upper stays upper, with or without diacritics: before, upper + no diacritics expected
+      // Title Case, unlike upper with diacritics).
       name:
         content.nameShown === null
           ? null
-          : spec.nameForm === 'noDiacritics' || spec.lang === 'vi-nodiacritics'
-            ? stripDiacritics(baseName)
-            : spec.nameForm === 'upper'
-              ? baseName.toLocaleUpperCase('vi')
-              : baseName,
+          : (() => {
+              const noMarks = spec.nameForm === 'noDiacritics' || spec.lang === 'vi-nodiacritics';
+              const n = noMarks ? stripDiacritics(baseName) : baseName;
+              return spec.nameForm === 'upper' ? n.toLocaleUpperCase('vi') : n;
+            })(),
       nameFull: baseName,
       phones: talent.phones.slice(0, content.phonesShown.length).map((p) => p.e164),
       emails: emailsLower,

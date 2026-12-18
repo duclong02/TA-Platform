@@ -17,6 +17,7 @@ import { uploadChain, waitForResult } from '../../src/upload-flows.ts';
 import {
   MB10,
   committed,
+  apiUpload,
   dropFile,
   generatedCv,
   uploadUi,
@@ -53,7 +54,7 @@ async function chooseFile(
 test.describe('INT-006 upload a CV', { tag: ['@M1.3', '@INT-006'] }, () => {
   test.describe.configure({ timeout: 150_000 });
 
-  test('TC-082 TC-018 choose a PDF: Processing, then Parsed without a reload; the same file again shows the existing item', async ({
+  test('TC-082 TC-018 choose a PDF: Processing, then Parsed without a reload', async ({
     page,
     openApp,
     flowStep,
@@ -100,13 +101,33 @@ test.describe('INT-006 upload a CV', { tag: ['@M1.3', '@INT-006'] }, () => {
       await expect(u.spinner).toHaveCount(0);
     });
     expect(page.url(), 'no reload: still the upload page').toContain(PATHS.upload);
+  });
+
+  test('TC-082 TC-085 the same file again shows the existing item (4s); no new parse item', async ({
+    page,
+    openApp,
+    flowStep,
+    signIn,
+    newUser,
+  }, testInfo) => {
+    const user = await newUser('upload-dup');
+    await signIn(user.email);
+    const u = uploadUi(page);
+    const file: UploadFile = {
+      name: 'cv-trung.pdf',
+      mimeType: PDF,
+      buffer: uniquePdf(committed('cv-0000.pdf'), tagOf(testInfo.project.name, 'dup')),
+    };
+    // Set-up through the API (not flow evidence): the file is uploaded once before.
+    const first = await apiUpload(page.request, file);
 
     // FE-020 AC5 / BE-030 AC1: the same file again -> the existing item, no new parse.
-    await chooseFile(page, flowStep, u, file, false);
+    await openApp(PATHS.home);
+    await chooseFile(page, flowStep, u, file);
     const again = await uploadChain(page, flowStep, () => u.submit.click());
     expect(again.complete?.status()).toBe(200);
     const dup = (await again.complete?.json()) as { outcome: string; parseItemId: string };
-    expect(dup).toMatchObject({ outcome: 'DUPLICATE_FILE', parseItemId: done.parseItemId });
+    expect(dup).toMatchObject({ outcome: 'DUPLICATE_FILE', parseItemId: first.parseItemId });
     await flowStep('INT-006.4s', async () => {
       await expect(u.status).toHaveAttribute('data-status', 'DUPLICATE');
       await expect(u.existingLink).toBeVisible();
@@ -160,7 +181,7 @@ test.describe('INT-006 upload a CV', { tag: ['@M1.3', '@INT-006'] }, () => {
     expect(await waitForResult(page, flowStep, u)).toBe('PARSED');
   });
 
-  test("TC-085 a ZIP is refused at create; a fake PDF at completion; the messages are the codes' own", async ({
+  test("TC-085 a ZIP is refused at create (2x) with the code's own message", async ({
     page,
     openApp,
     flowStep,
@@ -189,19 +210,30 @@ test.describe('INT-006 upload a CV', { tag: ['@M1.3', '@INT-006'] }, () => {
       await expect(u.spinner).toHaveCount(0);
     });
     expect(completes.count(), 'no completion after a refused create').toBe(0);
+  });
 
+  test('TC-085 a fake PDF passes create and is refused at completion (4r)', async ({
+    page,
+    openApp,
+    flowStep,
+    signIn,
+    newUser,
+  }, testInfo) => {
+    const user = await newUser('upload-fake');
+    await signIn(user.email);
+    const u = uploadUi(page);
+    const completes = countCalls(page, 'POST', `${PATH.cvUploads}/`);
     // 4r: claims PDF, bytes are an executable -> passes create, refused at completion.
-    await openApp(PATHS.upload);
-    await chooseFile(
-      page,
-      flowStep,
-      u,
-      { name: 'cv.pdf', mimeType: PDF, buffer: exeAsPdf(tagOf(testInfo.project.name, 'exe')) },
-      false,
-    );
+    await openApp(PATHS.home);
+    await chooseFile(page, flowStep, u, {
+      name: 'cv.pdf',
+      mimeType: PDF,
+      buffer: exeAsPdf(tagOf(testInfo.project.name, 'exe')),
+    });
     const fake = await uploadChain(page, flowStep, () => u.submit.click());
     expect(fake.create.status()).toBe(201);
     expect(fake.complete?.status()).toBe(400);
+    expect(completes.count(), 'exactly one completion: the fake PDF').toBe(1);
     const fakeErr = (await fake.complete?.json()) as ApiErrorBody;
     expect(fakeErr.code).toBe('UPLOAD_TYPE_NOT_ALLOWED');
     await flowStep('INT-006.4r', async () => {

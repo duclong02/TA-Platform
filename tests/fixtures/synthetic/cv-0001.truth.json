@@ -28,7 +28,7 @@
   "firstExperienceTitle": "Chuyên viên tuyển dụng",
   "educationCount": 2,
   "firstEducationMajor": "Ngôn ngữ Anh",
-  "wordsExcludingMarker": 181,
+  "wordsExcludingMarker": 147,
   "expected": {
     "status": "PARSED",
     "reasons": []
