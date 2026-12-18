@@ -30,6 +30,7 @@
   "educationCount": 2,
   "firstEducationMajor": "Marketing",
   "wordsExcludingMarker": 1672,
+  "readableWords": 1684,
   "expected": {
     "status": "PARSED",
     "reasons": []

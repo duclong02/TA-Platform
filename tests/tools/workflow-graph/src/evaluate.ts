@@ -411,6 +411,8 @@ function gateFor(run: RunId, flows: FlowEval[], requirements: RequirementEval[])
     run === 'release' || (slice !== '' && sliceRank(slice) <= limit);
   const scope = new Set<string>();
   const reasons: string[] = [];
+  // Steps outside the run's scope never block the gate (loop below); edges follow decision #29.
+  const sliceOf = new Map(flows.flatMap((f) => f.steps.map((s) => [s.step.id, s.slice] as const)));
   for (const f of flows) {
     for (const s of f.steps) {
       if (!inScope(s.slice)) continue;
@@ -419,8 +421,17 @@ function gateFor(run: RunId, flows: FlowEval[], requirements: RequirementEval[])
       if (run === 'release' && s.stub) reasons.push(`${s.step.id} carries a stub badge`);
     }
     for (const e of f.edges) {
-      const from = f.steps.find((s) => s.step.id === e.edge.from);
-      if (from && inScope(from.slice) && e.status !== 'VERIFIED') {
+      // Decision #29: an edge is in scope only when BOTH ends are, i.e. the later of the two
+      // steps' slices is (the `to` step may be in another flow, e.g. INT-006.5p -> INT-007.1).
+      const fromSlice = sliceOf.get(e.edge.from);
+      const toSlice = sliceOf.get(e.edge.to);
+      if (
+        fromSlice !== undefined &&
+        toSlice !== undefined &&
+        inScope(fromSlice) &&
+        inScope(toSlice) &&
+        e.status !== 'VERIFIED'
+      ) {
         reasons.push(`branch ${edgeKey(e.edge.from, e.edge.to)} is ${e.status}`);
       }
     }

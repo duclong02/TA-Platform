@@ -57,8 +57,11 @@ describe('CV generator', () => {
     expect(defects['neither'].expected.status).toBe('FAILED');
     expect(defects['phone-only'].emails).toEqual([]);
     expect(defects['email-only'].phones).toEqual([]);
-    expect(defects['words-29'].wordsExcludingMarker).toBe(29);
-    expect(defects['words-30'].wordsExcludingMarker).toBe(30);
+    // Decision #30: the boundary counts the marker's 3 words as ordinary readable words.
+    expect(defects['words-29'].readableWords).toBe(29);
+    expect(defects['words-30'].readableWords).toBe(30);
+    expect(defects['words-29'].wordsExcludingMarker).toBe(26);
+    expect(defects['words-30'].wordsExcludingMarker).toBe(27);
     expect(defects['words-30'].textLayer).toBe('absent');
     for (const t of truths) {
       expect(t.marker).toBe('SYNTHETIC TEST DATA');

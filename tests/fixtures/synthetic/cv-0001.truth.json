@@ -29,6 +29,7 @@
   "educationCount": 2,
   "firstEducationMajor": "Ngôn ngữ Anh",
   "wordsExcludingMarker": 147,
+  "readableWords": 150,
   "expected": {
     "status": "PARSED",
     "reasons": []

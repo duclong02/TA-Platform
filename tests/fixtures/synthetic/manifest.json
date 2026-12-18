@@ -23,8 +23,8 @@
     },
     {
       "path": "cv-0000.truth.json",
-      "sha256": "1bc503b0e028febc6250573000079889c1e8b49a15aa6507acf90eb9f79eef06",
-      "bytes": 908,
+      "sha256": "fdb1caca59ca4b70585dba22f87760149ba42493bcad39eddc9240068a4283a0",
+      "bytes": 932,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -45,8 +45,8 @@
     },
     {
       "path": "cv-0001.truth.json",
-      "sha256": "0690213a8ac6026f8e231055a29faed7c7923db9e22e1a9a5c7c956ded9bd3d5",
-      "bytes": 940,
+      "sha256": "e71bfeb1e59b2cbfc30527f901628d150c9dd97b9a33c7ba3d2cb71c56901a97",
+      "bytes": 964,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -67,8 +67,8 @@
     },
     {
       "path": "cv-0002.truth.json",
-      "sha256": "fc8c76da6943312358624aa20ec2726f45580863f31eef235769dba13a0f0a87",
-      "bytes": 998,
+      "sha256": "7281dd36a39c4c116f68341cc32375a6c9b482daeeca9a706b64f78953104e40",
+      "bytes": 1022,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -89,8 +89,8 @@
     },
     {
       "path": "cv-0003.truth.json",
-      "sha256": "f028bf8e53b5eb8221c48782634b3b8402b3b96c8f921dbfc380c1ec59119d6b",
-      "bytes": 910,
+      "sha256": "fc19889e02885398596b74a18fc73686dd62fe1b927efce27aa230a93e0c1fe7",
+      "bytes": 933,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -111,8 +111,8 @@
     },
     {
       "path": "cv-0004.truth.json",
-      "sha256": "5569592205b5fa7f2f4b14caeefc2d1c6910cf341afe61642b1723b5caa2240c",
-      "bytes": 939,
+      "sha256": "e712390c334bb7a18d0df3a26d87e74a097594bb05efd7e7f3482eb6446431aa",
+      "bytes": 964,
       "kind": "truth",
       "marker": "json-field"
     },
@@ -125,8 +125,8 @@
     },
     {
       "path": "cv-0005.truth.json",
-      "sha256": "525782db9dfe4317f88cbd00c4a16793b08012d1ff81e7c4dd81bbf4576c5574",
-      "bytes": 902,
+      "sha256": "62539f641f8c63247f5502b74c9d05d7186df3ae65c0242bda799d7cde52246b",
+      "bytes": 926,
       "kind": "truth",
       "marker": "json-field"
     }
