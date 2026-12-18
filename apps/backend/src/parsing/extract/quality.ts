@@ -6,10 +6,18 @@ export const MIN_MEAN_CONFIDENCE = 50;
 /** ADR-0009 round 2: a page is retried at 300 dpi when its mean confidence is below this. */
 export const RETRY_CONFIDENCE = 60;
 
-/** Tokens (split on white space) with at least 2 letters of any script (P-13). */
+/**
+ * The visible marker every synthetic fixture carries (TEST_PLAN 6.1 "Safe by construction"). It is
+ * not CV content, so it never counts as readable words: the BE-032 boundary of the synthetic
+ * corpus (words-29 / words-30, `wordsExcludingMarker`) is defined without it. A real CV never
+ * contains the phrase, so production counts are unchanged.
+ */
+const SYNTHETIC_MARKER = /\bSYNTHETIC\s+TEST\s+DATA\b/g;
+
+/** Tokens (split on white space) with at least 2 letters of any script (P-13), marker excluded. */
 export function readableWords(text: string): number {
   let n = 0;
-  for (const token of text.split(/\s+/)) {
+  for (const token of text.replace(SYNTHETIC_MARKER, ' ').split(/\s+/)) {
     const letters = token.match(/\p{L}/gu);
     if (letters !== null && letters.length >= 2) n += 1;
   }
