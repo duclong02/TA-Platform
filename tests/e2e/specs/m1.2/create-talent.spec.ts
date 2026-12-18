@@ -68,12 +68,27 @@ test.describe('INT-005 create a talent manually', { tag: ['@M1.2', '@INT-005'] }
       await expect(t.duplicateMatch(T.id)).toContainText('Nguyễn Văn A');
     });
 
+    // The 201 is held until the INT-004.2 window is open: the frontend opens the new profile
+    // (getTalent) right after it, and Playwright can deliver the answer and that request in one
+    // batch, before the INT-005.2 window has closed (seen in the M1.3 graph).
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let got: (b: { id: string; body: unknown }) => void = () => undefined;
+    const answered = new Promise<{ id: string; body: unknown }>((resolve) => (got = resolve));
+    await page.route(`**${PATH.talents}`, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const res = await route.fetch();
+      if (res.status() === 201) {
+        const json = (await res.json()) as { id: string };
+        got({ id: json.id, body: route.request().postDataJSON() });
+        await released;
+      }
+      await route.fulfill({ response: res }).catch(() => undefined);
+    });
     const created = await flowStep('INT-005.2', async () => {
-      const res = page.waitForResponse(isResponse('POST', PATH.talents));
       await t.keepSeparate.click();
-      const r = await res;
-      expect(r.status()).toBe(201);
-      expect(r.request().postDataJSON()).toMatchObject({
+      const a = await answered;
+      expect(a.body).toMatchObject({
         talent: { fullName: name },
         consent: { source: 'job_portal' },
         duplicateDecision: {
@@ -81,14 +96,15 @@ test.describe('INT-005 create a talent manually', { tag: ['@M1.2', '@INT-005'] }
           acknowledgedMatchIds: expect.arrayContaining([T.id]),
         },
       });
-      return (await r.json()) as { id: string };
+      return { id: a.id };
     });
-    expect(creates, 'createTalent 409, then with the decision 201').toEqual([409, 201]);
 
     await flowStep('INT-004.2', async () => {
+      release();
       await expect(page).toHaveURL(new RegExp(`/talents/view\\?id=${created.id}$`));
       await expect(t.section('basics')).toContainText(name);
     });
+    expect(creates, 'createTalent 409, then with the decision 201').toEqual([409, 201]);
     const saved = await getTalent(await adminApi(), created.id);
     expect(saved.owner.id, 'owner = the creator (Q-034)').toBe(user.id);
     expect(saved.consentStatus).toBe('given');
