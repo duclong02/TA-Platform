@@ -33,7 +33,7 @@
     "perf:search": "node scripts/stub.mjs T-072",
     "perf:db-size": "node scripts/stub.mjs T-072",
     "perf:parse": "node scripts/stub.mjs T-073",
-    "benchmark:synthetic": "node scripts/stub.mjs T-064",
+    "benchmark:synthetic": "node tests/e2e/src/benchmark/synthetic.ts",
     "benchmark:real-cv": "node scripts/stub.mjs T-042",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "format": "prettier --write .",

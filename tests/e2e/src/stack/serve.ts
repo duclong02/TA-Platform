@@ -93,6 +93,8 @@ function backend(): void {
       RATE_LIMIT_EMAIL_PER_HOUR: E2E_RATE_LIMIT_EMAIL_PER_HOUR,
       RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,
       ...mailEnv(),
+      // T-064: the benchmark gate is shown to fail with a test parser (PARSER_IMPL=fixed).
+      ...(process.env.E2E_PARSER_IMPL ? { PARSER_IMPL: process.env.E2E_PARSER_IMPL } : {}),
       LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
     },
   });

@@ -854,8 +854,8 @@ TC-060 Synthetic parser accuracy benchmark (regression gate)
 Covers: BE-031/AC1, BE-031 (statement)
 Level: benchmark (CI, synthetic labelled set) · Priority: P0
 Given the labelled synthetic set (spec §7: 500 CVs across layouts, languages, scan and text, with ground-truth JSON). When the parser runs. Then the report gives per-field precision and recall (name, phone, email, birth date, address, experience count, education count, skills) and the rates of BE-031 AC1: phone or email found, name + contact found, FAILED. Gate (P-01, approved): the same three thresholds as BE-031 AC1 (95 / 85 / 12) must hold on the synthetic set, and no metric may drop by more than 1 percentage point against the last committed baseline. The agreed numbers for real CVs are measured by TC-063.
-Expected: committed baseline file `tests/benchmarks/baseline.synthetic.json` (aggregates only, synthetic data).
-Automated in: tests/benchmarks/ (filled during build)
+Expected: committed baseline file `tests/benchmarks/synthetic/baseline.synthetic.json` (aggregates only, synthetic data; path as in the plan, T-064).
+Automated in: `pnpm benchmark:synthetic` (tests/e2e/src/benchmark/synthetic.ts: 500 items generated on demand and cached under test-results/benchmark/, run black box through the backend API; gate unit-tested in tests/e2e/test/benchmark-gate.test.ts; `--parser fixed` shows a broken parser failing). Fields scored: name, phone, email, birth date (precision/recall), experience and education counts (exact-count accuracy). Address and skills are not scored yet: truth.json has no address or skill list (generator follow-up).
 
 TC-061 A second parser implementation is selected by configuration only
 Covers: BE-031/AC3, BR-009
