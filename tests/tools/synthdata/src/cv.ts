@@ -50,6 +50,8 @@ export interface CvContent {
   experienceCount: number;
   educationCount: number;
   wordsExcludingMarker: number | null;
+  /** Readable words (P-13) on all pages, marker included (decision #30); null = count the doc. */
+  readableWords?: number | null;
 }
 
 const HEAD = {
@@ -204,14 +206,18 @@ export function buildContent(seed: number, spec: CvSpec, talent: Talent): CvCont
     tokens.push(...nm.slice(0, 3));
     tokens.push(phones[0]?.replace(/\s/g, '') ?? t.phones[0]!.national);
     tokens.push(emails[0] ?? `${t.canary.nameToken.toLowerCase()}@example.test`);
-    // Exactly n READABLE words (P-13: a token with at least 2 letters; the phone token has none),
-    // so the FILE_UNREADABLE boundary sits between words-29 and words-30.
-    while (readableWords(tokens.join(' ')) < n)
+    // Exactly n READABLE words on the page (P-13: a token with at least 2 letters; the phone token
+    // has none), the "SYNTHETIC TEST DATA" marker INCLUDED as three ordinary words (decision #30:
+    // production code must not know the marker). The marker is a normal-size body line here, not
+    // the small grey footer, so OCR reads it like any other line; these documents get no footer.
+    const markerWords = readableWords(MARKER);
+    while (readableWords(tokens.join(' ')) + markerWords < n)
       tokens.push(rng.pick(['kinh', 'nghiệm', 'làm', 'việc', 'quản', 'lý', 'hồ', 'sơ', 'thử']));
     const nameTokens = tokens.slice(0, 3);
     push('head', 'name', nameTokens.join(' '));
     for (let i = 3; i < tokens.length; i += 6)
       push('main', 'line', tokens.slice(i, i + 6).join(' '));
+    push('main', 'line', MARKER);
     return {
       blocks,
       nameShown: nameTokens.join(' '),
@@ -221,7 +227,8 @@ export function buildContent(seed: number, spec: CvSpec, talent: Talent): CvCont
       educationMajors: [],
       experienceCount: 0,
       educationCount: 0,
-      wordsExcludingMarker: n,
+      wordsExcludingMarker: n - markerWords,
+      readableWords: n,
     };
   }
 
@@ -414,7 +421,8 @@ export function layoutDoc(spec: CvSpec, c: CvContent, seed: number): Doc {
       p.items.unshift({ t: 'rect', x: 0, y: 0, w: sideW, h: PAGE_H, gray: 0.92 });
   }
   const doc: Doc = { title: `${spec.id} (${MARKER})`, pages };
-  footer(doc, pages.length > 1);
+  // The words-N boundary documents carry the marker as a body line instead (decision #30).
+  if (!spec.defect?.startsWith('words-')) footer(doc, pages.length > 1);
   return doc;
 }
 
@@ -423,13 +431,16 @@ export function readableWords(text: string): number {
   return text.split(/\s+/).filter((tok) => (tok.match(/\p{L}/gu) ?? []).length >= 2).length;
 }
 
-/** Readable words of a document (P-13), the "SYNTHETIC TEST DATA" marker excluded. */
-export function wordsInDoc(doc: Doc): number {
+/** Readable words of a document (P-13); the "SYNTHETIC TEST DATA" marker lines excluded unless asked. */
+export function wordsInDoc(doc: Doc, includeMarker = false): number {
   return doc.pages.reduce(
     (n, p) =>
       n +
       p.items
-        .filter((i): i is Extract<DrawItem, { t: 'text' }> => i.t === 'text' && i.text !== MARKER)
+        .filter(
+          (i): i is Extract<DrawItem, { t: 'text' }> =>
+            i.t === 'text' && (includeMarker || i.text !== MARKER),
+        )
         .reduce((m, i) => m + readableWords(i.text), 0),
     0,
   );

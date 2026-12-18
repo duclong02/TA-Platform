@@ -40,7 +40,7 @@ const BENCH_DIR = join(RESULTS_DIR, 'benchmark');
 const BASELINE = join(REPO_ROOT, 'tests/benchmarks/synthetic/baseline.synthetic.json');
 const REPORT = join(BENCH_DIR, 'synthetic-report.json');
 const CLI = join(REPO_ROOT, 'tests/tools/synthdata/src/cli.ts');
-const CORPUS_VERSION = 'v2'; // bump when the generator's output changes (cache key)
+const CORPUS_VERSION = 'v3'; // bump when the generator's output changes (cache key)
 const GATE = { phoneOrEmail: 95, nameAndContact: 85, failedMax: 12, maxDrop: 1 };
 
 const log = (m: string): void => console.log(`benchmark:synthetic: ${m}`);

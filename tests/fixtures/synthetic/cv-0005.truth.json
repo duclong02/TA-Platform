@@ -28,6 +28,7 @@
   "educationCount": 2,
   "firstEducationMajor": "Công nghệ thông tin",
   "wordsExcludingMarker": 110,
+  "readableWords": 113,
   "expected": {
     "status": "PARSED",
     "reasons": []

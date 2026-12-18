@@ -182,6 +182,8 @@ export async function generateCvs(out: OutDir, o: CvOptions): Promise<void> {
       educationCount: content.educationCount,
       firstEducationMajor: content.educationMajors[0] ?? null,
       wordsExcludingMarker: content.wordsExcludingMarker ?? wordsInDoc(doc),
+      /** All readable words (P-13) on the pages, marker included: what a parser sees (decision #30). */
+      readableWords: content.readableWords ?? wordsInDoc(doc, true),
       expected: { status, reasons },
       canary: talent.canary,
     };

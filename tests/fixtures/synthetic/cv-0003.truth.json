@@ -29,6 +29,7 @@
   "educationCount": 1,
   "firstEducationMajor": "Accounting",
   "wordsExcludingMarker": 85,
+  "readableWords": 88,
   "expected": {
     "status": "PARSED",
     "reasons": []
