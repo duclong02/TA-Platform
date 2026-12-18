@@ -89,9 +89,9 @@ describe('TC-119 on the repository', () => {
     const r = generate({ root: REPO, paths, run: 'M1.0', mermaidScript: '' });
     expect(r.problems).toEqual([]);
     const s = JSON.parse(r.files.get('summary.json') ?? '{}');
-    expect(s.inputs).toMatchObject({ flows: 14, steps: 57, branchEdges: 26 });
+    expect(s.inputs).toMatchObject({ flows: 14, steps: 57, branchEdges: 28 });
     expect(s.totals.steps).toEqual({ VERIFIED: 0, DEVIATED: 0, FAILED: 0, UNTESTED: 57 });
-    expect(s.totals.branchEdges.UNTESTED).toBe(26);
+    expect(s.totals.branchEdges.UNTESTED).toBe(28);
     expect(s.totals.requirementUnits.total).toBe(125);
     expect(s.ambientOperations).toEqual([
       'getCurrentSession',

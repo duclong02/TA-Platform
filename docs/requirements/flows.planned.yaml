@@ -82,6 +82,8 @@ flows:
       - { from: INT-006.4, to: INT-006.4s, label: Same SHA-256 }
       - { from: INT-006.5, to: INT-006.5p, label: PARSED }
       - { from: INT-006.5, to: INT-006.5f, label: FAILED }
+      - { from: INT-006.6, to: INT-006.5p, label: Poll shows PARSED }
+      - { from: INT-006.6, to: INT-006.5f, label: Poll shows FAILED }
       - { from: INT-006.5p, to: INT-007.1, label: Continue in review queue }
       - { from: INT-006.5f, to: INT-008.1, label: Continue in failed list }
 
