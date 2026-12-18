@@ -364,6 +364,56 @@ describe('gate rule (spec §5)', () => {
   });
 });
 
+describe('gate scope (decision #29)', () => {
+  const allM10 = [
+    step('INT-001.1', ['listItems']),
+    step('INT-001.2', ['getItem']),
+    step('INT-001.3', ['saveItem']),
+    step('INT-001.3x', []),
+    step('INT-001.2', ['getItem']),
+    step('INT-001.4', ['deleteItem']),
+    step('INT-004.2', ['searchItems']),
+  ];
+  const junit = [
+    { name: 'TC-003 mail', status: 'passed' as const },
+    { name: 'TC-004 store', status: 'passed' as const },
+    { name: 'TC-007 job', status: 'passed' as const },
+  ];
+
+  it("an edge into a later slice is out of the earlier run's scope, and in scope once both ends are", () => {
+    const root = fixtureRepo();
+    edit(root, 'docs/requirements/flows.yaml', (t) =>
+      t.replace(
+        '      - { from: INT-001.3x, to: INT-001.2, label: Reload }',
+        '      - { from: INT-001.3x, to: INT-001.2, label: Reload }\n      - { from: INT-001.4, to: INT-002.1, label: Continue later }',
+      ),
+    );
+    edit(root, 'docs/test/TEST_PLAN.md', (t) =>
+      t.replace(
+        'Covers: BR-002, INT-002.1, INT-002.2, INT-002.3',
+        'Covers: BR-002, INT-002.1, INT-002.2, INT-002.3, INT-001.4→INT-002.1',
+      ),
+    );
+    addTrace(root, 'TC-001 all', allM10);
+    addJUnit(root, junit);
+    const m10 = run(root, 'M1.0').evaluation?.gate;
+    expect(m10?.reasons).toEqual([]);
+    expect(m10?.pass).toBe(true);
+    const m11 = run(root, 'M1.1').evaluation?.gate;
+    expect(m11?.reasons).toContain('branch INT-001.4→INT-002.1 is UNTESTED');
+  });
+
+  it("a step outside the run's scope never blocks the gate, even when DEVIATED", () => {
+    const root = fixtureRepo();
+    addTrace(root, 'TC-001 all', allM10);
+    addTrace(root, 'TC-005 detail', [step('INT-002.2', ['getJob', 'getItem'])]);
+    addJUnit(root, junit);
+    const r = run(root, 'M1.0');
+    expect(stepStatus(r, 'INT-002.2')).toBe('DEVIATED');
+    expect(r.evaluation?.gate.pass).toBe(true);
+  });
+});
+
 describe('determinism', () => {
   it('gives byte-identical files for the same inputs, including through the CLI', () => {
     const root = fixtureRepo();
