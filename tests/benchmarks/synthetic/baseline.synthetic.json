@@ -15,12 +15,12 @@
     },
     "version": "v2"
   },
-  "defectsWrong": ["cv-defect-words-29: PARSED "],
+  "defectsWrong": [],
   "rates": {
     "phoneOrEmail": 100,
     "nameAndContact": 98.8,
     "failed": 0,
-    "defectOutcomes": 85.7
+    "defectOutcomes": 100
   },
   "fields": {
     "name": {
@@ -48,6 +48,6 @@
   },
   "seconds": {
     "p50": 1,
-    "p95": 8.1
+    "p95": 8.2
   }
 }

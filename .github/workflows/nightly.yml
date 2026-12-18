@@ -129,9 +129,25 @@ jobs:
         run: |
           pnpm stack:up
           pnpm e2e
-      - name: Synthetic parser benchmark (TC-060)
+      - name: Benchmark corpus cache (synthdata output, keyed on the generator)
         if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-results/benchmark/corpus-*
+          key: benchmark-corpus-${{ hashFiles('tests/tools/synthdata/src/**', 'tests/e2e/src/benchmark/synthetic.ts') }}
+      - name: Synthetic parser benchmark (TC-060; gate vs tests/benchmarks/synthetic/baseline.synthetic.json)
+        if: ${{ !cancelled() }}
+        env:
+          E2E_DB_NAME: tahub_bench
         run: pnpm benchmark:synthetic
+      - name: Upload benchmark report (aggregates only)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-synthetic
+          path: test-results/benchmark/synthetic-report.json
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Workflow graph (status mode)
         if: ${{ !cancelled() }}

@@ -46,6 +46,8 @@ export type ParseResult =
       totalPages: number;
       pagesRead: number;
       hasTextLayer: boolean | null;
+      /** Decision #28: the PDF a DOC/DOCX was converted to, stored as its preview rendition. */
+      rendition?: Buffer;
     }
   | {
       status: 'FAILED';
@@ -55,6 +57,8 @@ export type ParseResult =
       totalPages: number | null;
       pagesRead: number | null;
       hasTextLayer?: boolean | null;
+      /** Decision #28: as above; a FAILED (content) item can still be previewed. */
+      rendition?: Buffer;
     };
 
 /**

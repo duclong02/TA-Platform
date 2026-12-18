@@ -51,6 +51,7 @@ export class RulesParser extends CvParser {
       ctx.clock.now(),
     );
     const reasons = contentReasons(draft);
+    const rendition = doc.rendition ? { rendition: doc.rendition } : {};
     if (reasons.length > 0)
       return {
         status: 'FAILED',
@@ -58,6 +59,7 @@ export class RulesParser extends CvParser {
         totalPages: doc.totalPages,
         pagesRead: doc.pagesRead,
         hasTextLayer: doc.hasTextLayer,
+        ...rendition,
       };
     return {
       status: 'PARSED',
@@ -69,6 +71,7 @@ export class RulesParser extends CvParser {
       totalPages: doc.totalPages,
       pagesRead: doc.pagesRead,
       hasTextLayer: doc.hasTextLayer,
+      ...rendition,
     };
   }
 }

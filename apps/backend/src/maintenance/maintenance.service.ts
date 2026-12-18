@@ -116,12 +116,18 @@ export class MaintenanceService {
     const size = await this.db.$queryRaw<{ db_bytes: bigint }[]>`
       SELECT pg_database_size(current_database()) AS db_bytes`;
     const db_bytes = size[0]?.db_bytes ?? 0n;
-    const files = await this.db.cvFile.aggregate({ _sum: { sizeBytes: true } });
+    // Originals plus their PDF renditions (decision #28).
+    const files = await this.db.cvFile.aggregate({
+      _sum: { sizeBytes: true, renditionSizeBytes: true },
+    });
     await this.db.usageCounter.create({
       data: {
         measuredAt: now,
         dbBytes: db_bytes,
-        storageBytes: BigInt(files._sum.sizeBytes ?? 0) + BigInt(incomingBytes),
+        storageBytes:
+          BigInt(files._sum.sizeBytes ?? 0) +
+          BigInt(files._sum.renditionSizeBytes ?? 0) +
+          BigInt(incomingBytes),
         incomingBytes: BigInt(incomingBytes),
       },
     });
