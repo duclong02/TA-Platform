@@ -307,13 +307,13 @@ describe('real files: text layer, scans and DOC/DOCX (TC-059, TC-147 real tools)
     expect(doc.hasTextLayer).toBe(true);
   });
 
-  it('real OCR (vie+eng) on the synthdata scans: words-29 → FILE_UNREADABLE, words-30 read (P-13, marker excluded)', async () => {
+  it('real OCR (vie+eng) on the synthdata scans: words-29 → FILE_UNREADABLE, words-30 read (P-13, marker counted as ordinary words)', async () => {
     const w29 = truth(cvs, 'cv-defect-words-29');
     const e = await failure(extractText(file(cvs, w29.file), ctx()));
     expect(e).toBeInstanceOf(FileUnreadableError);
     expect((e as FileUnreadableError).reason).toBe('ocr_quality');
     const w30 = truth(cvs, 'cv-defect-words-30');
     const doc = await extractText(file(cvs, w30.file), ctx());
-    expect(doc.readableWords).toBe(w30.wordsExcludingMarker);
+    expect(doc.readableWords).toBe(w30.readableWords);
   });
 });

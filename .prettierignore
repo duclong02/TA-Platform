@@ -13,3 +13,4 @@ CONTEXT.md
 README.md
 tests/fixtures
 apps/backend/src/generated
+**/.wrangler/

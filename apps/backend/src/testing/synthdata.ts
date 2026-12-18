@@ -23,12 +23,12 @@ function run(dir: string, args: string[]): string {
 
 /** `synthdata edge-files`: bombs, page-count files, encrypted and corrupt PDFs, … */
 export function edgeFiles(): string {
-  return run(join(tmpdir(), 'tahub-synth-edge-v2'), ['edge-files']);
+  return run(join(tmpdir(), 'tahub-synth-edge-v3'), ['edge-files']);
 }
 
 /** `synthdata cvs --defects --formats pdf,docx,doc --text-layer mixed` (seeded). */
 export function cvFixtures(count = 12, seed = 7): string {
-  return run(join(tmpdir(), `tahub-synth-cvs-${count}-${seed}-v2`), [
+  return run(join(tmpdir(), `tahub-synth-cvs-${count}-${seed}-v3`), [
     'cvs',
     '--count',
     String(count),
@@ -60,6 +60,7 @@ export interface Truth {
   firstExperienceTitle: string | null;
   educationCount: number;
   wordsExcludingMarker: number | null;
+  readableWords?: number | null;
   expected: { status: string; reasons: string[] };
   canary: { nameToken: string; phone: string; sentence: string };
 }
@@ -70,14 +71,14 @@ export function truth(dir: string, id: string): Truth {
 
 /** `synthdata photos` from two seeded CVs: page sets, EXIF orientations, 12 MP JPEG, PNG, HEIC stubs. */
 export function photoFixtures(): string {
-  const cvs = run(join(tmpdir(), 'tahub-synth-photo-src-v2'), [
+  const cvs = run(join(tmpdir(), 'tahub-synth-photo-src-v3'), [
     'cvs',
     '--count',
     '2',
     '--seed',
     '3',
   ]);
-  const out = join(tmpdir(), 'tahub-synth-photos-v2');
+  const out = join(tmpdir(), 'tahub-synth-photos-v3');
   if (existsSync(join(out, 'manifest.json'))) return out;
   mkdirSync(out, { recursive: true });
   const r = spawnSync(

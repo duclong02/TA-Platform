@@ -9,12 +9,6 @@ describe('BE-032 OCR thresholds', () => {
     expect(readableWords('')).toBe(0);
   });
 
-  it('does not count the synthetic fixture marker "SYNTHETIC TEST DATA" (words-29 / words-30)', () => {
-    expect(readableWords('Huỳnh Thùy Vân làm việc\nSYNTHETIC TEST DATA')).toBe(5);
-    expect(readableWords('SYNTHETIC\nTEST  DATA')).toBe(0);
-    expect(readableWords('SYNTHETIC DATA TEST')).toBe(3); // only the exact phrase
-  });
-
   it('29 words or confidence 49 is unreadable; 30 words and confidence 50 are not', () => {
     expect(ocrTooPoor(29, 90)).toBe(true);
     expect(ocrTooPoor(30, 90)).toBe(false);
