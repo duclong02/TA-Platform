@@ -41,7 +41,7 @@ import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Locator, Page } from '@playwright/test';
-import { REPO_ROOT, RESULTS_DIR } from './env.ts';
+import { APP_ORIGIN, REPO_ROOT, RESULTS_DIR } from './env.ts';
 import { withLock } from './lock.ts';
 
 export const MB10 = 10 * 1024 * 1024;
@@ -135,4 +135,36 @@ export async function dropFile(page: Page, target: Locator, file: UploadFile): P
 /** Is this a PUT of upload bytes to a signed storage URL (INT-006.3), i.e. not an /api call? */
 export function isStoragePut(method: string, url: string): boolean {
   return method === 'PUT' && !new URL(url).pathname.startsWith('/api/');
+}
+
+/** Set-up only: upload `file` through the API (create, PUT, complete) as the signed-in context. */
+export async function apiUpload(
+  req: import('@playwright/test').APIRequestContext,
+  file: UploadFile,
+): Promise<{ parseItemId: string; outcome: string }> {
+  const origin = { Origin: APP_ORIGIN };
+  const created = await req.post('/api/v1/cv-uploads', {
+    headers: origin,
+    data: {
+      kind: 'document',
+      files: [{ fileName: file.name, mimeType: file.mimeType, sizeBytes: file.buffer.length }],
+      consentSource: 'job_portal',
+    },
+  });
+  if (created.status() !== 201) throw new Error(`set-up createCvUpload: ${created.status()}`);
+  const up = (await created.json()) as {
+    uploadId: string;
+    targets: { url: string; headers: Record<string, string> }[];
+  };
+  for (const t of up.targets) {
+    const headers = Object.fromEntries(
+      Object.entries(t.headers).filter(([k]) => k.toLowerCase() !== 'content-length'),
+    );
+    const put = await req.put(t.url, { headers, data: file.buffer });
+    if (put.status() >= 300) throw new Error(`set-up storage PUT: ${put.status()}`);
+  }
+  const done = await req.post(`/api/v1/cv-uploads/${up.uploadId}/complete`, { headers: origin });
+  if (done.status() !== 202 && done.status() !== 200)
+    throw new Error(`set-up completeCvUpload: ${done.status()}`);
+  return (await done.json()) as { parseItemId: string; outcome: string };
 }
