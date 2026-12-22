@@ -50,7 +50,7 @@ async function uploadInUi(
 test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT-008'] }, () => {
   test.describe.configure({ timeout: 240_000 });
 
-  test('TC-091 an uploaded CV is approved from the queue; an unreadable one is entered by hand', async ({
+  test('TC-091 an uploaded CV is approved from the queue', async ({
     page,
     openApp,
     flowStep,
@@ -62,7 +62,6 @@ test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT
     const up = uploadUi(page);
     const u = reviewUi(page);
     const p = testInfo.project.name;
-    const tag = `${p}-${runId()}`;
 
     // PARSED: upload, see the result, continue in the review queue, open, approve.
     await openApp(PATHS.home);
@@ -84,8 +83,25 @@ test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT
       return (await r.json()) as { talentId: string };
     });
     expect((await getTalent(page.request, approved.talentId)).reviewStatus).toBe('checked');
+  });
+
+  // One upload flow per test (as in M1.3), so the graph sees each INT-006 run in order.
+  test('TC-091 an unreadable uploaded CV is entered by hand from the failed list', async ({
+    page,
+    openApp,
+    flowStep,
+    signIn,
+    newUser,
+  }, testInfo) => {
+    const user = await newUser('journey-failed');
+    await signIn(user.email);
+    const up = uploadUi(page);
+    const u = reviewUi(page);
+    const p = testInfo.project.name;
+    const tag = `${p}-${runId()}`;
 
     // FAILED: an encrypted PDF; continue in the failed list, enter by hand.
+    await openApp(PATHS.home);
     const failedId = await uploadInUi(page, flowStep, up, {
       name: 'encrypted.pdf',
       mimeType: 'application/pdf',
