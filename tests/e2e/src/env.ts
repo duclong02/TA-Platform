@@ -99,6 +99,9 @@ export const ARTIFACTS_DIR = join(RESULTS_DIR, 'e2e', 'artifacts');
 /** Captured mail files (E2E_MAIL_SOURCE=capture-dir); emptied when the E2E backend starts. Git-ignored. */
 export const MAIL_DIR = resolve(str('E2E_MAIL_DIR', join(RESULTS_DIR, 'e2e', 'mail')));
 /** Cross-worker locks (src/lock.ts); emptied by global setup. */
+/** Local storage stand-in of the backend (STORAGE_LOCAL_DIR), so specs can remove a stored CV (TC-090). */
+export const STORAGE_DIR = join(RESULTS_DIR, 'e2e', 'storage');
+
 export const LOCK_DIR = join(RESULTS_DIR, 'e2e', 'locks');
 
 /**

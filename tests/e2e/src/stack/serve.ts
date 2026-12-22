@@ -26,6 +26,7 @@ import {
   databaseUrl,
   gitSha,
   proxySecret,
+  STORAGE_DIR,
 } from '../env.ts';
 import { BOOTSTRAP_ADMIN } from '../users.ts';
 
@@ -93,6 +94,7 @@ function backend(): void {
       RATE_LIMIT_EMAIL_PER_HOUR: E2E_RATE_LIMIT_EMAIL_PER_HOUR,
       RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,
       ...mailEnv(),
+      STORAGE_LOCAL_DIR: STORAGE_DIR,
       // T-064: the benchmark gate is shown to fail with a test parser (PARSER_IMPL=fixed).
       ...(process.env.E2E_PARSER_IMPL ? { PARSER_IMPL: process.env.E2E_PARSER_IMPL } : {}),
       LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
