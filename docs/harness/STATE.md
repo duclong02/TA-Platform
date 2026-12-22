@@ -1,7 +1,7 @@
 # Harness board (owned by Agent 0, the CTO)
 
-Current phase: 3 Build: M1.0–M1.3 local DONE (staging/real devices/real-CV benchmark wait for user); M1.4 TODO (to redo). Repo: /Users/long/workspace/TA-Platform
-Contract: 1.0.1 (2026-12-17, CR1 validation-only fix; wire format unchanged)
+Current phase: 3 Build: M1.0–M1.4 local DONE (staging/real devices/real-CV benchmark/photo set wait for user). Repo: /Users/long/workspace/TA-Platform
+Contract: 1.0.2 (2026-12-22, x-flow-steps metadata only; wire format unchanged since 1.0.0)
 
 ## Gates
 | Gate | Status | Round | Review file | Date |
@@ -29,7 +29,7 @@ Status values: TODO · IN_PROGRESS · IN_REVIEW · DONE (verified by the CTO) ·
 | T-071 | test-planner | TC-019 | BLOCKED (HITL: real phones + staging) | – | 2026-12-15 |
 | T-021, T-022…T-031, #24, #25, #26 | all | M1.2 (BE-010…BE-014, BE-020, FE-010…FE-012, FE-030, FE-040, INT-004/005/010) | DONE | 351 BE unit, 293 int, 186 FE; fresh-DB e2e 48 passed; graph M1.2 gate PASS (artifact published) | 2026-12-16 |
 | T-032, CR1, T-033…T-041, T-062, T-064, T-069, #27–#30 | all | M1.3 (BE-030…BE-035, BE-042/043, FE-020/021, INT-006, INT-014) | DONE locally (R2, Cloud Tasks, image/HEIC, WebKit, real-CV benchmark, photo set wait for HITL) | 444 int; fresh-DB e2e 69 passed; graph M1.3 gate PASS; benchmark 100/98.8/0 | 2026-12-18 |
-| T-043…T-047 | all | M1.4 | TODO (work of 2026-12-19 lost with the cloud workspace; redo) | – | 2026-12-22 |
+| T-043…T-047 | all | M1.4 (BE-033…BE-035, FE-021…FE-023, INT-007, INT-008) | DONE locally (redone after the workspace loss) | 467 int, 253 FE; fresh-DB e2e 93 passed; graph M1.4 gate PASS | 2026-12-22 |
 | T-010, T-067, T-068, T-058 | backend / test-planner | M1.0 | BLOCKED (HITL: user accounts, IT DNS) | – | 2026-12-13 |
 | T-013 | test-planner | M1.1 | DONE | M1.1 specs; now green against T-015 | 2026-12-15 |
 | FU-001, T-016, T-014, T-017 | backend-engineer | BE-001, BE-002, BE-040, NFR-005 | DONE | 226 unit + 61 int tests | 2026-12-13 |

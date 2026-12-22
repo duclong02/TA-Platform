@@ -128,3 +128,8 @@ Format: `YYYY-MM-DD HH:MM | agent | task | action (dispatched / report / verifie
 2026-12-19 14:15–16:00 | CTO | T-043,T-044,T-045,T-046,T-047 | built | M1.4 tests, approve/resolve APIs, review + failed screens (T-046/T-047 not yet verified); contract 1.0.2 metadata + flows rev 10
 2026-12-22 19:36 | CTO | M1.4 work | LOST | the cloud build workspace was replaced while idle; work after 842e82a (T-043…T-047, contract 1.0.2, TEST_PLAN rev 10) is gone and must be redone. History up to 842e82a (M1.3 done) survived in the _sync bundle
 2026-12-22 20:55 | CTO | repo | moved | full history imported into /Users/long/workspace/TA-Platform (main at 842e82a) at the user request; old ta-talent-hub folder left untouched
+2026-12-22 21:00 | CTO | T-043 redo | verified + merged (2742f88)
+2026-12-22 21:30 | CTO | T-044,T-045 redo | verified (23 int) + merged (f399f95)
+2026-12-22 22:00 | CTO | T-046,T-047 redo | verified (253 FE) + merged (d989cea)
+2026-12-22 22:10 | CTO | E2E harness | fix | headless shell preferred over full Chrome (PDF viewer kept frames loading), chrome: ignored by the origin guard, journey PDF unique, eslint ignores .wrangler (84148bc); TC-091 split into one upload per test (d253338)
+2026-12-22 22:25 | CTO | M1.4 | verified | backend int 467; fresh-DB e2e @M1.4|@M1.3|@M1.2|@M1.1|@smoke 93 passed, 4 skipped (by design), mobile-safari not run; graph M1.4 VERIFIED 53, DEVIATED 0, FAILED 0, UNTESTED 4 (INT-009, INT-011.2 later), gate PASS. M1.4 LOCAL DONE
