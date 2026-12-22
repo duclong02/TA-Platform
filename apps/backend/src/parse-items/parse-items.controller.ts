@@ -88,4 +88,12 @@ export class ParseItemsController {
     const parseItemId = uuidParam('parseItemId', id);
     return this.decisions.approve(actor(req), parseItemId, decisionBody(body));
   }
+
+  /** INT-008.3 / .3d / .3v (T-045): FAILED items only (Q-020). [ADMIN, RECRUITER]. */
+  @Operation('resolveParseItemManually')
+  @HttpCode(200)
+  resolve(@Req() req: RequestWithSession, @Param('parseItemId') id: string, @Body() body: unknown) {
+    const parseItemId = uuidParam('parseItemId', id);
+    return this.decisions.resolve(actor(req), parseItemId, decisionBody(body));
+  }
 }
