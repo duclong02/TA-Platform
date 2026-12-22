@@ -66,7 +66,7 @@ Owner: Agent 1. How the frontend (FE), backend (BE) and outside services (EMAIL 
 
 ## INT-008 Resolve a FAILED item by hand
 1. FE → BE `listParseItems(status=FAILED)`.
-2. FE → BE `getCvFileLink(cvFileId)` (may report "cannot be previewed").
+2. FE → BE `getParseItem(id)` (reasons, cvFileId) and `getCvFileLink(cvFileId)` (may report "cannot be previewed").
 3. FE → BE `resolveParseItemManually(id, talentFields, consent, duplicateDecision?, version)` → talent + application; item `RESOLVED_MANUALLY`.
    - 3d. Phone/email matches → 409 `DUPLICATE_DECISION_REQUIRED` → TA chooses → step 3 again.
    - 3v. Already resolved by someone else → 409 `VERSION_CONFLICT`.

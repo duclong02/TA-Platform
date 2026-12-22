@@ -23,6 +23,8 @@ Reading guide
 | Plan 12.2 item 16, TC-149 (e), TC-132, TC-131 | TC-149 (e): the worker also cannot start `tahub-ops-refresh` (with or without overrides). TC-132: a job execution with no `--mode` exits 2, and all four Scheduler jobs run as `tahub-scheduler-<env>` (`gcloud scheduler jobs describe ... --format=...`). TC-131 points to the two modes | TC-149, TC-132, TC-131 |
 | 11.2 #22 | **Closed**: no signal exists; the mode is fixed by the job definition (ADR-0012 "how `tahub-ops` knows its mode"). Section 5.3 item 12 states the exact lifecycle value and the API-to-refresh-only boundary | 11.2, 5.3 |
 
+Rev 10 (2026-12-22, CTO, redone after the workspace loss): edges INT-007.2b→INT-007.1, INT-007.4v→INT-007.1, INT-008.3v→INT-008.1 added; INT-007.2→INT-007.2b moved to INT-007.3→INT-007.2b (the preview call always comes between); INT-008.2 also calls getParseItem (contract x-flow-steps metadata, version 1.0.2). Covered by TC-087, TC-088, TC-090. Totals: 151 TCs, 213 units, 57 steps, 31 branch edges.
+
 Rev 9 (2026-12-18, CTO): 2 branch edges added (INT-006.6→INT-006.5p and INT-006.6→INT-006.5f: the browser sees the outcome only by polling), covered by TC-082; TC-141 pages-read derived from the budget rule (test planner). Totals: 151 TCs, 210 units, 57 steps, 28 branch edges.
 
 Rev 8 (2026-12-15, CTO): 4 branch edges added to flows.yaml from E2E evidence (INT-001.2→INT-001.1 request another link; INT-004.5→INT-004.3 save the new owner; INT-004.3x→INT-004.2 reload; INT-004.2→INT-004.1 back to the list), covered by TC-015, TC-037 and TC-126; TC-109 reworded (decision #23). Totals: 151 TCs, 208 units, 57 steps, 26 branch edges.
@@ -1042,14 +1044,14 @@ Expected: calls in the order `listParseItems`, `getParseItem`, `getCvFileLink`, 
 Automated in: tests/e2e/ (filled during build)
 
 TC-087 E2E: duplicate panel in review, with merge and keep separate; stale approval
-Covers: FE-021/AC3, INT-007.4d, INT-007.4v, INT-007.4→INT-007.4d, INT-007.4d→INT-007.4, INT-007.4→INT-007.4v, BR-008
+Covers: FE-021/AC3, INT-007.4d, INT-007.4v, INT-007.4→INT-007.4d, INT-007.4d→INT-007.4, INT-007.4→INT-007.4v, INT-007.4v→INT-007.1, BR-008
 Level: e2e · Priority: P0
 Given a draft that matches 2 talents. When the user presses Approve without a choice: Approve stays blocked or the 409 panel lists both matches. Choose Merge, **pick which of the two talents to merge into** (a required choice with both listed; Q-054), pick fields, approve: merge result as in TC-080 and TC-135, and the other talent is unchanged and still listed. Repeat with Keep separate. Another user approves the same draft first: the user sees a conflict message and the queue refreshes.
 Expected: all matches shown; no approval without a decision.
 Automated in: tests/e2e/ (filled during build)
 
 TC-088 E2E: Back leaves the draft in the queue
-Covers: INT-007.2b, INT-007.2→INT-007.2b, FE-021/AC2
+Covers: INT-007.2b, INT-007.3→INT-007.2b, INT-007.2b→INT-007.1, FE-021/AC2
 Level: e2e · Priority: P1
 Given a draft. When the user opens it, edits a field and presses Back (no save). Then the draft is still in the queue and the edit is not stored; reopening shows the original values.
 Expected: no API write is observed after the open.
@@ -1063,7 +1065,7 @@ Expected: reasons switch language with the language switch.
 Automated in: tests/e2e/ (filled during build)
 
 TC-090 E2E: failed item branches: no preview, duplicate panel, resolved by someone else
-Covers: FE-022/AC4, FE-022/AC5, BE-034/AC2, INT-008.3d, INT-008.3v, INT-008.3→INT-008.3d, INT-008.3d→INT-008.3, INT-008.3→INT-008.3v
+Covers: FE-022/AC4, FE-022/AC5, BE-034/AC2, INT-008.3d, INT-008.3v, INT-008.3→INT-008.3d, INT-008.3d→INT-008.3, INT-008.3→INT-008.3v, INT-008.3v→INT-008.1
 Level: e2e · Priority: P1
 Given (a) an item whose stored file was removed, (b) an item whose entered phone matches a talent, (c) an item another user resolves while it is open. Then (a) shows "file cannot be previewed" plus the reason and the empty form still works; (b) shows the duplicate panel before saving; (c) shows "Already resolved by <user>" and the list refreshes without the item.
 Expected: no talent is created in case (c).
@@ -1524,9 +1526,9 @@ Automated in: tests/integration/ and tests/smoke/ (staging date-override run) (f
 
 ## 9. Traceability matrix
 
-Generated from the `Covers:` lines of section 8 and checked by script against `REQUIREMENTS.md`, `backend.md` (with BE-001 AC5 and BE-032 AC4), `frontend.md` and `flows.yaml` (210 units: 15 BR, 9 NFR, 101 BE/FE acceptance criteria (or requirements without ACs), 57 flow steps, 28 branch edges; rev 8 added 4 branch edges, rev 9 added 2). Level codes: U unit, I integration, C contract, E e2e desktop, EM e2e mobile, B benchmark, NF load/non-functional, Sec security/privacy, St static check, S smoke on a real sandbox or device. "Slice" is the plan's milestone M1.0..M1.6 in which the requirement's **first** TC runs (risk smokes run early, section 5.2); the exit table in 5.2 says which TCs must be green at each slice.
+Generated from the `Covers:` lines of section 8 and checked by script against `REQUIREMENTS.md`, `backend.md` (with BE-001 AC5 and BE-032 AC4), `frontend.md` and `flows.yaml` (213 units: 15 BR, 9 NFR, 101 BE/FE acceptance criteria (or requirements without ACs), 57 flow steps, 31 branch edges; rev 8 added 4 branch edges, rev 9 added 2, rev 10 added 3 and moved 1). Level codes: U unit, I integration, C contract, E e2e desktop, EM e2e mobile, B benchmark, NF load/non-functional, Sec security/privacy, St static check, S smoke on a real sandbox or device. "Slice" is the plan's milestone M1.0..M1.6 in which the requirement's **first** TC runs (risk smokes run early, section 5.2); the exit table in 5.2 says which TCs must be green at each slice.
 
-**Requirements without TC: none.** (checked by script on 2026-12-12: every one of the 210 units has at least one TC (rev 8: the 4 new branch edges are covered by TC-015, TC-037 and TC-126; rev 9: the 2 poll-outcome edges by TC-082; they are not yet listed in the table below); 151 TCs; 0 unknown IDs in `Covers:`.)
+**Requirements without TC: none.** (checked by script on 2026-12-12: every one of the 213 units has at least one TC (rev 8: the 4 new branch edges are covered by TC-015, TC-037 and TC-126; rev 9: the 2 poll-outcome edges by TC-082; they are not yet listed in the table below); 151 TCs; 0 unknown IDs in `Covers:`.)
 
 ### Business requirements (BR)
 
@@ -1917,7 +1919,7 @@ Generated from the `Covers:` lines of section 8 and checked by script against `R
 
 Spec: `docs/harness/WORKFLOW-GRAPH.md` (the path the role file and CLAUDE.md use). I own the generator in `tests/tools/workflow-graph/`. It is built in M1.0 (plan task T-004, before the M1.1 exit, because every later gate uses it) and is proven by TC-118 and TC-119.
 
-**What M1 contains.** 14 flows (INT-001..INT-014), 57 steps and 28 branch edges in `flows.yaml` (rev 9), after the G2-02 additions (INT-004.4, INT-004.5, INT-010.0, INT-012, INT-013, INT-014). All 204 units of section 9 are traced.
+**What M1 contains.** 14 flows (INT-001..INT-014), 57 steps and 31 branch edges in `flows.yaml` (rev 10), after the G2-02 additions (INT-004.4, INT-004.5, INT-010.0, INT-012, INT-013, INT-014). All 204 units of section 9 are traced.
 
 ### 10.1 Producing it
 1. **Inputs.** `flows.yaml` (steps; `operationId` and `extraOperationIds` filled by Agent 3 from the contract: `flows.planned.yaml` has them, `flows.yaml` has empty strings, so the generator must fail on `flows.yaml` until they are filled), `openapi.yaml` (operations, `x-roles`, `x-internal`), this plan's `Covers:` lines (the machine-readable link TC -> requirement/step/branch), JUnit XML of backend/frontend suites, the Playwright JSON report, `test-results/flow-trace/*.json`, and `STATE.md` for gate data.

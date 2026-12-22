@@ -102,14 +102,16 @@ flows:
       - { from: INT-007.4, to: INT-007.4d, label: Matches and no decision }
       - { from: INT-007.4d, to: INT-007.4, label: TA chooses merge or keep separate }
       - { from: INT-007.4, to: INT-007.4v, label: Stale version }
-      - { from: INT-007.2, to: INT-007.2b, label: TA presses Back before approving }
+      - { from: INT-007.3, to: INT-007.2b, label: TA presses Back before approving }
+      - { from: INT-007.2b, to: INT-007.1, label: Back to the queue }
+      - { from: INT-007.4v, to: INT-007.1, label: Back to the queue }
 
   - id: INT-008
     name: Resolve a FAILED item by hand
     requirements: [BR-007, BE-032, BE-034, BE-035, FE-022]
     steps:
       - { id: INT-008.1, action: "List FAILED items", from: FE, to: BE, operationId: listParseItems }
-      - { id: INT-008.2, action: "Get file link", from: FE, to: BE, operationId: getCvFileLink }
+      - { id: INT-008.2, action: "Open item and get file link", from: FE, to: BE, operationId: getCvFileLink, extraOperationIds: ["getParseItem"] }
       - { id: INT-008.3, actor: TA, action: "Enter data and save with version", from: FE, to: BE, operationId: resolveParseItemManually }
       - { id: INT-008.3d, action: "Duplicate decision required", from: BE, to: FE, branch: true }
       - { id: INT-008.3v, action: "Already resolved by someone else", from: BE, to: FE, branch: true }
@@ -117,6 +119,7 @@ flows:
       - { from: INT-008.3, to: INT-008.3d, label: Phone or email matches }
       - { from: INT-008.3d, to: INT-008.3, label: TA chooses merge or keep separate }
       - { from: INT-008.3, to: INT-008.3v, label: Stale version }
+      - { from: INT-008.3v, to: INT-008.1, label: Back to the list }
 
   - id: INT-009
     name: Admin permanently deletes a talent

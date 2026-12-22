@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TA Talent Hub API
-  version: 1.0.1
+  version: 1.0.2
   summary: Backend <-> frontend contract for Milestone 1 (owner Agent 3 until the CTO freezes it).
   contact: { name: 'Agent 3 (delivery-planner), see docs/plan/IMPLEMENTATION_PLAN.md' }
   description: |
@@ -851,7 +851,7 @@ paths:
         repeats this call; flows.yaml marks INT-006.6 `repeat: true` (Agent 1/4).
       x-roles: [ADMIN, RECRUITER]
       x-requirements: [BE-032, BE-033, BE-035, BE-042, FE-020, FE-021, FE-022]
-      x-flow-steps: [INT-006.6, INT-007.2]
+      x-flow-steps: [INT-006.6, INT-007.2, INT-008.2]
       responses:
         '200':
           description: Parse item.
