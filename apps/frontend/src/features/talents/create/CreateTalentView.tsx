@@ -19,26 +19,12 @@ import {
   isMergeTargetError,
   type DuplicateDecision,
   type DuplicateMatch,
-  type TakeFieldChoice,
 } from '../duplicates/DuplicatePanel';
+import { matchesOf, takeFieldChoices } from '../duplicates/choices';
 import { TextArea } from '../profile/Fields';
 import { TalentForm } from '../profile/TalentForm';
 import { CONSENT_SOURCES, type ConsentSource } from '../consent';
 import { draftToInput, emptyDraft, type TalentDraft } from '../profile/model';
-
-/** Top-level scalar fields a merge may take (repeating groups are appended by the backend). */
-const TAKEABLE = [
-  ['fullName', 'fullName'],
-  ['headline', 'headline'],
-  ['summary', 'summary'],
-  ['birthDate', 'birthDate'],
-  ['gender', 'gender'],
-  ['provinceCode', 'province'],
-  ['wardDistrictText', 'wardDistrict'],
-  ['locationText', 'location'],
-  ['selfIntroduction', 'selfIntroduction'],
-  ['sourceChannelCode', 'sourceChannel'],
-] as const;
 
 /** The `createTalent` body from the form (owner = caller, so no `ownerId`). */
 export function createBody(draft: TalentDraft, source: ConsentSource, evidenceNote: string) {
@@ -52,12 +38,6 @@ export function createBody(draft: TalentDraft, source: ConsentSource, evidenceNo
 }
 
 type Duplicates = { matches: DuplicateMatch[]; failure?: ApiFailure };
-
-function matchesOf(failure: ApiFailure): DuplicateMatch[] | null {
-  if (failure.kind !== 'http' || failure.body?.code !== 'DUPLICATE_DECISION_REQUIRED') return null;
-  const details = failure.body.details as { matches?: DuplicateMatch[] } | undefined;
-  return details?.matches?.length ? details.matches : null;
-}
 
 export function CreateTalentView({
   sleep,
@@ -124,13 +104,9 @@ export function CreateTalentView({
     setDuplicates(undefined);
   }
 
-  const input = draftToInput(draft) as Record<string, unknown>;
-  const takeFieldChoices: TakeFieldChoice[] = TAKEABLE.filter(
-    ([name]) => input[name] !== null && input[name] !== undefined && input[name] !== '',
-  ).map(([name, key]) => ({
-    name,
-    label: key === 'province' ? t('province') : tp(key),
-  }));
+  const choices = takeFieldChoices(draftToInput(draft) as Record<string, unknown>, (key) =>
+    key === 'province' ? t('province') : tp(key),
+  );
 
   return (
     <section aria-labelledby="create-title" className="talent-profile">
@@ -185,7 +161,7 @@ export function CreateTalentView({
         {duplicates && (
           <DuplicatePanel
             matches={duplicates.matches}
-            takeFieldChoices={takeFieldChoices}
+            takeFieldChoices={choices}
             busy={busy}
             failure={duplicates.failure}
             onDecide={(d) => void send(d)}

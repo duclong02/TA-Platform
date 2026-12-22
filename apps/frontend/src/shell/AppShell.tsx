@@ -20,15 +20,27 @@ import {
   HOME_PATH,
   TALENTS_PATH,
   UPLOAD_PATH,
+  REVIEW_PATH,
+  FAILED_PATH,
   routeAccess,
 } from './routes';
 import type { ApiFailure } from './api/failure';
 import { runOnce } from './api/useApiQuery';
+import { announceReselect } from './nav-reselect';
 import { SessionProvider, useSession, type SessionState } from './session/session';
 
 type NavItem = {
   href: string;
-  key: 'home' | 'talents' | 'upload' | 'health' | 'users' | 'positions' | 'lists';
+  key:
+    | 'home'
+    | 'talents'
+    | 'upload'
+    | 'review'
+    | 'failed'
+    | 'health'
+    | 'users'
+    | 'positions'
+    | 'lists';
   adminOnly?: boolean;
 };
 
@@ -36,6 +48,8 @@ const NAV_ITEMS: readonly NavItem[] = [
   { href: HOME_PATH, key: 'home' },
   { href: TALENTS_PATH, key: 'talents' },
   { href: UPLOAD_PATH, key: 'upload' },
+  { href: REVIEW_PATH, key: 'review' },
+  { href: FAILED_PATH, key: 'failed' },
   { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
   { href: ADMIN_POSITIONS_PATH, key: 'positions', adminOnly: true },
   { href: ADMIN_LISTS_PATH, key: 'lists', adminOnly: true },
@@ -60,7 +74,13 @@ export function Nav() {
       <ul>
         {items.map((item) => (
           <li key={item.href}>
-            <Link href={item.href} aria-current={pathname === item.href ? 'page' : undefined}>
+            <Link
+              href={item.href}
+              aria-current={pathname === item.href ? 'page' : undefined}
+              onClick={() => {
+                if (pathname === item.href) announceReselect(item.href);
+              }}
+            >
               {item.key === 'talents' ? t('talents', terms) : t(item.key)}
             </Link>
           </li>

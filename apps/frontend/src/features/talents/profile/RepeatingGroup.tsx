@@ -14,6 +14,7 @@ export function RepeatingGroup<T extends object>({
   renderItem,
   itemLabel,
   disabled,
+  maxItems,
 }: {
   /** Section name: `section-<id>` (E2E selector contract). */
   id: string;
@@ -25,6 +26,8 @@ export function RepeatingGroup<T extends object>({
   /** Accessible name of one entry, e.g. "Contact 2". */
   itemLabel: (index: number) => string;
   disabled?: boolean;
+  /** No "add" once the group holds this many entries (e.g. the one application of an approval). */
+  maxItems?: number;
 }) {
   const t = useTranslations('talentProfile');
   const update = (key: string) => (changes: Partial<T>) =>
@@ -55,14 +58,16 @@ export function RepeatingGroup<T extends object>({
           </li>
         ))}
       </ol>
-      <button
-        type="button"
-        data-testid="group-add"
-        disabled={disabled}
-        onClick={() => onChange([...items, { ...create(), _key: newKey() }])}
-      >
-        {t('add', { group: title })}
-      </button>
+      {(maxItems === undefined || items.length < maxItems) && (
+        <button
+          type="button"
+          data-testid="group-add"
+          disabled={disabled}
+          onClick={() => onChange([...items, { ...create(), _key: newKey() }])}
+        >
+          {t('add', { group: title })}
+        </button>
+      )}
     </section>
   );
 }

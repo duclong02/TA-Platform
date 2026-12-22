@@ -47,6 +47,7 @@ export function TalentForm({
   applicationExtra,
   beforeApplications,
   basicsHeader,
+  maxApplications,
   sleep,
 }: {
   draft: TalentDraft;
@@ -60,6 +61,8 @@ export function TalentForm({
   beforeApplications?: ReactNode;
   /** Shown at the top of the basics group (the profile's saved name, headline and owner). */
   basicsHeader?: ReactNode;
+  /** At most this many applications (approve / resolve take one `application`). */
+  maxApplications?: number;
   sleep?: Sleep;
 }) {
   const t = useTranslations('talentProfile');
@@ -408,6 +411,7 @@ export function TalentForm({
         title={t('applications')}
         items={draft.applications}
         onChange={(v) => set('applications', v)}
+        maxItems={maxApplications}
         create={() => ({ positionId: null, appliedDate: todayInVietnam(), statusCode: 'NEW' })}
         itemLabel={(n) => t('applicationN', { n })}
         disabled={disabled}
