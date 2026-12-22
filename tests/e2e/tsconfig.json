@@ -8,5 +8,11 @@
     "lib": ["ES2022", "DOM"],
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "specs/**/*.ts", "test/**/*.ts", "playwright.config.ts"]
+  "include": [
+    "src/**/*.ts",
+    "specs/**/*.ts",
+    "test/**/*.ts",
+    "playwright.config.ts",
+    "../tools/synthdata/src/opentype.d.ts"
+  ]
 }

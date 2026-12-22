@@ -4,7 +4,16 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { MARKER } from '../src/constants.ts';
 import { sha256 } from '../src/manifest.ts';
-import { exeAsPdf, oversizedPdf, pageJpegs, uniquePdf, zipFile } from '../src/e2e-files.ts';
+import {
+  exeAsPdf,
+  oversizedPdf,
+  pageJpegs,
+  simpleCvPdf,
+  simpleCvPhotos,
+  uniquePdf,
+  uniquePhone,
+  zipFile,
+} from '../src/e2e-files.ts';
 
 describe('e2e upload files', () => {
   const pdf = Buffer.from(`%PDF-1.4\n% ${MARKER}\n%%EOF\n`, 'latin1');
@@ -36,5 +45,22 @@ describe('e2e upload files', () => {
     }
     const other = await pageJpegs(1, 'run-2');
     expect(sha256(other[0] as Buffer)).not.toBe(sha256(pages[0] as Buffer));
+  });
+
+  // T-043 (M1.4): drafts with exactly the given contacts, which never collide across tests.
+  it('uniquePhone is stable per key, differs between keys and has the synthetic shape', () => {
+    expect(uniquePhone('a')).toBe(uniquePhone('a'));
+    expect(uniquePhone('a')).not.toBe(uniquePhone('b'));
+    expect(uniquePhone('a')).toMatch(/^0\d{2}000\d{4}$/);
+  });
+
+  it('simpleCvPdf is a PDF unique per tag; simpleCvPhotos gives one JPEG per page', async () => {
+    const cv = { fullName: 'Trần Thị Duyệt', phone: uniquePhone('k'), email: 'k@example.test' };
+    const a = simpleCvPdf(cv, 'a');
+    expect(a.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(sha256(a)).not.toBe(sha256(simpleCvPdf(cv, 'b')));
+    const photos = await simpleCvPhotos({ ...cv, pages: 2 }, 'a');
+    expect(photos).toHaveLength(2);
+    for (const p of photos) expect((await sharp(p).metadata()).format).toBe('jpeg');
   });
 });

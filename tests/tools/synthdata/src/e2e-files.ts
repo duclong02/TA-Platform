@@ -4,6 +4,11 @@
 // on purpose (INT-006.4s).
 import sharp from 'sharp';
 import { MARKER } from './constants.ts';
+import type { Doc, Page } from './doc.ts';
+import { buildPdf } from './pdf.ts';
+import { syntheticPhone } from './phones.ts';
+import { renderPage } from './raster.ts';
+import { Rng, hashSeed } from './rng.ts';
 import { makeZip } from './zip.ts';
 
 /**
@@ -56,6 +61,73 @@ export async function pageJpegs(count: number, tag: string): Promise<Buffer[]> {
       await sharp(Buffer.from(svg))
         .jpeg({ quality: 80 })
         .withExif({ IFD0: { ImageDescription: `${MARKER} page ${i}` } })
+        .toBuffer(),
+    );
+  }
+  return out;
+}
+
+/** A CV with exactly these labelled values (M1.4 drafts that must not collide, T-043). */
+export interface SimpleCv {
+  /** Empty: no name line (a NAME_MISSING draft). */
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+  pages?: number;
+}
+
+/** A synthetic phone unique per `key` (synthetic subscriber shape `000dddd`, TC-120). */
+export function uniquePhone(key: string): string {
+  return syntheticPhone(hashSeed(key) % 100_000, new Rng(key), false).national;
+}
+
+function cvPages(cv: SimpleCv, tag: string): Page[] {
+  const pages: Page[] = [];
+  const n = cv.pages ?? 1;
+  for (let p = 0; p < n; p++) {
+    const items: Page['items'] = [];
+    let y = 70;
+    const line = (text: string, size = 11): void => {
+      items.push({ t: 'text', x: 60, y, size, text });
+      y += size * 1.6;
+    };
+    if (p === 0) {
+      if (cv.fullName) line(`Họ và tên: ${cv.fullName}`, 16);
+      if (cv.phone) line(`Điện thoại: ${cv.phone}`);
+      if (cv.email) line(`Email: ${cv.email}`);
+      y += 10;
+    }
+    line('Kinh nghiệm làm việc', 13);
+    line('Công ty Cổ phần Mẫu Beta, chuyên viên tuyển dụng, từ 01/2021 đến nay.');
+    line('Phụ trách tuyển dụng nhân sự khối văn phòng và sản xuất cho nhà máy mẫu.');
+    line('Phỏng vấn ứng viên, lập báo cáo tuần và phối hợp với các phòng ban liên quan.');
+    line('Học vấn', 13);
+    line('Trường Đại học Mẫu, chuyên ngành Quản trị nhân lực, 2016 đến 2020.');
+    line(`${MARKER} ${tag} trang ${p + 1}`, 8);
+    pages.push({ items });
+  }
+  return pages;
+}
+
+/**
+ * A one-or-more-page text-layer CV with exactly the given name and contacts (labelled lines the
+ * rules parser reads), unique per `tag`. For drafts whose contacts must not collide with other
+ * tests (review and manual entry, M1.4).
+ */
+export function simpleCvPdf(cv: SimpleCv, tag: string): Buffer {
+  const doc: Doc = { title: `${MARKER} ${tag}`, pages: cvPages(cv, tag) };
+  return buildPdf(doc);
+}
+
+/** The same CV as phone photos (one JPEG per page, 150 dpi render), unique per `tag`. */
+export async function simpleCvPhotos(cv: SimpleCv, tag: string): Promise<Buffer[]> {
+  const out: Buffer[] = [];
+  for (const [i, page] of cvPages(cv, tag).entries()) {
+    const r = await renderPage(page, 150);
+    out.push(
+      await sharp(r.data, { raw: { width: r.width, height: r.height, channels: 3 } })
+        .jpeg({ quality: 85 })
+        .withExif({ IFD0: { ImageDescription: `${MARKER} ${tag} page ${i + 1}` } })
         .toBuffer(),
     );
   }

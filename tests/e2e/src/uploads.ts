@@ -84,6 +84,21 @@ export async function generatedCv(name: string): Promise<Buffer> {
   return readFileSync(join(dir, name));
 }
 
+/** Edge files generated once per run (`pnpm synthdata -- edge-files`), e.g. encrypted-password.pdf. */
+export async function generatedEdge(name: string): Promise<Buffer> {
+  const dir = join(GENERATED, 'edge');
+  await withLock('m13-fixtures-edge', async () => {
+    if (existsSync(join(dir, 'manifest.json'))) return;
+    mkdirSync(dir, { recursive: true });
+    execFileSync(
+      process.execPath,
+      [join(REPO_ROOT, 'tests/tools/synthdata/src/cli.ts'), 'edge-files', '--out', dir],
+      { stdio: 'ignore' },
+    );
+  });
+  return readFileSync(join(dir, name));
+}
+
 export interface UploadFile {
   name: string;
   mimeType: string;

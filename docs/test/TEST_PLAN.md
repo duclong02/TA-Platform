@@ -1041,42 +1041,42 @@ Covers: INT-007.1, INT-007.2, INT-007.3, INT-007.4, FE-021/AC1, FE-021/AC2, BR-0
 Level: e2e · Priority: P0
 Given 3 `PARSED` drafts. When the user opens the queue (newest first: AC1), opens one (CV preview on one side, fields and consent on the other: AC2), edits the name, presses Approve. Then the draft leaves the queue, the talent appears in the list as `checked` with the edited name, and the preview used a signed link (`getCvFileLink`).
 Expected: calls in the order `listParseItems`, `getParseItem`, `getCvFileLink`, `approveParseItem`.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/review.spec.ts (`@M1.4 @INT-007`: 3 drafts seeded through the upload chain, newest first, preview, edit, approve, call order; desktop and mobile). Written red in T-043.
 
 TC-087 E2E: duplicate panel in review, with merge and keep separate; stale approval
 Covers: FE-021/AC3, INT-007.4d, INT-007.4v, INT-007.4→INT-007.4d, INT-007.4d→INT-007.4, INT-007.4→INT-007.4v, INT-007.4v→INT-007.1, BR-008
 Level: e2e · Priority: P0
 Given a draft that matches 2 talents. When the user presses Approve without a choice: Approve stays blocked or the 409 panel lists both matches. Choose Merge, **pick which of the two talents to merge into** (a required choice with both listed; Q-054), pick fields, approve: merge result as in TC-080 and TC-135, and the other talent is unchanged and still listed. Repeat with Keep separate. Another user approves the same draft first: the user sees a conflict message and the queue refreshes.
 Expected: all matches shown; no approval without a decision.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/review.spec.ts (`@M1.4 @INT-007`: two matches, 4 → 4d → 4 with Merge into the chosen talent, the other unchanged; Keep separate; stale approval by a second user in a second browser context → 4v → Back → INT-007.1). Written red in T-043.
 
 TC-088 E2E: Back leaves the draft in the queue
 Covers: INT-007.2b, INT-007.3→INT-007.2b, INT-007.2b→INT-007.1, FE-021/AC2
 Level: e2e · Priority: P1
 Given a draft. When the user opens it, edits a field and presses Back (no save). Then the draft is still in the queue and the edit is not stored; reopening shows the original values.
 Expected: no API write is observed after the open.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/review.spec.ts (`@M1.4 @INT-007`: open (7.2, 7.3), edit (2b), Back → INT-007.1, no write, reopen shows the original). Written red in T-043.
 
 TC-089 E2E: failed list and manual entry
 Covers: INT-008.1, INT-008.2, INT-008.3, FE-022/AC1, FE-022/AC2, FE-022/AC3, BR-007
 Level: e2e · Priority: P0
 Given FAILED items with reasons `FILE_UNREADABLE`, `CONTACT_MISSING`, `NAME_MISSING` (one with two reasons). When the user opens the list (newest first, reasons in the current language: AC1), opens an item (file preview next to an empty form: AC2), fills it, saves. Then the item disappears from the list and the talent exists; the screen has no discard, retry or replace button (AC3).
 Expected: reasons switch language with the language switch.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/failed.spec.ts (`@M1.4 @INT-008`: FILE_UNREADABLE (encrypted PDF), NAME_MISSING, NAME_MISSING + CONTACT_MISSING, CONTACT_MISSING; newest first; reasons in Vietnamese, then English after INT-011.1; empty form; no discard/retry/replace; save → RESOLVED_MANUALLY). Written red in T-043.
 
 TC-090 E2E: failed item branches: no preview, duplicate panel, resolved by someone else
 Covers: FE-022/AC4, FE-022/AC5, BE-034/AC2, INT-008.3d, INT-008.3v, INT-008.3→INT-008.3d, INT-008.3d→INT-008.3, INT-008.3→INT-008.3v, INT-008.3v→INT-008.1
 Level: e2e · Priority: P1
 Given (a) an item whose stored file was removed, (b) an item whose entered phone matches a talent, (c) an item another user resolves while it is open. Then (a) shows "file cannot be previewed" plus the reason and the empty form still works; (b) shows the duplicate panel before saving; (c) shows "Already resolved by <user>" and the list refreshes without the item.
 Expected: no talent is created in case (c).
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/failed.spec.ts (`@M1.4 @INT-008`: (a) stored file removed from the local storage stand-in; (b) entered phone matches → 3d → Keep separate; (c) a second user resolves first in a second browser context → 3v → Back → INT-008.1 without the item, nothing created). Written red in T-043.
 
 TC-091 E2E journey: upload to approved talent, both outcomes (cross-flow)
 Covers: INT-006.5p→INT-007.1, INT-006.5f→INT-008.1, BR-006, BR-007, BR-013, BR-014
 Level: e2e · Priority: P0
 Given real parser, stubs for Resend/queue/storage. When a good synthetic PDF is uploaded and parsed, then it appears first in the review queue and is approved: the talent shows in the list as `checked`. When a password-protected PDF is uploaded, it appears in the failed list with its reason and is resolved by hand. When 3 photos are uploaded as one capture, one draft with 3 pages is reviewed.
 Expected: the two cross-flow edges are proven by this one run in the graph.
-Automated in: tests/e2e/ (filled during build)
+Automated in: tests/e2e/specs/m1.4/journey.spec.ts (`@M1.4 @INT-007 @INT-008`: UI upload → 5p → INT-007.1 by the menu → approve; encrypted PDF → 5f → INT-008.1 by the menu → manual entry; a 3-photo capture seeded through the upload chain → one 3-page draft → approve). Written red in T-043.
 
 TC-092 Upload bytes go to private storage by signed URL
 Covers: INT-006.3, BE-030 (statement)
