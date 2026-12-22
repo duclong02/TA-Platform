@@ -430,22 +430,31 @@ export function applications(
   v: unknown,
   max: number,
 ): ApplicationIn[] | undefined {
-  return list(c, path, v, max, (o, p) => {
-    only(c, p, o, ['id', 'positionId', 'appliedDate', 'channelCode', 'statusCode']);
-    const r: ApplicationIn = {
-      positionId: optUuid(c, `${p}.positionId`, o.positionId) ?? null,
-      channelCode: optCode(c, `${p}.channelCode`, o.channelCode) ?? null,
-    };
-    const applied = optDate(c, `${p}.appliedDate`, o.appliedDate);
-    if (o.appliedDate === null) c.fail(`${p}.appliedDate`, 'date');
-    if (applied) r.appliedDate = applied;
-    if (o.statusCode !== undefined) {
-      const s = optCode(c, `${p}.statusCode`, o.statusCode);
-      if (o.statusCode === null) c.fail(`${p}.statusCode`, 'code');
-      if (s) r.statusCode = s;
-    }
-    return withId(c, p, o, r);
-  });
+  return list(c, path, v, max, (o, p) => applicationFields(c, p, o));
+}
+
+function applicationFields(c: Checker, p: string, o: Record<string, unknown>): ApplicationIn {
+  only(c, p, o, ['id', 'positionId', 'appliedDate', 'channelCode', 'statusCode']);
+  const r: ApplicationIn = {
+    positionId: optUuid(c, `${p}.positionId`, o.positionId) ?? null,
+    channelCode: optCode(c, `${p}.channelCode`, o.channelCode) ?? null,
+  };
+  const applied = optDate(c, `${p}.appliedDate`, o.appliedDate);
+  if (o.appliedDate === null) c.fail(`${p}.appliedDate`, 'date');
+  if (applied) r.appliedDate = applied;
+  if (o.statusCode !== undefined) {
+    const s = optCode(c, `${p}.statusCode`, o.statusCode);
+    if (o.statusCode === null) c.fail(`${p}.statusCode`, 'code');
+    if (s) r.statusCode = s;
+  }
+  return withId(c, p, o, r);
+}
+
+/** One ApplicationInput (approval / manual resolution, T-044/T-045); absent → undefined. */
+export function applicationInput(c: Checker, path: string, v: unknown): ApplicationIn | undefined {
+  if (v === undefined) return undefined;
+  if (!isObject(v)) return void c.fail(path, 'object');
+  return applicationFields(c, path, v);
 }
 
 export function consentInput(c: Checker, path: string, v: unknown): ConsentIn | undefined {
