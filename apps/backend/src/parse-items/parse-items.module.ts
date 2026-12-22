@@ -1,6 +1,7 @@
 // T-039: parse-item reads and CV file links (api role).
 import { Module, type DynamicModule } from '@nestjs/common';
 import { TalentsModule } from '../talents/talents.module.js';
+import { ParseItemDecisionsService } from './parse-item-decisions.service.js';
 import { ParseItemsReadService } from './parse-items-read.service.js';
 import { ParseItemsController } from './parse-items.controller.js';
 
@@ -12,7 +13,7 @@ export class ParseItemsModule {
       module: ParseItemsModule,
       imports: [parsing, TalentsModule],
       controllers: [ParseItemsController],
-      providers: [ParseItemsReadService],
+      providers: [ParseItemsReadService, ParseItemDecisionsService],
     };
   }
 }

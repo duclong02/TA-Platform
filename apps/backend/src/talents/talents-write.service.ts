@@ -11,6 +11,8 @@ import { AppError } from '../common/errors/app-error.js';
 import type { FieldError } from '../common/validation.js';
 import { DATABASE, type Database } from '../database/database.module.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { normalizeEmail, phoneMatchKey } from '../common/normalize/normalize.js';
+import type { TalentDraft } from '../parsing/cv-parser.js';
 import { contactKeys, DuplicateService } from './duplicates.service.js';
 import {
   GROUP_FIELDS,
@@ -34,7 +36,14 @@ import {
 type Tx = Prisma.TransactionClient;
 type Json = Prisma.InputJsonValue | null;
 type GroupName = (typeof GROUP_FIELDS)[number];
-type HistoryAction = 'create' | 'update' | 'merge' | 'owner_change' | 'consent_withdrawal';
+type HistoryAction =
+  | 'create'
+  | 'update'
+  | 'merge'
+  | 'owner_change'
+  | 'consent_withdrawal'
+  | 'approve'
+  | 'resolve_manually';
 
 interface HistoryRow {
   action: HistoryAction;
@@ -48,6 +57,25 @@ export interface CreateTalentIn {
   consent: ConsentIn;
   applications: ApplicationIn[];
   duplicateDecision?: DuplicateDecisionIn;
+}
+
+/**
+ * T-044/T-045: the talent comes from a parse item. Its application links to the CV file and is
+ * dated the upload date unless given (Q-053); provenance names the CV file, and for an approval
+ * (BE-033 AC2) the fields TA left as the parser drafted them are "CV parse, approved by <user>"
+ * while the fields TA edited are marked `manual`.
+ */
+export interface ParseOrigin {
+  cvFileId: string;
+  /** Upload date (Asia/Ho_Chi_Minh), the default applied date. */
+  uploadDate: string;
+  /** Approval only: the reviewer and the draft they approved. */
+  approval?: { by: { id: string; displayName: string }; draft: TalentDraft | null };
+}
+
+export interface CreateOutcome {
+  talent: TalentDto;
+  merged: boolean;
 }
 
 export interface UpdateTalentIn {
@@ -114,6 +142,35 @@ function scalarData(f: Partial<TalentScalars>): Prisma.TalentUncheckedUpdateInpu
   return d;
 }
 
+const draftContactKey = (c: { type: 'phone' | 'email'; value: string }): string =>
+  `${c.type}:${(c.type === 'phone' ? phoneMatchKey(c.value) : normalizeEmail(c.value)) ?? c.value}`;
+
+/** The submitted value of a top-level field equals what the parser drafted (T-044 provenance). */
+function sameAsDraft(field: string, t: TalentFieldsIn, draft: TalentDraft | null): boolean {
+  if (draft === null) return false;
+  const d = draft as Record<string, unknown>;
+  const v = (t as Record<string, unknown>)[field];
+  if (field === 'contacts') {
+    const a = (t.contacts ?? []).map((c) => `${c.type}:${c.normalizedValue ?? c.value}`).sort();
+    const b = (draft.contacts ?? []).map(draftContactKey).sort();
+    return same(a, b);
+  }
+  if ((GROUP_FIELDS as readonly string[]).includes(field)) {
+    const g = field as GroupName;
+    // Defaults the input fills in (empty bullets, isCurrent false, nulls) are not edits.
+    const canon = (x: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(plainGroupItem(g, x)).filter(
+          ([, y]) => !(y === null || y === false || (Array.isArray(y) && y.length === 0)),
+        ),
+      );
+    const a = ((v ?? []) as Record<string, unknown>[]).map(canon);
+    const b = ((d[field] ?? []) as Record<string, unknown>[]).map(canon);
+    return same(a, b);
+  }
+  return same(v ?? null, d[field] ?? null);
+}
+
 @Injectable()
 export class TalentsWriteService {
   constructor(
@@ -129,22 +186,43 @@ export class TalentsWriteService {
    * MERGE adds the applications and consent to the one talent TA picked and applies `takeFields`.
    */
   async create(actorId: string, input: CreateTalentIn): Promise<TalentDto> {
-    return this.db.$transaction(async (tx) => {
-      const keys = contactKeys(input.talent.contacts ?? []);
-      await this.duplicates.lockKeys(tx, keys);
-      await this.checkRefs(tx, 'talent.', input.talent, 'applications', input.applications, null);
-      const matches = await this.duplicates.findMatches(tx, keys);
-      const target = this.duplicates.checkDecision(matches, input.duplicateDecision);
-      if (target !== null)
-        return this.merge(
+    return this.db.$transaction(
+      async (tx) =>
+        (await this.createWithin(tx, actorId, input, undefined, (i) => `applications[${i}]`))
+          .talent,
+    );
+  }
+
+  /**
+   * The create-or-merge step inside the caller's transaction (createTalent, and approval /
+   * manual resolution of a parse item, T-044/T-045): contact-key locks, reference checks, the
+   * duplicate re-check against the acknowledged set (BE-035 AC3) and the merge-target rule.
+   */
+  async createWithin(
+    tx: Tx,
+    actorId: string,
+    input: CreateTalentIn,
+    origin: ParseOrigin | undefined,
+    appPath: (i: number) => string,
+  ): Promise<CreateOutcome> {
+    const keys = contactKeys(input.talent.contacts ?? []);
+    await this.duplicates.lockKeys(tx, keys);
+    await this.checkRefs(tx, 'talent.', input.talent, appPath, input.applications, null);
+    const matches = await this.duplicates.findMatches(tx, keys);
+    const target = this.duplicates.checkDecision(matches, input.duplicateDecision);
+    if (target !== null)
+      return {
+        talent: await this.merge(
           tx,
           actorId,
           target,
           input,
           input.duplicateDecision as DuplicateDecisionIn,
-        );
-      return this.insert(tx, actorId, input, matches.length);
-    });
+          origin,
+        ),
+        merged: true,
+      };
+    return { talent: await this.insert(tx, actorId, input, matches.length, origin), merged: false };
   }
 
   /** INT-004.3/.3x. No duplicate check on edit (Q-053, D-22). */
@@ -152,7 +230,14 @@ export class TalentsWriteService {
     return this.db.$transaction(async (tx) => {
       const cur = await this.lockedTalent(tx, id);
       if (cur.version !== input.version) throw this.versionConflict(cur);
-      await this.checkRefs(tx, '', input.fields, 'applications', input.applications ?? [], cur);
+      await this.checkRefs(
+        tx,
+        '',
+        input.fields,
+        (i) => `applications[${i}]`,
+        input.applications ?? [],
+        cur,
+      );
 
       const now = this.clock.now();
       const history: HistoryRow[] = [];
@@ -256,6 +341,7 @@ export class TalentsWriteService {
     actorId: string,
     input: CreateTalentIn,
     matched: number,
+    origin?: ParseOrigin,
   ): Promise<TalentDto> {
     const now = this.clock.now();
     const t = input.talent;
@@ -271,7 +357,7 @@ export class TalentsWriteService {
         ownerId: t.ownerId ?? actorId,
         consentStatus: 'given',
         reviewStatus: 'checked',
-        provenance: this.provenance({}, given, 'manual', now),
+        provenance: this.provenance({}, given, 'manual', now, origin, t),
         createdAt: now,
         updatedAt: now,
         createdById: actorId,
@@ -281,9 +367,15 @@ export class TalentsWriteService {
     for (const g of GROUP_FIELDS)
       if (t[g] !== undefined) await this.replaceGroup(tx, created.id, g, t[g] as never, false);
     await this.addConsent(tx, created.id, actorId, input.consent, now);
-    const appIds = await this.addApplications(tx, created.id, input.applications, now);
+    const appIds = await this.addApplications(tx, created.id, input.applications, now, origin);
     await this.writeHistory(tx, created.id, actorId, now, [
-      { action: 'create', field: null, oldValue: null, newValue: null },
+      {
+        // A talent from a parse item: `approve` (BE-033) or `resolve_manually` (BE-034).
+        action: origin ? (origin.approval ? 'approve' : 'resolve_manually') : 'create',
+        field: null,
+        oldValue: null,
+        newValue: origin ? { cvFileId: origin.cvFileId } : null,
+      },
     ]);
     await this.audit.record(
       {
@@ -313,6 +405,7 @@ export class TalentsWriteService {
     targetId: string,
     input: CreateTalentIn,
     d: DuplicateDecisionIn,
+    origin?: ParseOrigin,
   ): Promise<TalentDto> {
     const cur = await this.lockedTalent(tx, targetId);
     if (d.mergeIntoVersion !== undefined && d.mergeIntoVersion !== cur.version)
@@ -362,7 +455,7 @@ export class TalentsWriteService {
       await this.appendGroup(tx, cur.id, g, added, existing.length);
     }
     await this.addConsent(tx, cur.id, actorId, input.consent, now);
-    const appIds = await this.addApplications(tx, cur.id, input.applications, now);
+    const appIds = await this.addApplications(tx, cur.id, input.applications, now, origin);
     history.unshift({
       action: 'merge',
       field: null,
@@ -381,7 +474,7 @@ export class TalentsWriteService {
       data: {
         ...scalarData(changed),
         consentStatus: 'given',
-        provenance: this.provenance(cur.provenance, taken, 'merge', now),
+        provenance: this.provenance(cur.provenance, taken, 'merge', now, origin),
         version: { increment: 1 },
         updatedAt: now,
         updatedById: actorId,
@@ -412,7 +505,7 @@ export class TalentsWriteService {
     tx: Tx,
     prefix: string,
     f: TalentFieldsIn,
-    appsPath: string,
+    appPath: (i: number) => string,
     apps: readonly ApplicationIn[],
     cur: TalentRow | null,
   ): Promise<void> {
@@ -460,7 +553,7 @@ export class TalentsWriteService {
         errors.push({ path: `${prefix}ownerId`, rule: 'user_deactivated' });
     }
     apps.forEach((a, i) => {
-      const p = `${appsPath}[${i}]`;
+      const p = appPath(i);
       const before = a.id ? cur?.applications.find((x) => x.id === a.id) : undefined;
       if (a.id && cur !== null && before === undefined)
         errors.push({ path: `${p}.id`, rule: 'unknown_id' });
@@ -700,8 +793,9 @@ export class TalentsWriteService {
     talentId: string,
     apps: ApplicationIn[],
     now: Date,
+    origin?: ParseOrigin,
   ): Promise<string[]> {
-    const today = todayInVietnam(now);
+    const today = origin?.uploadDate ?? todayInVietnam(now);
     const ids: string[] = [];
     for (const a of apps) {
       const row = await tx.application.create({
@@ -711,6 +805,7 @@ export class TalentsWriteService {
           appliedDate: dateCol(a.appliedDate ?? today) as Date,
           statusCode: a.statusCode ?? DEFAULT_STATUS_CODE,
           channelCode: a.channelCode,
+          cvFileId: origin?.cvFileId ?? null,
           createdAt: now,
           updatedAt: now,
         },
@@ -768,16 +863,36 @@ export class TalentsWriteService {
     return u === null ? { id, displayName: '' } : { id: u.id, displayName: u.displayName };
   }
 
+  /**
+   * Field → where its value came from (contract Provenance). With an approval, a field whose
+   * submitted value equals the draft is `cv_parse` with `approvedBy`; an edited one is `manual`
+   * (BE-033 AC2: edited fields marked as edited).
+   */
   private provenance(
     prev: unknown,
     fields: readonly string[],
     source: 'manual' | 'merge',
     now: Date,
+    origin?: ParseOrigin,
+    submitted?: TalentFieldsIn,
   ): Prisma.InputJsonObject {
     const out: Record<string, Prisma.InputJsonValue> = {
       ...((prev ?? {}) as Record<string, Prisma.InputJsonValue>),
     };
-    for (const f of fields) out[f] = { source, at: now.toISOString(), cvFileId: null };
+    const at = now.toISOString();
+    const cvFileId = origin?.cvFileId ?? null;
+    const approval = origin?.approval;
+    for (const f of fields) {
+      if (source === 'manual' && approval && submitted && sameAsDraft(f, submitted, approval.draft))
+        out[f] = { source: 'cv_parse', at, cvFileId, approvedBy: approval.by };
+      else
+        out[f] = {
+          source,
+          at,
+          cvFileId,
+          ...(approval && source === 'merge' ? { approvedBy: approval.by } : {}),
+        };
+    }
     return out;
   }
 

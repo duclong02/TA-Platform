@@ -9,6 +9,6 @@ import { TalentsWriteService } from './talents-write.service.js';
 @Module({
   controllers: [TalentsController, CvFilesController],
   providers: [TalentsReadService, TalentsWriteService, DuplicateService, CvFilesService],
-  exports: [TalentsReadService, DuplicateService],
+  exports: [TalentsReadService, TalentsWriteService, DuplicateService],
 })
 export class TalentsModule {}
