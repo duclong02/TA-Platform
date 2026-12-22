@@ -418,6 +418,40 @@ export const parseItem = (
   ...over,
 });
 
+/** Synthetic review queue / failed list rows (INT-007.1, INT-008.1), newest first. */
+export const FAILED_ITEM_ID = 'a4000000-0000-4000-8000-000000000004';
+/** The signed link of the default getCvFileLink mock. */
+export const CV_LINK_URL = 'https://storage.example.test/cv/synthetic.pdf?sig=synthetic';
+
+export const parseSummary = (
+  over: Partial<ResponseBody<'listParseItems', 200>['items'][number]> = {},
+): ResponseBody<'listParseItems', 200>['items'][number] => ({
+  id: PARSE_ITEM_ID,
+  status: 'PARSED',
+  draftFullName: 'Phạm Văn Mẫu',
+  reasons: [],
+  hasPossibleDuplicates: false,
+  pagesRead: 2,
+  totalPages: 2,
+  uploadedBy: { id: users.recruiter.id, displayName: users.recruiter.displayName },
+  createdAt: '2027-01-15T03:00:00Z',
+  version: 1,
+  ...over,
+});
+
+export const failedReasons = [
+  {
+    code: 'CONTACT_MISSING' as const,
+    message_vi: 'Không tìm thấy số điện thoại hoặc email (mẫu).',
+    message_en: 'No phone or email found (sample).',
+  },
+  {
+    code: 'NAME_MISSING' as const,
+    message_vi: 'Không tìm thấy họ tên (mẫu).',
+    message_en: 'No name found (sample).',
+  },
+];
+
 export const unavailableResponse = (retryAfter = '60') =>
   HttpResponse.json(fixtures.unavailable, { status: 503, headers: { 'Retry-After': retryAfter } });
 
@@ -734,5 +768,48 @@ export const handlers = [
   ),
   http.get(api('/parse-items/:parseItemId'), () =>
     HttpResponse.json<ResponseBody<'getParseItem', 200>>(parseItem()),
+  ),
+  http.get(api('/parse-items'), ({ request }) => {
+    const status = new URL(request.url).searchParams.get('status');
+    const items =
+      status === 'FAILED'
+        ? [
+            parseSummary({
+              id: FAILED_ITEM_ID,
+              status: 'FAILED',
+              draftFullName: null,
+              reasons: failedReasons,
+            }),
+          ]
+        : [
+            parseSummary({ hasPossibleDuplicates: true }),
+            parseSummary({
+              id: 'a5000000-0000-4000-8000-000000000005',
+              draftFullName: 'Lê Thị Mẫu',
+              createdAt: '2027-01-14T03:00:00Z',
+            }),
+          ];
+    return HttpResponse.json<ResponseBody<'listParseItems', 200>>({
+      items,
+      page: 1,
+      pageSize: 50,
+      total: items.length,
+    });
+  }),
+  http.post(api('/parse-items/:parseItemId/approve'), ({ params }) =>
+    HttpResponse.json<ResponseBody<'approveParseItem', 200>>({
+      parseItemId: String(params.parseItemId),
+      status: 'APPROVED',
+      talentId: '1a2b3c4d-0009-4a00-8000-000000000009',
+      merged: false,
+    }),
+  ),
+  http.post(api('/parse-items/:parseItemId/resolve-manually'), ({ params }) =>
+    HttpResponse.json<ResponseBody<'resolveParseItemManually', 200>>({
+      parseItemId: String(params.parseItemId),
+      status: 'RESOLVED_MANUALLY',
+      talentId: '1a2b3c4d-0009-4a00-8000-000000000009',
+      merged: false,
+    }),
   ),
 ];

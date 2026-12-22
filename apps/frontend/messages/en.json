@@ -11,7 +11,9 @@
     "talents": "{talents}",
     "positions": "Positions",
     "lists": "Status & channel lists",
-    "upload": "Upload CV"
+    "upload": "Upload CV",
+    "review": "Review queue",
+    "failed": "Failed CVs"
   },
   "header": {
     "signOut": "Sign out",
@@ -404,6 +406,53 @@
       "remove": "Remove page {page}",
       "done": "Done",
       "cancel": "Cancel"
+    }
+  },
+  "parseItems": {
+    "reviewTitle": "Drafts waiting for review",
+    "reviewIntro": "CVs that were read, newest first. Open a draft to check and approve it.",
+    "failedTitle": "CVs that could not be read",
+    "failedIntro": "Newest first. Open an item to see the file and enter the details by hand.",
+    "name": "Name (draft)",
+    "noName": "(no name)",
+    "reasons": "Reasons",
+    "uploadedAt": "Uploaded at",
+    "uploadedBy": "Uploaded by",
+    "duplicates": "Duplicates",
+    "possibleDuplicates": "Possible duplicates",
+    "reviewEmpty": "No drafts are waiting for review.",
+    "failedEmpty": "No failed CVs.",
+    "total": "{total} items",
+    "pagination": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page} of {pages}",
+    "reviewItemTitle": "Review a draft",
+    "failedItemTitle": "Enter a failed CV by hand",
+    "fileLabel": "CV file",
+    "previewTitle": "CV preview",
+    "previewUnavailable": "This file cannot be previewed.",
+    "notFound": "The link does not point to an item.",
+    "approve": "Approve",
+    "save": "Save {talentLower}",
+    "backToQueue": "Back to the review queue",
+    "backToFailed": "Back to the failed list",
+    "approved": "Approved; the {talentLower} was created.",
+    "resolved": "The {talentLower} was saved.",
+    "merged": "Merged into the existing {talentLower}.",
+    "openTalent": "Open the {talentLower}",
+    "approvedBy": "Already approved by {user}.",
+    "approvedByOther": "Already approved by someone else.",
+    "resolvedBy": "Already resolved by {user}.",
+    "resolvedByOther": "Already resolved by someone else.",
+    "partialOne": "Only page 1 was read; check the rest by hand.",
+    "partialMany": "Only pages 1–{pages} were read; check the rest by hand.",
+    "closed": {
+      "PROCESSING": "This CV is still being processed.",
+      "PARSED": "This item is in the review queue.",
+      "FAILED": "This item is in the failed list.",
+      "APPROVED": "This draft was already approved.",
+      "RESOLVED_MANUALLY": "This item was already entered by hand."
     }
   }
 }

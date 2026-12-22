@@ -11,7 +11,9 @@
     "talents": "{talents}",
     "positions": "Vị trí",
     "lists": "Danh mục trạng thái và kênh",
-    "upload": "Tải CV lên"
+    "upload": "Tải CV lên",
+    "review": "Chờ duyệt",
+    "failed": "CV lỗi"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -404,6 +406,53 @@
       "remove": "Xóa trang {page}",
       "done": "Hoàn tất",
       "cancel": "Hủy"
+    }
+  },
+  "parseItems": {
+    "reviewTitle": "Bản nháp chờ duyệt",
+    "reviewIntro": "CV đã đọc xong, mới nhất ở trên. Mở một bản nháp để kiểm tra và duyệt.",
+    "failedTitle": "CV không đọc được",
+    "failedIntro": "Mới nhất ở trên. Mở một mục để xem tệp và nhập thông tin bằng tay.",
+    "name": "Họ và tên (bản nháp)",
+    "noName": "(chưa có tên)",
+    "reasons": "Lý do",
+    "uploadedAt": "Thời điểm tải lên",
+    "uploadedBy": "Người tải lên",
+    "duplicates": "Trùng lặp",
+    "possibleDuplicates": "Có thể trùng",
+    "reviewEmpty": "Không có bản nháp nào chờ duyệt.",
+    "failedEmpty": "Không có CV lỗi nào.",
+    "total": "{total} mục",
+    "pagination": "Phân trang",
+    "previous": "Trang trước",
+    "next": "Trang kế tiếp",
+    "pageOf": "Trang {page} trên {pages}",
+    "reviewItemTitle": "Duyệt bản nháp",
+    "failedItemTitle": "Nhập tay CV lỗi",
+    "fileLabel": "Tệp CV",
+    "previewTitle": "Bản xem trước CV",
+    "previewUnavailable": "Không thể xem trước tệp này.",
+    "notFound": "Liên kết không trỏ tới mục nào.",
+    "approve": "Duyệt",
+    "save": "Lưu {talentLower}",
+    "backToQueue": "Quay lại danh sách chờ duyệt",
+    "backToFailed": "Quay lại danh sách CV lỗi",
+    "approved": "Đã duyệt và tạo hồ sơ {talentLower}.",
+    "resolved": "Đã lưu hồ sơ {talentLower}.",
+    "merged": "Đã gộp vào {talentLower} có sẵn.",
+    "openTalent": "Mở hồ sơ {talentLower}",
+    "approvedBy": "Bản nháp này đã được {user} duyệt trước.",
+    "approvedByOther": "Bản nháp này đã được người khác duyệt trước.",
+    "resolvedBy": "Mục này đã được {user} xử lý trước.",
+    "resolvedByOther": "Mục này đã được người khác xử lý trước.",
+    "partialOne": "Chỉ đọc được trang 1; hãy kiểm tra phần còn lại bằng tay.",
+    "partialMany": "Chỉ đọc được các trang 1–{pages}; hãy kiểm tra phần còn lại bằng tay.",
+    "closed": {
+      "PROCESSING": "CV này vẫn đang được xử lý.",
+      "PARSED": "Mục này đang ở danh sách chờ duyệt.",
+      "FAILED": "Mục này đang ở danh sách CV lỗi.",
+      "APPROVED": "Bản nháp này đã được duyệt.",
+      "RESOLVED_MANUALLY": "Mục này đã được nhập tay."
     }
   }
 }

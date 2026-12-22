@@ -14,8 +14,12 @@ export const TALENT_NEW_PATH = '/talents/new';
 export const TALENT_VIEW_PATH = '/talents/view';
 /** FE-020: upload a CV or take photos (T-040), every signed-in user. */
 export const UPLOAD_PATH = '/upload';
+/** FE-021 AC1: the review queue of PARSED drafts (T-046). */
+export const REVIEW_PATH = '/review';
 /** FE-021: one parsed draft in the review queue, `?id=<parse item id>` (ADR-0003; page in T-045). */
 export const REVIEW_ITEM_PATH = '/review/item';
+/** FE-022 AC1: the failed list (T-047). */
+export const FAILED_PATH = '/failed';
 /** FE-022: one FAILED item, `?id=<parse item id>` (page in T-046). */
 export const FAILED_ITEM_PATH = '/failed/item';
 /** FE-003: Admin-only user management (BR-002). */
