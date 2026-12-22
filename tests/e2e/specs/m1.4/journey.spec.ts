@@ -89,7 +89,7 @@ test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT
     const failedId = await uploadInUi(page, flowStep, up, {
       name: 'encrypted.pdf',
       mimeType: 'application/pdf',
-      buffer: uniquePdf(await generatedEdge('encrypted-password.pdf'), tag),
+      buffer: uniquePdf(await generatedEdge('encrypted-password.pdf'), `journey-${tag}`),
     });
     await flowStep('INT-006.5f', async () => {
       await expect(up.status).toHaveAttribute('data-status', 'FAILED');

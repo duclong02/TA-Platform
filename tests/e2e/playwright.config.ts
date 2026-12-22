@@ -6,7 +6,7 @@
 // WebKit, third-party cookies blocked: WebKit's default cookie policy, which Playwright exposes no
 // option to loosen, plus the per-test origin guard in src/fixtures.ts).
 // Browsers: Playwright's own builds when installed. When the bundled Chromium is missing, the
-// Chromium projects use the system Chrome (E2E_CHROME_PATH, default /usr/bin/google-chrome).
+// Chromium projects use Playwright's browser, else its headless shell (E2E_HEADLESS_SHELL), else the system Chrome (E2E_CHROME_PATH).
 // When WebKit is missing, mobile-safari is NOT RUN (left out with a warning), never faked; set
 // E2E_REQUIRE_WEBKIT=1 (CI nightly) to keep it in and fail instead.
 //
@@ -58,9 +58,15 @@ const filters = {
 };
 
 const SYSTEM_CHROME = process.env.E2E_CHROME_PATH ?? '/usr/bin/google-chrome';
+// Playwright's headless shell has no built-in PDF viewer; full Chrome's viewer keeps
+// PDF frames loading forever, so networkidle never arrives on pages with a CV preview.
+const HEADLESS_SHELL = process.env.E2E_HEADLESS_SHELL ?? '/opt/pw-browsers/chromium_headless_shell';
 
 function chromiumLaunch(): { executablePath?: string } {
   if (existsSync(chromium.executablePath())) return {};
+  if (process.env.E2E_CHROME_PATH && existsSync(SYSTEM_CHROME))
+    return { executablePath: SYSTEM_CHROME };
+  if (existsSync(HEADLESS_SHELL)) return { executablePath: HEADLESS_SHELL };
   if (existsSync(SYSTEM_CHROME)) return { executablePath: SYSTEM_CHROME };
   return {}; // Playwright reports the missing browser itself
 }

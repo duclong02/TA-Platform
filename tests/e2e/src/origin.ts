@@ -6,7 +6,7 @@ export interface OriginViolation {
   reason: 'foreign-origin' | 'cookie-to-foreign-origin';
 }
 
-const IGNORED_SCHEMES = /^(data|blob|about|chrome-extension):/;
+const IGNORED_SCHEMES = /^(data|blob|about|chrome|chrome-extension):/;
 
 /**
  * A request is fine when it goes to the app origin, or to a declared storage origin (signed URLs)

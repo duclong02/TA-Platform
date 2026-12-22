@@ -26,6 +26,7 @@ export default tseslint.config(
       'contracts/generated/**',
       'apps/backend/src/generated/**',
       '**/next-env.d.ts',
+      '**/.wrangler/**',
     ],
   },
   js.configs.recommended,
