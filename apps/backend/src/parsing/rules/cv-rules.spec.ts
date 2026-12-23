@@ -236,6 +236,30 @@ describe('details', () => {
   });
 });
 
+describe('phone label alone on its line (TC-057)', () => {
+  // A narrow sidebar wraps "Điện thoại: <number>", and in reading order the main column's heading
+  // can land above it, so the number is no longer in the contact block.
+  const phones = (text: string) =>
+    (applyRules([page(text)], PROVINCES, TODAY).draft.contacts ?? [])
+      .filter((c) => c.type === 'phone')
+      .map((c) => c.value);
+  const cv = (...lines: string[]) =>
+    ['Nguyễn Thị Thử', 'Liên hệ', '', 'Giới thiệu bản thân', '', ...lines].join('\n');
+
+  it.each([
+    ['+84320000020', ['+84320000020']],
+    ['0320 000 020', ['+84320000020']],
+    ['0320.000.020 / 0900 000 001', ['+84320000020', '+84900000001']],
+  ])('takes the number from the next line: %s', (line, expected) => {
+    expect(phones(cv('Điện thoại:', line, 'Email:', 'thu@example.test'))).toEqual(expected);
+  });
+
+  it('takes nothing from a next line that is not only a number', () => {
+    expect(phones(cv('Điện thoại:', 'Tuyển 0320 000 020 lượt trong năm'))).toEqual([]);
+    expect(phones(cv('Điện thoại:', 'Email:', '0320 000 020'))).toEqual([]);
+  });
+});
+
 describe('TC-065 outcome reasons', () => {
   const rules = (t: string) => contentReasons(applyRules([page(t)], PROVINCES, TODAY).draft);
   it('(a) no phone, no email → CONTACT_MISSING; (b) no name → NAME_MISSING; (c) both', () => {
