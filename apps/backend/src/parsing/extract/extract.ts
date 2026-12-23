@@ -1,7 +1,8 @@
 // extractText (T-037; ADR-0009 round 2, ADR-0011, Q-052, Q-056; BE-031, BE-032):
 // 1. page count first (pdfinfo): more than PDF_MAX_PAGES → FILE_TOO_LONG before any other work;
-// 2. bomb checks from headers only: each page rasterised at 200 dpi, and every embedded image,
-//    at most PAGE_MAX_MEGAPIXELS → else FILE_UNREADABLE;
+// 2. bomb checks from headers only: each page rasterised at 200 dpi, and every embedded image
+//    (as declared in the file and as pdfimages lists it), at most PAGE_MAX_MEGAPIXELS → else
+//    FILE_UNREADABLE;
 // 3. the text layer of each page (reading order);
 // 4. pages without a text layer are OCR'd at 200 dpi, retried at 300 dpi when the page's mean
 //    confidence is below 60 and the budget allows; within budget = min(30 s + 6 s × pages, 110 s)
@@ -17,6 +18,7 @@ import {
   type ParseContext,
 } from '../cv-parser.js';
 import { withPrivateDir } from '../isolation/spawn-isolated.js';
+import { largestDeclaredImagePixels } from './image-headers.js';
 import { TesseractOcr, type PageOcr, type PageOcrResult } from './ocr.js';
 import { largestImagePixels, pageSizes, pageTexts, pdfInfo } from './pdf-tools.js';
 import { RETRY_CONFIDENCE, meanConfidence, ocrTooPoor, readableWords } from './quality.js';
@@ -74,7 +76,11 @@ export async function extractText(
     const sizes = await pageSizes(dir, pdf, total);
     if (sizes.some((s) => megapixelsAt(s, OCR_DPI) > ctx.pageMaxMegapixels))
       throw new FileUnreadableError('bomb', total);
-    if ((await largestImagePixels(dir, pdf)) > ctx.pageMaxMegapixels * 1e6)
+    const maxPixels = ctx.pageMaxMegapixels * 1e6;
+    if (
+      largestDeclaredImagePixels(pdfBytes) > maxPixels ||
+      (await largestImagePixels(dir, pdf)) > maxPixels
+    )
       throw new FileUnreadableError('bomb', total);
 
     const texts = await pageTexts(dir, pdf, total);
