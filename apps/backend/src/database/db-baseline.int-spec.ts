@@ -134,9 +134,15 @@ describe('audit_log is append-only in the database (BE-040 AC1, TC-094)', () => 
 });
 
 describe('db_write_marker (ADR-0012 round 2)', () => {
+  // Microseconds since the epoch: every digit Postgres holds (a JS Date stops at milliseconds).
   const marker = async () =>
-    (await q(`SELECT last_write_at FROM db_write_marker WHERE id = 1`)).rows[0]
-      .last_write_at as Date;
+    BigInt(
+      (
+        await q(
+          `SELECT (extract(epoch FROM last_write_at) * 1000000)::bigint::text AS us FROM db_write_marker WHERE id = 1`,
+        )
+      ).rows[0].us as string,
+    );
 
   it('has exactly one row and refuses a second', async () => {
     expect((await q(`SELECT count(*)::int AS n FROM db_write_marker`)).rows[0].n).toBe(1);
@@ -147,19 +153,36 @@ describe('db_write_marker (ADR-0012 round 2)', () => {
     const t0 = await marker();
     const id = await insertUser('marker.user@example.test');
     const t1 = await marker();
-    expect(t1.getTime()).toBeGreaterThan(t0.getTime());
+    expect(t1).toBeGreaterThan(t0);
     await q(`UPDATE users SET display_name = 'Tên Mới' WHERE id = $1`, [id]);
     const t2 = await marker();
-    expect(t2.getTime()).toBeGreaterThan(t1.getTime());
+    expect(t2).toBeGreaterThan(t1);
     await q(`DELETE FROM users WHERE id = $1`, [id]);
-    expect((await marker()).getTime()).toBeGreaterThan(t2.getTime());
+    expect(await marker()).toBeGreaterThan(t2);
+  });
+
+  // The column keeps milliseconds, so two writes within one millisecond (or a clock stepped back)
+  // would repeat a value and the backup job would see "nothing changed". A marker set ahead of the
+  // clock makes that case deterministic.
+  it('moves forward on every write, even when the clock has not passed the stored value', async () => {
+    await q(`UPDATE db_write_marker SET last_write_at = now() + interval '1 hour' WHERE id = 1`);
+    try {
+      const t0 = await marker();
+      const id = await insertUser('marker.ahead@example.test');
+      const t1 = await marker();
+      expect(t1).toBeGreaterThan(t0);
+      await q(`DELETE FROM users WHERE id = $1`, [id]);
+      expect(await marker()).toBeGreaterThan(t1);
+    } finally {
+      await q(`UPDATE db_write_marker SET last_write_at = clock_timestamp() WHERE id = 1`);
+    }
   });
 
   it('is not bumped by reads or by writes to non-business tables', async () => {
     const t0 = await marker();
     await q(`SELECT count(*) FROM users`);
     await q(`INSERT INTO rate_limit_events (kind, key_hash) VALUES ('ip', '\\x00')`);
-    expect((await marker()).getTime()).toBe(t0.getTime());
+    expect(await marker()).toBe(t0);
   });
 });
 
