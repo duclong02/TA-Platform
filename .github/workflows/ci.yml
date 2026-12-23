@@ -172,6 +172,15 @@ jobs:
           pnpm exec prisma migrate deploy
           # Exit 2 = the migrated database and schema.prisma differ: a migration is missing or edited.
           pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: CV tools for integration and E2E tests (Tesseract vie+eng, LibreOffice Writer, poppler, ImageMagick)
+        # Production gets these from the backend image (T-036); the runner needs them for the real-tool tests.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+            libreoffice-writer-nogui poppler-utils imagemagick fonts-dejavu-core
+          tesseract --list-langs | grep -qx vie
+          soffice --version
       - name: Backend integration tests (Postgres 17, prisma migrate deploy)
         if: env.BACKEND_CHANGED == 'true'
         run: pnpm --filter @tahub/backend test:int

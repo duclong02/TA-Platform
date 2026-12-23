@@ -95,6 +95,15 @@ jobs:
         run: node scripts/gitleaks.mjs git --redact --no-banner --verbose
       - name: Dependency audit (TC-112)
         run: pnpm scan:deps
+      - name: CV tools for integration and E2E tests (Tesseract vie+eng, LibreOffice Writer, poppler, ImageMagick)
+        # Production gets these from the backend image (T-036); the runner needs them for the real-tool tests.
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+            libreoffice-writer-nogui poppler-utils imagemagick fonts-dejavu-core
+          tesseract --list-langs | grep -qx vie
+          soffice --version
       - name: Backend integration tests incl. security specs (Postgres 17, prisma migrate deploy)
         run: pnpm --filter @tahub/backend test:int
       - name: Frontend static export build
