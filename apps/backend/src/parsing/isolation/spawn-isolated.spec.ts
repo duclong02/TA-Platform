@@ -1,7 +1,9 @@
 // TC-147 (unit part, ADR-0011 round 3, R2-04 d): every child gets exactly the allow-listed
 // environment, none of the parent's decoys or canary values, its own private cwd and process
 // group, stdin closed, only the standard descriptors, and its limits; a timeout kills the group.
-import { existsSync, readFileSync } from 'node:fs';
+import { spawn, type StdioOptions } from 'node:child_process';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   CHILD_ENV_KEYS,
   CHILD_PATH,
@@ -83,6 +85,63 @@ describe('spawnIsolated (TC-147 unit part)', () => {
       expect(get('ULIMIT_N')).toBe('64');
       expect(get('CMDLINE')).not.toMatch(/CANARY/);
     });
+  });
+
+  // The first CI run (ubuntu runner) failed the test above: its Node parent had extra descriptors
+  // open WITHOUT close-on-exec (FDS listed 142 145), and the child inherited them. Node's own fds are
+  // close-on-exec, so this reproduces the runner: a parent process that holds non-close-on-exec fds
+  // (passed to it as extra stdio, at low and high numbers) calls spawnIsolated(); the child must
+  // still see only 0, 1, 2 (and the shell's own fd for `ls`).
+  it('a child inherits none of the parent descriptors that lack close-on-exec', async () => {
+    const leak = openSync(fileURLToPath(import.meta.url), 'r');
+    try {
+      const stdio: StdioOptions = [
+        'ignore',
+        'pipe',
+        'pipe',
+        leak,
+        leak,
+        ...Array<'ignore'>(37).fill('ignore'),
+        leak,
+      ];
+      const helper = [
+        "import { readdirSync } from 'node:fs';",
+        'const m = await import(process.argv[1]);',
+        "const parent = readdirSync('/proc/self/fd').map(Number);",
+        'const child = await m.withPrivateDir((dir) =>',
+        "  m.spawnIsolated('sh', ['-c', 'ls /proc/$$/fd'], { dir, timeoutMs: 10000, limits: { nofile: 64 } }));",
+        'const fds = child.stdout.toString().trim().split(/\\s+/).map(Number);',
+        'process.stdout.write(JSON.stringify({ parent, code: child.code, fds }));',
+      ].join('\n');
+      const out = await new Promise<string>((resolve, reject) => {
+        const p = spawn(
+          process.execPath,
+          [
+            '--experimental-transform-types',
+            '--no-warnings',
+            '--input-type=module',
+            '-e',
+            helper,
+            fileURLToPath(new URL('./spawn-isolated.ts', import.meta.url)),
+          ],
+          { stdio },
+        );
+        let o = '';
+        let e = '';
+        p.stdout?.on('data', (d: Buffer) => (o += d.toString()));
+        p.stderr?.on('data', (d: Buffer) => (e += d.toString()));
+        p.on('error', reject);
+        p.on('close', (code) => (code === 0 ? resolve(o) : reject(new Error(e))));
+      });
+      const r = JSON.parse(out) as { parent: number[]; code: number; fds: number[] };
+      // Precondition: the parent really holds the leaked descriptors (3, 4 and 42).
+      expect(r.parent).toEqual(expect.arrayContaining([3, 4, 42]));
+      expect(r.code).toBe(0);
+      expect(r.fds.filter((f) => f > 3)).toEqual([]);
+      expect(r.fds.filter((f) => f <= 2).sort()).toEqual([0, 1, 2]);
+    } finally {
+      closeSync(leak);
+    }
   });
 
   it('the private dir is removed afterwards', async () => {

@@ -3,7 +3,9 @@
 // - gets an EMPTY environment plus the allow-list CHILD_ENV_KEYS (no secret can be inherited: the
 //   parent's secrets are in a mounted file, never in its environment, ADR-0012 round 3);
 // - runs in its own private temp dir (cwd, HOME, TMPDIR), as the leader of its own process group,
-//   with stdin closed and no inherited descriptors beyond stdout/stderr (Node closes the rest);
+//   with stdin closed and no inherited descriptor beyond 0, 1 and 2: Node marks its own fds
+//   close-on-exec, but a parent can hold others without it (the CI runner did: fds 142 and 145
+//   reached the child), so every child starts through FD_CLOSER, which closes all fds >= 3;
 // - runs under `prlimit` (address space, CPU seconds, open files, file size) and a wall-clock
 //   timeout; on timeout the whole process group gets SIGKILL. Optionally an RSS watchdog (ADR-0011
 //   round 3 fallback) kills the group above a resident-memory limit;
@@ -106,6 +108,27 @@ export async function withPrivateDir<T>(fn: (dir: string) => Promise<T>): Promis
   }
 }
 
+/**
+ * The closer every child is exec'd through (fixes the descriptor leak seen on the first CI run).
+ * `/bin/bash -c FD_CLOSER tahub-isolate KEY=VALUE… prlimit <limits> -- tool args…`:
+ * 1. closes every descriptor >= 3 listed in /proc/self/fd (bash, because dash cannot close fds
+ *    above 9; Node has no fcntl and util-linux in Debian bookworm has no close_range tool). Without
+ *    /proc it fails closed (exit 126, reported as ToolStartError);
+ * 2. execs `/usr/bin/env -i KEY=VALUE…`, so the tool gets exactly the allow-list (env -i also drops
+ *    the PWD/SHLVL/_ that bash itself would export), and env execs prlimit, which execs the tool.
+ * The pid (and so the process group, the RSS watchdog and the kill) stays the same through every
+ * exec. /bin/bash and /usr/bin/env are Essential packages in Debian (node:24-bookworm-slim, ADR-0011)
+ * and present on Ubuntu runners.
+ */
+export const FD_CLOSER = [
+  'shopt -s nullglob execfail',
+  '[[ -d /proc/self/fd ]] || { echo "tahub-isolate: failed to execute: no /proc/self/fd" >&2; exit 126; }',
+  'for p in /proc/self/fd/*; do n=${p##*/}; if (( n > 2 )); then { eval "exec $n>&-"; } 2>/dev/null; fi; done',
+  'exec /usr/bin/env -i "$@"',
+  'echo "tahub-isolate: failed to execute /usr/bin/env" >&2',
+  'exit 127',
+].join('\n');
+
 function prlimitArgs(l: ChildLimits): string[] {
   const out: string[] = [];
   if (l.asBytes !== undefined) out.push(`--as=${l.asBytes}`);
@@ -155,12 +178,18 @@ export function spawnIsolated(
 ): Promise<IsolatedResult> {
   const maxOut = o.maxOutputBytes ?? 32 * 1024 * 1024;
   return new Promise((resolve, reject) => {
-    const child = spawn('prlimit', [...prlimitArgs(o.limits), '--', tool, ...args], {
-      cwd: o.dir,
-      env: childEnv(o.dir),
-      detached: true, // own session and process group
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const envPairs = Object.entries(childEnv(o.dir)).map(([k, v]) => `${k}=${v}`);
+    const argv = [...envPairs, 'prlimit', ...prlimitArgs(o.limits), '--', tool, ...args];
+    const child = spawn(
+      '/bin/bash',
+      ['--norc', '--noprofile', '-c', FD_CLOSER, 'tahub-isolate', ...argv],
+      {
+        cwd: o.dir,
+        env: {}, // the closer itself needs nothing; the allow-list is set by env -i above
+        detached: true, // own session and process group
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     const out: Buffer[] = [];
     let outLen = 0;
     let truncated = false;
@@ -208,8 +237,12 @@ export function spawnIsolated(
       clearTimeout(timer);
       if (watchdog) clearInterval(watchdog);
       killGroup(child.pid); // stray grandchildren (soffice.bin, …)
-      // prlimit says "failed to execute" (exit 126/127) when the tool is missing or not runnable.
-      if (code !== 0 && /^prlimit: failed to execute/m.test(err)) {
+      // prlimit says "failed to execute" (exit 126/127) when the tool is missing or not runnable;
+      // env or the closer say so when prlimit or /usr/bin/env or /proc is missing.
+      if (
+        (code === 126 || code === 127) &&
+        /^(prlimit: failed to execute|env: |tahub-isolate: failed to execute)/m.test(err)
+      ) {
         reject(new ToolStartError(tool));
         return;
       }
