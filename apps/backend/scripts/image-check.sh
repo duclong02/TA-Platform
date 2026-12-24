@@ -13,9 +13,9 @@ set -euo pipefail
 IMAGE="${TAHUB_BACKEND_IMAGE:-tahub-backend:local}"
 ADMIN_URL="${INT_DATABASE_ADMIN_URL:-postgresql://tahub:tahub@127.0.0.1:5432/postgres}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-# Containers that mount host files run as the calling user (never root) so they can write there.
-RUN_AS="$(id -u):$(id -g)"
-[ "$(id -u)" != 0 ] || RUN_AS=1000:1000
+# Every container runs as the image's own USER, as production does. Do not pass --user: a uid with
+# no passwd entry (a CI runner's) breaks LibreOffice ("User installation could not be completed").
+# The mounted repository only has to be readable; the tests write under the container's /tmp.
 
 die() {
   echo "image-check: $*" >&2
@@ -112,8 +112,8 @@ mode_test() {
   # Console only: the default JUnit report would overwrite the full run's evidence file. jest takes
   # every word after --reporters as a reporter, so it goes LAST.
   local quiet=(--reporters=default)
-  local run=(docker run --rm --network host --user "$RUN_AS" -v "$ROOT:/workspace" -w /workspace/apps/backend
-    -e HOME=/tmp -e NODE_ENV=test -e PHOTO_TOOLS=vips -e INT_MIGRATOR=sql -e "INT_DATABASE_ADMIN_URL=$ADMIN_URL" "$IMAGE")
+  local run=(docker run --rm --network host -v "$ROOT:/workspace:ro" -w /workspace/apps/backend
+    -e NODE_ENV=test -e PHOTO_TOOLS=vips -e INT_MIGRATOR=sql -e "INT_DATABASE_ADMIN_URL=$ADMIN_URL" "$IMAGE")
   [ -d "$ROOT/apps/backend/src/generated/prisma" ] || die "run: pnpm --filter @tahub/backend prisma:generate"
   # TC-147 (unit part) and the sampler: how children are started and measured, on this image.
   "${run[@]}" "${jest[@]}" isolation/spawn-isolated tools/measure "${quiet[@]}"
@@ -123,13 +123,17 @@ mode_test() {
     uploads/upload-to-result files/cv-rendition "${quiet[@]}"
 }
 
+MEASURE=tahub-measure
+
 mode_measure() {
   local out="${1:?usage: image-check.sh measure <out dir>}"
   mkdir -p "$out"
-  out="$(cd "$out" && pwd)"
-  [ "$(id -u)" != 0 ] || chown "$RUN_AS" "$out"
-  docker run --rm --network none --user "$RUN_AS" -e HOME=/tmp -v "$out:/out" "$IMAGE" \
-    node dist/tools/measure-children.js --out /out/measure-children.json
+  trap 'docker rm -f "$MEASURE" >/dev/null 2>&1 || true' EXIT
+  docker rm -f "$MEASURE" >/dev/null 2>&1 || true
+  # Written inside the container and copied out, so the host directory's owner does not matter.
+  docker run --name "$MEASURE" --network none "$IMAGE" \
+    node dist/tools/measure-children.js --out /tmp/measure-children.json
+  docker cp "$MEASURE:/tmp/measure-children.json" "$out/measure-children.json"
 }
 
 case "${1:-}" in
