@@ -28,7 +28,14 @@ export interface BootOptions {
 }
 
 export async function boot(opts: BootOptions = {}): Promise<Booted> {
-  const config = loadConfig({ APP_ENV: 'ci', LOG_LEVEL: 'debug', ...opts.env });
+  // PHOTO_TOOLS=vips runs the same suites on the image's tools (scripts/image-check.sh test).
+  const tools = process.env.PHOTO_TOOLS;
+  const config = loadConfig({
+    APP_ENV: 'ci',
+    LOG_LEVEL: 'debug',
+    ...(tools ? { PHOTO_TOOLS: tools } : {}),
+    ...opts.env,
+  });
   const logs: string[] = [];
   const secrets: AppSecrets = {
     proxyAuthKeys: [PROXY_KEY],

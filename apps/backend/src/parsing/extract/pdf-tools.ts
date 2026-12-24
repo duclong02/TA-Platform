@@ -87,6 +87,23 @@ export async function pageTexts(dir: string, pdf: string, pages: number): Promis
   return Array.from({ length: pages }, (_, i) => (parts[i] ?? '').normalize('NFC'));
 }
 
+/** `pdftoppm <args>`: one page as an 8-bit grey PNG at `dpi`, written to `<base>.png`. */
+export function pdftoppmArgs(pdf: string, page: number, dpi: number, base: string): string[] {
+  return [
+    '-r',
+    String(dpi),
+    '-gray',
+    '-png',
+    '-singlefile',
+    '-f',
+    String(page),
+    '-l',
+    String(page),
+    pdf,
+    base,
+  ];
+}
+
 /** One page as an 8-bit grey PNG at `dpi`; returns its path inside `dir`. */
 export async function renderPage(
   dir: string,
@@ -96,23 +113,11 @@ export async function renderPage(
   timeoutMs: number,
 ): Promise<string | { stoppedBy: 'timeout' }> {
   const base = join(dir, `p${page}-${dpi}`);
-  const r = await spawnIsolated(
-    'pdftoppm',
-    [
-      '-r',
-      String(dpi),
-      '-gray',
-      '-png',
-      '-singlefile',
-      '-f',
-      String(page),
-      '-l',
-      String(page),
-      pdf,
-      base,
-    ],
-    { dir, limits: PDFTOPPM.limits, timeoutMs: Math.min(PDFTOPPM.timeoutMs, timeoutMs) },
-  );
+  const r = await spawnIsolated('pdftoppm', pdftoppmArgs(pdf, page, dpi, base), {
+    dir,
+    limits: PDFTOPPM.limits,
+    timeoutMs: Math.min(PDFTOPPM.timeoutMs, timeoutMs),
+  });
   if (r.timedOut && timeoutMs < PDFTOPPM.timeoutMs) return { stoppedBy: 'timeout' };
   if (failureKind(r) !== null) throw unreadable(r);
   try {

@@ -181,12 +181,10 @@ describe('spawnIsolated (TC-147 unit part)', () => {
         limits: { cpuSeconds: 1 },
       });
       expect(failureKind(cpu)).toBe('limit_time');
+      // node, not python3: the backend image has no Python.
       const mem = await spawnIsolated(
-        'python3',
-        [
-          '-c',
-          'import time\nx = bytearray(400 * 1024 * 1024)\nfor i in range(0, len(x), 4096): x[i] = 1\ntime.sleep(5)',
-        ],
+        process.execPath,
+        ['-e', 'const x = Buffer.alloc(400 * 1024 * 1024, 1); setTimeout(() => x[0], 5000)'],
         { dir, timeoutMs: 15_000, limits: {}, rssLimitBytes: 100 * 1024 * 1024 },
       );
       expect(mem.memoryKilled).toBe(true);
