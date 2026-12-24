@@ -212,6 +212,30 @@ describe('TC-073 / TC-123 API path: pixel cap from the header, before any decode
     });
   });
 
+  // Only the vips tools have loaders to block, so this runs inside the backend image (T-036).
+  (USE_VIPS ? it : it.skip)(
+    'decodes JPEG, PNG and real HEIC, and refuses a format libvips marks untrusted',
+    async () => {
+      const d = mkdtempSync(join(scratch, 'fmt-'));
+      const options = { longSide: 3508, quality: 80 };
+      const source = join(ph, 'cv-0000-photo-o1.jpg');
+      writeFileSync(
+        join(d, 'in.heic'),
+        Buffer.from(readFileSync('scripts/heic-sample.b64', 'utf8'), 'base64'),
+      );
+      spawnSync('vips', ['copy', source, join(d, 'in.png')]);
+      spawnSync('vips', ['copy', source, join(d, 'in.ppm')]);
+      for (const name of [source, join(d, 'in.png'), join(d, 'in.heic')]) {
+        await tools.thumbnail(d, name, join(d, 'out.jpg'), options, 20_000);
+        expect((await readHeader(d, join(d, 'out.jpg'))).width).toBeGreaterThan(0);
+      }
+      await expect(
+        tools.thumbnail(d, join(d, 'in.ppm'), join(d, 'ppm.jpg'), options, 20_000),
+      ).rejects.toMatchObject({ kind: 'unreadable' });
+    },
+    60_000,
+  );
+
   it('a valid 40 MP photo is decoded under the memory limit', async () => {
     expect((await svc().combine([png('image-40MP.png')])).pages).toBe(1);
   }, 60_000);

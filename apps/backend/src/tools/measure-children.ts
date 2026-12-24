@@ -25,6 +25,7 @@ import {
 import { pdfFromJpegs } from '../uploads/combine/jpeg-pdf.js';
 import {
   COMBINE_LIMITS,
+  COMBINE_RSS_BYTES,
   HEADER_LIMITS,
   HEADER_RSS_BYTES,
   headerArgs,
@@ -42,10 +43,10 @@ const TIMEOUT_MS = 120_000;
 
 type ChildName = 'header (node)' | 'vips' | 'soffice' | 'pdftoppm' | 'tesseract';
 
-/** The production memory limit of each child: `--as` (virtual) or, for the header, the RSS watchdog. */
+/** The production memory limit of each child: `--as` (virtual) or the RSS watchdog. */
 const MEMORY_LIMIT: Record<ChildName, { kind: 'as' | 'rss'; bytes: number }> = {
   'header (node)': { kind: 'rss', bytes: HEADER_RSS_BYTES },
-  vips: { kind: 'as', bytes: COMBINE_LIMITS.asBytes as number },
+  vips: { kind: 'rss', bytes: COMBINE_RSS_BYTES },
   soffice: { kind: 'as', bytes: SOFFICE.limits.asBytes as number },
   pdftoppm: { kind: 'as', bytes: PDFTOPPM.limits.asBytes as number },
   tesseract: { kind: 'as', bytes: TESSERACT.limits.asBytes as number },
@@ -71,6 +72,7 @@ interface Call {
   child: ChildName;
   tool: string;
   limits: ChildLimits;
+  rssLimitBytes?: number;
   /** Prepares the private dir and returns the tool's arguments. */
   args: (dir: string) => Promise<string[]> | string[];
 }
@@ -81,6 +83,7 @@ async function invoke(
   call: Call,
   arena: 2 | null,
   limits: ChildLimits,
+  rssLimitBytes?: number,
 ): Promise<{ failure: string | null; ms: number; peaks: Awaited<ReturnType<typeof peaksOf>> }> {
   return withPrivateDir(async (dir) => {
     const args = await call.args(dir);
@@ -91,7 +94,7 @@ async function invoke(
         : ['env', ['-u', 'MALLOC_ARENA_MAX', call.tool, ...args] as string[]];
     const t0 = performance.now();
     const peaks = await peaksOf(() =>
-      spawnIsolated(tool, argv, { dir, timeoutMs: TIMEOUT_MS, limits }),
+      spawnIsolated(tool, argv, { dir, timeoutMs: TIMEOUT_MS, limits, rssLimitBytes }),
     );
     return {
       failure: failureKind(peaks.result),
@@ -137,7 +140,7 @@ async function measure(scenario: string, calls: Call[]): Promise<Row[]> {
       row.meanMs = Math.round(total / mine.length);
       if (arena === 2) {
         const first = mine[0] as Call;
-        const r = await invoke(first, arena, first.limits);
+        const r = await invoke(first, arena, first.limits, first.rssLimitBytes);
         row.withProductionLimits = r.failure ?? 'ok';
       }
       rows.push(row);
@@ -153,6 +156,7 @@ const header = (file: string): Call => ({
   child: 'header (node)',
   tool: process.execPath,
   limits: HEADER_LIMITS,
+  rssLimitBytes: HEADER_RSS_BYTES,
   args: () => headerArgs(file),
 });
 
@@ -160,6 +164,7 @@ const thumbnail = (file: string): Call => ({
   child: 'vips',
   tool: 'vips',
   limits: COMBINE_LIMITS,
+  rssLimitBytes: COMBINE_RSS_BYTES,
   args: (dir) =>
     vipsThumbnailArgs(file, join(dir, 'out.jpg'), {
       longSide: LONG_SIDE,
