@@ -61,7 +61,7 @@ jobs:
         id: key
         run: |
           # Content hash of everything the image is built from; same key = same image, so retag.
-          key="$(git ls-tree -r HEAD -- apps/backend contracts package.json pnpm-lock.yaml pnpm-workspace.yaml .nvmrc | sha256sum | cut -c1-16)"
+          key="$(git ls-tree -r HEAD -- apps/backend contracts package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json .dockerignore .nvmrc | sha256sum | cut -c1-16)"
           echo "key=$key" >>"$GITHUB_OUTPUT"
           if [ -f apps/backend/Dockerfile ]; then echo "dockerfile=true" >>"$GITHUB_OUTPUT"; else
             echo "dockerfile=false" >>"$GITHUB_OUTPUT"
@@ -190,8 +190,10 @@ jobs:
         run: |
           tag="sha-${SHA::12}"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          # GIT_SHA is set here, not baked in: an image retagged for a new commit keeps its old layers.
           for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
-            gcloud run deploy "$svc" --image "$IMAGE" --region "$REGION" --no-traffic --tag "$tag" --quiet
+            gcloud run deploy "$svc" --image "$IMAGE" --region "$REGION" --no-traffic --tag "$tag" \
+              --update-env-vars "GIT_SHA=$SHA" --quiet
           done
           # shellcheck disable=SC2086 # one word per job name
           for job in $RUN_JOBS; do

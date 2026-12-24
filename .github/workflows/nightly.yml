@@ -2,7 +2,9 @@
 # since the last nightly that ran:
 #   full E2E on desktop + iPhone-like + Pixel-like projects, synthetic parser benchmark (TC-060),
 #   integration suite incl. security specs, dependency and image scans (TC-112), gitleaks over
-#   history (TC-111), workflow graph in status mode (artifact for G3M/G4).
+#   history (TC-111), workflow graph in status mode (artifact for G3M/G4). The backend image is
+#   checked as built (tools as non-root, both roles start); a manual run also measures the memory of
+#   its child processes (R2-07). The real-tool suites run inside the image on pull requests (ci.yml).
 # The backend image comes from the GitHub Actions layer cache (never from Artifact Registry, R2-08).
 #
 # Skip rule: when main's head is the commit of the last nightly that ran (success or failure), the
@@ -122,6 +124,22 @@ jobs:
           load: true
           push: false
           cache-from: type=gha,scope=backend
+      - name: Backend image - tools as non-root, both roles start
+        if: hashFiles('apps/backend/Dockerfile') != ''
+        run: |
+          apps/backend/scripts/image-check.sh tools
+          apps/backend/scripts/image-check.sh smoke
+      - name: Child-process memory table (R2-07, manual runs)
+        if: github.event_name == 'workflow_dispatch' && hashFiles('apps/backend/Dockerfile') != ''
+        run: apps/backend/scripts/image-check.sh measure test-results/image
+      - name: Upload memory table
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-children
+          path: test-results/image/measure-children.json
+          if-no-files-found: warn
+          retention-days: 90
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         if: hashFiles('apps/backend/Dockerfile') != ''
         with:

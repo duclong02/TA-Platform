@@ -4,7 +4,9 @@
 #                               tools), hook self-test, gitleaks over history, repo guard, dependency audit
 #   pull request, latest push -> full: contract, migrations + integration (Postgres 17), FE export,
 #                               workflow graph consistency, backend image from the GitHub Actions layer
-#                               cache, E2E @smoke (desktop) on the compose stack
+#                               cache, checks inside that image (tools as non-root, both roles start,
+#                               real-tool suites; memory table when the image or child code changes),
+#                               E2E @smoke (desktop) on the compose stack
 #   push to main             -> fast only; a green run starts main.yml (image, staging deploy)
 #
 # Required checks on main are the job names `fast` and `full` (docs/harness/BRANCH-PROTECTION.md).
@@ -47,6 +49,7 @@ jobs:
     outputs:
       backend: ${{ steps.backend.outputs.backend }}
       code: ${{ steps.code.outputs.code }}
+      measure: ${{ steps.backend.outputs.measure }}
     steps:
       # Backend image inputs: the image is rebuilt only when these change (ADR-0017 round 2).
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -61,7 +64,16 @@ jobs:
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - 'tsconfig.base.json'
+              - '.dockerignore'
               - '.nvmrc'
+            # What can change a child process's memory use (T-036, R2-07).
+            measure:
+              - 'apps/backend/Dockerfile'
+              - 'apps/backend/scripts/image-check.sh'
+              - 'apps/backend/src/tools/**'
+              - 'apps/backend/src/parsing/isolation/**'
+              - 'apps/backend/src/uploads/combine/**'
       # Anything but documentation: a docs-only PR skips the image and the E2E smoke.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: code
@@ -126,7 +138,7 @@ jobs:
     needs: [changes, fast]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     services:
       postgres:
         image: postgres:17
@@ -145,6 +157,7 @@ jobs:
     env:
       BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
       CODE_CHANGED: ${{ needs.changes.outputs.code }}
+      MEASURE_CHANGED: ${{ needs.changes.outputs.measure }}
       FULL_E2E: ${{ contains(github.event.pull_request.labels.*.name, 'full-e2e') }}
       INT_DATABASE_ADMIN_URL: postgresql://tahub:tahub@127.0.0.1:5432/postgres
       INT_MIGRATOR: prisma # the default migrator: `prisma migrate deploy` (ADR-0013)
@@ -173,7 +186,8 @@ jobs:
           # Exit 2 = the migrated database and schema.prisma differ: a migration is missing or edited.
           pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - name: CV tools for integration and E2E tests (Tesseract vie+eng, LibreOffice Writer, poppler, ImageMagick)
-        # Production gets these from the backend image (T-036); the runner needs them for the real-tool tests.
+        # For this job's runner-level integration run and the E2E stack, which runs the backend on the
+        # runner. The same suites run again inside the production image further down (T-036).
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
@@ -211,6 +225,30 @@ jobs:
       - name: No backend image yet
         if: env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') == ''
         run: echo "::notice::apps/backend/Dockerfile does not exist yet; image step skipped"
+
+      # T-036: test what production runs. `psql` and Postgres are the runner's and the job's service.
+      - name: Backend image - tools as non-root, both roles start
+        if: env.BACKEND_CHANGED == 'true' && env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
+        run: |
+          echo "node:24-bookworm-slim is now $(docker buildx imagetools inspect node:24-bookworm-slim --format '{{.Manifest.Digest}}' || echo unavailable)"
+          apps/backend/scripts/image-check.sh tools
+          apps/backend/scripts/image-check.sh smoke
+      - name: Real-tool test suites inside the backend image
+        if: env.BACKEND_CHANGED == 'true' && env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
+        run: |
+          pnpm --filter @tahub/backend prisma:generate
+          apps/backend/scripts/image-check.sh test
+      - name: Child-process memory table (R2-07)
+        if: env.MEASURE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
+        run: apps/backend/scripts/image-check.sh measure test-results/image
+      - name: Upload memory table
+        if: ${{ !cancelled() && env.MEASURE_CHANGED == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-children
+          path: test-results/image/measure-children.json
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Install Playwright browsers
         if: env.CODE_CHANGED == 'true' && hashFiles('tests/e2e/playwright.config.*') != ''
