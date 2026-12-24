@@ -7,6 +7,9 @@ import { readFile, readdir } from 'node:fs/promises';
 
 export const SAMPLE_MS = 50;
 
+// The stages spawnIsolated() execs through before the tool, all in the leader's pid.
+const WRAPPER_STAGE = /^Name:\s+(bash|env|prlimit)$/m;
+
 export interface Peaks {
   /** Samples in which a child was running. 0 = the child was too short to be seen. */
   samples: number;
@@ -47,6 +50,7 @@ async function sampleOnce(peaks: Peaks): Promise<void> {
   for (const p of all) {
     if (p.s === null || !leaders.has(p.s.pgrp)) continue;
     const status = await readFile(`/proc/${p.pid}/status`, 'utf8').catch(() => '');
+    if (leaders.has(Number(p.pid)) && WRAPPER_STAGE.test(status)) continue;
     const v = kib(status, 'VmPeak');
     vmPeak += v;
     hwm += kib(status, 'VmHWM');
