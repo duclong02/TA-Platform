@@ -44,7 +44,12 @@ FROM ${NODE_IMAGE} AS runtime
 #   libheif-examples/de265  HEIC             util-linux                prlimit
 #   fonts-noto-core         Vietnamese       fonts-liberation2         Arial/Times metrics
 # `upgrade` takes the distribution's security fixes that are newer than the base image (TC-112).
-# hadolint ignore=DL3005,DL3008
+# Two dependencies we do not use are then removed (fewer parsers next to untrusted files):
+# ImageMagick (only behind libvips' magickload fallback; uploads are JPEG, PNG or HEIC) and Python
+# (only for libvips-tools' vipsprofile script). libvips declares both, so dpkg is forced; the last
+# command fails the build if anything libvips loads is then missing. Do not apt-get on top of this.
+# (word splitting is intended for the package list; an empty list makes dpkg, and the build, fail)
+# hadolint ignore=DL3005,DL3008,DL4006,SC2046
 RUN apt-get update \
   && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends \
@@ -60,6 +65,10 @@ RUN apt-get update \
     libde265-0 \
     fonts-noto-core \
     fonts-liberation2 \
+  && dpkg --purge --force-depends $(dpkg-query -W -f='${binary:Package}\n' \
+    | grep -E '^(python3|libpython3|libmagickcore|libmagickwand|imagemagick)') \
+  && rm -f /usr/lib/*-linux-gnu/vips-modules-*/vips-magick.so \
+  && ! { ldd /usr/lib/*-linux-gnu/libvips.so.42 /usr/lib/*-linux-gnu/vips-modules-*/*.so | grep 'not found'; } \
   && rm -rf /var/lib/apt/lists/* \
   # The app is started with `node`; package managers are not needed at run time.
   && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
