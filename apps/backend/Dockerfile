@@ -5,10 +5,9 @@
 #
 # How to run it: apps/backend/DOCKER.md.
 #
-# Base image (ADR-0011). NOT YET pinned by digest (no verified digest at hand): the CI step
-# "Backend image - tools as non-root" prints the tag's current digest; pin it here as
-# node:24-bookworm-slim@sha256:<digest>.
-ARG NODE_IMAGE=node:24-bookworm-slim
+# Base image (ADR-0011), pinned by digest (taken from the CI build of 2026-12-24). To update it,
+# take the tag's current digest, which the CI step "Backend image - tools as non-root" prints.
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # --- manifests only, so dependency layers are rebuilt only when dependencies change ---
 FROM ${NODE_IMAGE} AS manifests
