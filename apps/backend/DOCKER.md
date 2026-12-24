@@ -1,0 +1,59 @@
+# Backend image: build and run locally
+
+One image, two roles (ADR-0011). `ROLE=api` serves `/api/v1` behind the edge Worker; `ROLE=worker`
+serves `/internal/*` (parse jobs, maintenance) and has no authentication of its own: on Cloud Run
+it is IAM-only, so never publish its port.
+
+Docker is optional for local development; `pnpm stack:up` and `pnpm e2e` do not use this image.
+
+## Build
+
+From the repository root (the build context must be the root):
+
+```bash
+docker build -f apps/backend/Dockerfile -t tahub-backend:local .
+```
+
+## Run both roles with docker compose
+
+```bash
+pnpm db:up                      # postgres, minio, mailpit
+DATABASE_URL_UNPOOLED=postgresql://tahub:tahub@127.0.0.1:5432/tahub \
+  pnpm --filter @tahub/backend db:migrate
+docker compose -f infra/docker-compose.yml --profile app up -d --build --wait api worker
+curl -H 'X-Proxy-Auth: local-only-not-a-secret-aaaaaaaaaaaaaaaa' http://127.0.0.1:8080/api/v1/health
+docker compose -f infra/docker-compose.yml --profile app down
+```
+
+- Secrets come from a mounted file, never from environment variables. The default is
+  `infra/local-secrets.example.json` (fake local values). Use your own with
+  `TAHUB_SECRETS_FILE=<absolute path>`. It must be readable by user 1000.
+- To have a first Admin, add `ADMIN_BOOTSTRAP_EMAIL` to the `api` environment. Sign-in mails
+  arrive in Mailpit at http://127.0.0.1:8025.
+- The api and the worker share uploaded files through the `backend-storage` volume.
+
+## Check the image (what CI runs)
+
+```bash
+export TAHUB_BACKEND_IMAGE=tahub-backend:local
+apps/backend/scripts/image-check.sh tools                  # tools, as the non-root user
+apps/backend/scripts/image-check.sh smoke                  # both roles start and reach Postgres
+pnpm --filter @tahub/backend prisma:generate
+apps/backend/scripts/image-check.sh test                   # real-tool suites inside the image
+apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table (about 6 minutes)
+```
+
+`smoke` and `test` need a Postgres on `127.0.0.1:5432` (or `INT_DATABASE_ADMIN_URL`); they use
+the host network, so they work on Linux.
+
+## Deploying (T-010)
+
+- Deploy the same image tag to both services; set `ROLE=worker` on the worker (the default is `api`).
+- Set `GIT_SHA` on the services (returned by `getHealth`); the image default is `dev`.
+- Set `SECRETS_FILE` to the mounted secret volume. `PORT` is set by Cloud Run.
+- Artifact Registry keeps the 3 most recent images:
+
+```bash
+gcloud artifacts repositories set-cleanup-policies <repository> --location=asia-southeast1 \
+  --policy=infra/gcp/artifact-registry-cleanup-policy.json --no-dry-run
+```
