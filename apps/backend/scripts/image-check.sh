@@ -36,10 +36,10 @@ mode_tools() {
     version="$(pdfinfo -v 2>&1)"; head -1 <<<"$version"
     # HEIC (HEVC) really encodes and decodes; the test fixtures only carry HEIC stubs.
     cd /tmp
-    vips black black.v 64 48
+    vips black black.v 256 192
     vips copy black.v "black.heic[compression=hevc]"
     vips copy black.heic black.jpg
-    info="$(heif-info black.heic)"; grep -E "64x48" <<<"$info"
+    info="$(heif-info black.heic)"; grep -E "256x192" <<<"$info"
     echo "HEIC encode and decode ok"
   '
   docker image inspect "$IMAGE" --format 'image size (docker inspect): {{.Size}} bytes'

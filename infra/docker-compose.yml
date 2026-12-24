@@ -89,6 +89,7 @@ services:
   worker:
     profiles: ['app']
     image: tahub-backend:local
+    pull_policy: never # built by `api`; the tag exists in no registry
     environment:
       <<: *backend-env
       ROLE: worker
