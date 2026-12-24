@@ -247,6 +247,8 @@ function findName(lines: readonly Line[]): { value: string; line: Line } | null 
 // ---------------------------------------------------------------- contacts
 
 const PHONE_CANDIDATE = /(?:\+|\b)(?:84|0)[\d .\-()]{7,18}\d\b/g;
+/** A line that holds only phone numbers (one, or several with a separator). */
+const PHONE_ONLY_LINE = /^[\d +.\-()/,;|]+$/;
 const EMAIL_CANDIDATE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 
 function findContacts(lines: readonly Line[]): {
@@ -286,7 +288,13 @@ function findContacts(lines: readonly Line[]): {
     const labelled = LABEL.phone.test(f);
     if (!labelled && !['header', 'contact'].includes(l.section)) continue;
     if (!labelled && (LABEL.birth.test(f) || LABEL.address.test(f))) continue;
-    for (const m of l.text.matchAll(PHONE_CANDIDATE)) {
+    // As for emails: a label alone on its line (narrow sidebar) has its number on the next one.
+    let phoneText = l.text;
+    if (labelled && afterLabel(l.text) === '') {
+      const next = lines[i + 1]?.text ?? '';
+      phoneText = PHONE_ONLY_LINE.test(next) ? next : '';
+    }
+    for (const m of phoneText.matchAll(PHONE_CANDIDATE)) {
       const digits = m[0].replace(/\D/g, '');
       if (digits.length < 9 || digits.length > 13) continue;
       const r = normalizePhoneVN(m[0]);

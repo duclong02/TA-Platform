@@ -389,7 +389,8 @@ model TalentContact {
   talent          Talent      @relation(fields: [talentId], references: [id], onDelete: Cascade)
 
   @@unique([talentId, type, value])
-  @@index([normalizedValue(ops: raw("text_pattern_ops"))])
+  @@index([normalizedValue])
+  @@index([normalizedValue(ops: raw("gin_trgm_ops"))], type: Gin, map: "talent_contacts_normalized_value_trgm_idx")
   @@map("talent_contacts")
 }
 

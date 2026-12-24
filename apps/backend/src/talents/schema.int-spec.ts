@@ -3,9 +3,13 @@
 // and contract), TC-028 (`unchecked` exists), BE-011 AC3 (NFC enforced), ADR-0014 (search_name
 // generated column + GIN trigram index), ADR-0012 round 2 (db_write_marker on the new tables),
 // BE-014 (children and history go with the talent). All data is synthetic.
+import { createHash } from 'node:crypto';
 import pg from 'pg';
+import type { Database } from '../database/database.module.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { contractDoc } from '../testing/contract.js';
 import { forbiddenNames } from './forbidden-fields.js';
+import { TalentsReadService } from './talents-read.service.js';
 
 const url = process.env.INT_DATABASE_URL as string;
 let c: pg.Client;
@@ -392,12 +396,99 @@ describe('search_name (ADR-0014)', () => {
       await q('ROLLBACK');
     }
   });
+});
 
-  it('contacts have an index on the normalised value (exact phone/email match)', async () => {
-    const idx = await q(
-      `SELECT indexdef FROM pg_indexes WHERE indexname = 'talent_contacts_normalized_value_idx'`,
+describe('contact key indexes (BE-011, BE-013 AC2, ADR-0014)', () => {
+  // A few thousand synthetic contacts, so the planner has something to choose between. Everything
+  // happens in one transaction that is rolled back.
+  const SEEDED_TALENTS = 3000;
+  // Seed g has the email md5(g)[0..12]@example.test: varied addresses, as real ones are (the
+  // trigram index is of no use to the planner when every address starts the same way).
+  const localPart = createHash('md5').update('1234').digest('hex').slice(0, 12);
+  const email = `${localPart}@example.test`;
+
+  beforeAll(async () => {
+    await q('BEGIN');
+    await q(
+      `WITH seeded AS (
+         INSERT INTO talents (full_name, owner_id, consent_status)
+         SELECT 'Index Seed ' || g, $1, 'given' FROM generate_series(1, $2::int) g
+         RETURNING id, split_part(full_name, ' ', 3) AS n
+       )
+       INSERT INTO talent_contacts (talent_id, type, value, normalized_value)
+       SELECT s.id, k.type::contact_type, k.v, k.v FROM seeded s
+         CROSS JOIN LATERAL (VALUES
+           ('email', substr(md5(s.n), 1, 12) || '@example.test'),
+           ('phone', '+8491' || lpad(s.n, 7, '0'))) AS k(type, v)`,
+      [owner, SEEDED_TALENTS],
     );
-    expect(idx.rows).toHaveLength(1);
+    // Fresh rows wait in the GIN pending list, which autovacuum empties in a live database.
+    await q(`SELECT gin_clean_pending_list('talent_contacts_normalized_value_trgm_idx')`);
+    await q('ANALYZE talents');
+    await q('ANALYZE talent_contacts');
+    // Shows that an index can serve the condition, whatever the table size.
+    await q('SET LOCAL enable_seqscan = off');
+  });
+  afterAll(async () => {
+    await q('ROLLBACK');
+  });
+
+  const explain = async (sql: string, params: unknown[]): Promise<string> =>
+    (await q(`EXPLAIN ${sql}`, params)).rows.map((r) => r['QUERY PLAN'] as string).join('\n');
+
+  it('are a btree (exact keys) and a GIN trigram index (prefix), as schema.prisma says', async () => {
+    const idx = await q(
+      `SELECT i.relname AS name, am.amname AS method, op.opcname AS opclass
+         FROM pg_index x
+         JOIN pg_class i ON i.oid = x.indexrelid
+         JOIN pg_am am ON am.oid = i.relam
+         JOIN pg_opclass op ON op.oid = x.indclass[0]
+         JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = x.indkey[0]
+        WHERE x.indrelid = 'talent_contacts'::regclass AND a.attname = 'normalized_value'
+        ORDER BY i.relname`,
+    );
+    expect(idx.rows).toEqual([
+      { name: 'talent_contacts_normalized_value_idx', method: 'btree', opclass: 'text_ops' },
+      { name: 'talent_contacts_normalized_value_trgm_idx', method: 'gin', opclass: 'gin_trgm_ops' },
+    ]);
+  });
+
+  it.each([
+    ['a phone key', 'c.normalized_value = $1', '+84910001234'],
+    ['an email key', 'c.normalized_value = $1', email],
+    ['duplicate keys', 'c.normalized_value = ANY($1::text[])', ['+84910001234', '+84910002345']],
+  ])('an exact match on %s uses the btree index', async (_what, condition, value) => {
+    const plan = await explain(`SELECT c.talent_id FROM talent_contacts c WHERE ${condition}`, [
+      value,
+    ]);
+    expect(plan).toMatch(/talent_contacts_normalized_value_idx/);
+  });
+
+  it.each([`${localPart}@%`, `${localPart.slice(0, 5)}%`])(
+    'the email prefix search (LIKE %j) uses the trigram index',
+    async (pattern) => {
+      const plan = await explain(
+        `SELECT c.talent_id FROM talent_contacts c WHERE c.type = 'email' AND c.normalized_value LIKE $1`,
+        [pattern],
+      );
+      expect(plan).toMatch(/Bitmap Index Scan on talent_contacts_normalized_value_trgm_idx/);
+    },
+  );
+
+  it("the search service's own email queries (list and count) use the trigram index", async () => {
+    const sent: Prisma.Sql[] = [];
+    const capture = {
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+        sent.push(Prisma.sql(strings, ...values));
+        return Promise.resolve([]);
+      },
+    } as unknown as Database;
+    await new TalentsReadService(capture).search({ q: `${localPart}@`, page: 1, pageSize: 25 });
+    expect(sent).toHaveLength(2);
+    for (const statement of sent)
+      expect(await explain(statement.text, statement.values)).toMatch(
+        /Bitmap Index Scan on talent_contacts_normalized_value_trgm_idx/,
+      );
   });
 });
 
