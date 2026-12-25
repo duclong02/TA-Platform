@@ -40,7 +40,8 @@ apps/backend/scripts/image-check.sh tools                  # tools, as the non-r
 apps/backend/scripts/image-check.sh smoke                  # both roles start and reach Postgres
 pnpm --filter @tahub/backend prisma:generate
 apps/backend/scripts/image-check.sh test                   # real-tool suites inside the image
-apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table (about 6 minutes)
+apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table (about 6 minutes;
+                                                           # needs network for the HEVC encoder)
 ```
 
 `smoke` and `test` need a Postgres on `127.0.0.1:5432` (or `INT_DATABASE_ADMIN_URL`); they use
