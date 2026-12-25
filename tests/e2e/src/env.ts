@@ -50,8 +50,13 @@ export const STORAGE_TLS_ORIGIN = `https://127.0.0.1:${STORAGE_TLS_PORT}`;
 export function isLoopbackOrigin(origin: string): boolean {
   return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname);
 }
-/** Certificate errors are ignored on the local stack only; a deployed E2E_BASE_URL is verified. */
-export const IGNORE_TLS_ERRORS = isLoopbackOrigin(APP_ORIGIN);
+/**
+ * The stack is started here (web servers, test hooks, database) unless E2E_BASE_URL names a
+ * deployed environment (staging smoke).
+ */
+export const LOCAL_STACK = isLoopbackOrigin(APP_ORIGIN);
+/** Certificate errors are ignored on the local stack only; a deployed environment is verified. */
+export const IGNORE_TLS_ERRORS = LOCAL_STACK;
 
 /** Admin connection (may create databases): the compose default and the local role tahub/tahub. */
 export const PG_ADMIN_URL = str(

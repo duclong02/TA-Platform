@@ -7,7 +7,7 @@
 import { searchKey } from '@tahub/synthdata';
 import { PATH, isResponse } from '../../src/api.ts';
 import { expect, test } from '../../src/fixtures.ts';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { watchUrls } from '../../src/privacy.ts';
 import {
   expectAllRowsMatch,
@@ -91,7 +91,7 @@ test.describe('INT-004 talent list and search', { tag: ['@M1.2', '@INT-004'] }, 
     await expect(t.row(a.id)).toBeVisible();
 
     // Empty state.
-    const nothing = `khong co ai ${runId()}`;
+    const nothing = `khong co ai ${attemptId()}`;
     await searchTalents(page, flowStep, t, nothing);
     await expect(t.empty).toBeVisible();
     await expect(t.rows).toHaveCount(0);

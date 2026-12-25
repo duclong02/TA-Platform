@@ -6,7 +6,7 @@
 // upload chain) is reviewed as one draft with a 3-page CV file and approved.
 import type { Page, Request } from '@playwright/test';
 import { simpleCvPhotos, uniquePdf, uniquePhone } from '@tahub/synthdata';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { expect, test, type FlowStepFn } from '../../src/fixtures.ts';
 import { APPROVE_RE, RESOLVE_RE, getParseItem, reviewUi, seedParseItem } from '../../src/review.ts';
 import {
@@ -98,7 +98,7 @@ test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT
     const up = uploadUi(page);
     const u = reviewUi(page);
     const p = testInfo.project.name;
-    const tag = `${p}-${runId()}`;
+    const tag = `${p}-${attemptId()}`;
 
     // FAILED: an encrypted PDF; continue in the failed list, enter by hand.
     await openApp(PATHS.home);
@@ -142,7 +142,7 @@ test.describe('TC-091 from upload to talent', { tag: ['@M1.4', '@INT-007', '@INT
     const u = reviewUi(page);
     const p = testInfo.project.name;
     const { cv } = uniqueCv('journey-photos', p);
-    const photos = await simpleCvPhotos({ ...cv, pages: 3 }, `photos-${p}-${runId()}`);
+    const photos = await simpleCvPhotos({ ...cv, pages: 3 }, `photos-${p}-${attemptId()}`);
     const item = await seedParseItem(
       page.request,
       photos.map((buffer, i) => ({ name: `page-${i + 1}.jpg`, mimeType: 'image/jpeg', buffer })),

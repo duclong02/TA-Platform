@@ -10,7 +10,7 @@ import { pageJpegs } from '@tahub/synthdata';
 import type { Locator } from '@playwright/test';
 import { API, PATH, countCalls } from '../../src/api.ts';
 import { expect, test } from '../../src/fixtures.ts';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { PATHS } from '../../src/ui.ts';
 import { uploadChain, waitForResult } from '../../src/upload-flows.ts';
 import { uploadUi, type UploadFile } from '../../src/uploads.ts';
@@ -49,7 +49,7 @@ test.describe('INT-006 take photos on a phone', { tag: ['@M1.3', '@INT-006'] }, 
     const user = await newUser('photos');
     await signIn(user.email);
     const u = uploadUi(page);
-    const shots = await photos(4, `photos-${testInfo.project.name}-${runId()}`);
+    const shots = await photos(4, `photos-${testInfo.project.name}-${attemptId()}`);
     await openApp(PATHS.home);
 
     await flowStep('INT-006.1', async () => {
@@ -122,7 +122,7 @@ test.describe('INT-006 take photos on a phone', { tag: ['@M1.3', '@INT-006'] }, 
       await expect(u.navUpload, 'upload menu item (T-040)').toBeVisible({ timeout: 10_000 });
       await u.navUpload.click();
       await u.takePhotos.click();
-      for (const s of await photos(2, `cancel-${testInfo.project.name}-${runId()}`))
+      for (const s of await photos(2, `cancel-${testInfo.project.name}-${attemptId()}`))
         await u.photoInput.setInputFiles(s);
       await expect(u.thumbs).toHaveCount(2);
       await u.cancel.click();
@@ -141,7 +141,7 @@ test.describe('INT-006 take photos on a phone', { tag: ['@M1.3', '@INT-006'] }, 
     const user = await newUser('photos-11');
     await signIn(user.email);
     const u = uploadUi(page);
-    const shots = await photos(11, `eleven-${testInfo.project.name}-${runId()}`);
+    const shots = await photos(11, `eleven-${testInfo.project.name}-${attemptId()}`);
     await openApp(PATHS.home);
     await flowStep('INT-006.1', async () => {
       await expect(u.navUpload, 'upload menu item (T-040)').toBeVisible({ timeout: 10_000 });

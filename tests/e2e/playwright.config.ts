@@ -25,6 +25,7 @@ import {
   BACKEND_ORIGIN,
   E2E_DIR,
   IGNORE_TLS_ERRORS,
+  LOCAL_STACK,
   PLAYWRIGHT_JSON,
   proxySecret,
   runId,
@@ -148,30 +149,33 @@ export default defineConfig({
     timezoneId: 'Asia/Ho_Chi_Minh',
   },
   projects,
-  webServer: [
-    {
-      name: 'backend',
-      command: 'node src/stack/serve.ts backend',
-      cwd: E2E_DIR,
-      // 403 without the proxy secret still means "up" (Playwright accepts 2xx-403).
-      url: `${BACKEND_ORIGIN}/api/v1/health`,
-      reuseExistingServer: false,
-      timeout: serverTimeout,
-      stdout: serverStdout,
-      stderr: 'pipe',
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-    },
-    {
-      name: 'worker',
-      command: 'node src/stack/serve.ts worker',
-      cwd: E2E_DIR,
-      url: `${APP_ORIGIN}/api/v1/health`,
-      ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
-      reuseExistingServer: false,
-      timeout: serverTimeout,
-      stdout: serverStdout,
-      stderr: 'pipe',
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-    },
-  ],
+  // A deployed E2E_BASE_URL (staging smoke) is already running: start nothing locally.
+  webServer: !LOCAL_STACK
+    ? []
+    : [
+        {
+          name: 'backend',
+          command: 'node src/stack/serve.ts backend',
+          cwd: E2E_DIR,
+          // 403 without the proxy secret still means "up" (Playwright accepts 2xx-403).
+          url: `${BACKEND_ORIGIN}/api/v1/health`,
+          reuseExistingServer: false,
+          timeout: serverTimeout,
+          stdout: serverStdout,
+          stderr: 'pipe',
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+        },
+        {
+          name: 'worker',
+          command: 'node src/stack/serve.ts worker',
+          cwd: E2E_DIR,
+          url: `${APP_ORIGIN}/api/v1/health`,
+          ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
+          reuseExistingServer: false,
+          timeout: serverTimeout,
+          stdout: serverStdout,
+          stderr: 'pipe',
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+        },
+      ],
 });

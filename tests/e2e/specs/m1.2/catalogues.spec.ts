@@ -9,7 +9,7 @@
 import type { Page } from '@playwright/test';
 import { PATH, countCalls, isResponse, write } from '../../src/api.ts';
 import { msg } from '../../src/catalogue.ts';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { expect, test, type FlowStepFn } from '../../src/fixtures.ts';
 import { withLock } from '../../src/lock.ts';
 import { openTalentFromList, openTalentList, searchTalents } from '../../src/talent-flows.ts';
@@ -23,7 +23,7 @@ function codeTag(project: string): string {
     .split('-')
     .map((w) => w[0] ?? '')
     .join('');
-  return `${p}${runId()}`.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${p}${attemptId()}`.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 /** INT-010.3: one save of a value list section. */
