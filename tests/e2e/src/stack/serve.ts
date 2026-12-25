@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Long-running servers of the E2E stack, started by Playwright's `webServer` (playwright.config.ts)
 // and stopped by it after the run (T-011):
-//   node src/stack/serve.ts backend   real backend, apps/backend/dist/main.js, APP_ENV=ci
-//   node src/stack/serve.ts worker    the edge Worker via `wrangler dev` in front of it
+//   node src/stack/serve.ts backend   real backend, apps/backend/dist/main.js, APP_ENV=ci, and
+//                                     the TLS terminator for its signed storage URLs
+//   node src/stack/serve.ts worker    the edge Worker via `wrangler dev` (HTTPS) in front of it
 // Secrets go through temporary files (mode 0600) that are removed on exit: the backend reads only
 // its mounted secret file (ADR-0012 round 3), and the Worker reads an --env-file, so the proxy
 // secret is never on a command line or in the repository.
@@ -27,8 +28,11 @@ import {
   gitSha,
   proxySecret,
   STORAGE_DIR,
+  STORAGE_TLS_ORIGIN,
+  STORAGE_TLS_PORT,
 } from '../env.ts';
 import { BOOTSTRAP_ADMIN } from '../users.ts';
+import { selfSignedCert, storageTlsProxy } from './tls.ts';
 
 /**
  * Mail for the backend (T-016): always the capture adapter. The default source reads the
@@ -75,6 +79,9 @@ function backend(): void {
     JSON.stringify({ proxyAuthKeys: [proxySecret()], databaseUrl: databaseUrl() }),
     { mode: 0o600 },
   );
+  const storageTls = storageTlsProxy(selfSignedCert(dir), BACKEND_PORT);
+  storageTls.on('error', (e) => fail(`storage TLS port ${STORAGE_TLS_PORT}: ${e.message}`));
+  storageTls.listen(STORAGE_TLS_PORT, '127.0.0.1');
   const child = spawn(process.execPath, [BACKEND_MAIN], {
     stdio: 'inherit',
     env: {
@@ -95,6 +102,8 @@ function backend(): void {
       RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,
       ...mailEnv(),
       STORAGE_LOCAL_DIR: STORAGE_DIR,
+      // Signed upload and preview URLs point at the TLS terminator above.
+      STORAGE_PUBLIC_ORIGIN: STORAGE_TLS_ORIGIN,
       // T-064: the benchmark gate is shown to fail with a test parser (PARSER_IMPL=fixed).
       ...(process.env.E2E_PARSER_IMPL ? { PARSER_IMPL: process.env.E2E_PARSER_IMPL } : {}),
       LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
@@ -114,6 +123,7 @@ function worker(): void {
   writeFileSync(envFile, `API_ORIGIN=${BACKEND_ORIGIN}\nPROXY_AUTH_SECRET=${proxySecret()}\n`, {
     mode: 0o600,
   });
+  const tls = selfSignedCert(dir);
   const args = [
     'exec',
     'wrangler',
@@ -123,6 +133,12 @@ function worker(): void {
     '127.0.0.1',
     '--port',
     String(WORKER_PORT),
+    '--local-protocol',
+    'https',
+    '--https-key-path',
+    tls.keyPath,
+    '--https-cert-path',
+    tls.certPath,
     '--env-file',
     envFile,
     '--persist-to',

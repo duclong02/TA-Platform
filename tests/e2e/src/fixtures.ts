@@ -46,6 +46,7 @@ import {
   BACKEND_ORIGIN,
   CONTRACT_PATH,
   FLOW_TRACE_DIR,
+  IGNORE_TLS_ERRORS,
   MAIL_DIR,
   MAIL_SOURCE,
   MAILPIT_URL,
@@ -211,7 +212,10 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       let ready: Promise<APIRequestContext> | undefined;
       await use(() => {
         ready ??= (async () => {
-          ctx = await playwright.request.newContext({ baseURL: APP_ORIGIN });
+          ctx = await playwright.request.newContext({
+            baseURL: APP_ORIGIN,
+            ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
+          });
           await signInWithLink(ctx, createMailReader(), BOOTSTRAP_ADMIN.email);
           return ctx;
         })().catch((e: unknown) => {
