@@ -260,6 +260,110 @@ describe('phone label alone on its line (TC-057)', () => {
   });
 });
 
+// LibreOffice 26 keeps the declared width of a narrow table column, so a sidebar wraps values that
+// older versions kept on one line (TC-057, TC-060).
+describe('values wrapped by a narrow sidebar (TC-057)', () => {
+  const run = (...lines: string[]) =>
+    applyRules([page(['Nguyễn Thị Thử', 'Liên hệ', '', ...lines].join('\n'))], PROVINCES, TODAY)
+      .draft;
+  const values = (type: 'phone' | 'email', ...lines: string[]) =>
+    (run(...lines).contacts ?? []).filter((c) => c.type === type).map((c) => c.value);
+
+  it.each([
+    [['Điện thoại: 0320 000', '042'], ['+84320000042']],
+    [['Điện thoại:', '0320 000', '042'], ['+84320000042']],
+    [['Phone: +84 320', '000 042'], ['+84320000042']],
+    [
+      ['Điện thoại: 0320 000 041 / 0320', '000 042'],
+      ['+84320000041', '+84320000042'],
+    ],
+    // a complete number is not glued to the number below it
+    [
+      ['Điện thoại: 0320 000 041', '0320 000 042'],
+      ['+84320000041', '+84320000042'],
+    ],
+  ])('joins a phone split over lines: %j', (lines, expected) => {
+    expect(values('phone', ...lines)).toEqual(expected);
+  });
+
+  it.each([
+    [['Email:', 'huynh.thanh.thu.41', '@example.test']],
+    [['Email: huynh.thanh.thu.41', '@example.test']],
+    [['Email:', 'huynh.thanh.thu.41@exam', 'ple.test']],
+    [['Email:', 'huynh.thanh.thu.4', '1@example.t', 'est']],
+    [['Email:', 'huynh.thanh.thu.41@example', '.test']],
+    [['huynh.thanh.thu.41', '@example.test']],
+  ])('joins an email split over lines: %j', (lines) => {
+    expect(values('email', ...lines, 'Địa chỉ: Hà Nội')).toEqual([
+      'huynh.thanh.thu.41@example.test',
+    ]);
+  });
+
+  it('does not glue the next line to a complete email', () => {
+    expect(values('email', 'Email: thu@example.com', 'github.com')).toEqual(['thu@example.com']);
+    expect(values('email', 'thu@mail.invalid', 'teamwork')).toEqual(['thu@mail.invalid']);
+    expect(values('email', 'Email:', 'thu@example.test', 'Excel')).toEqual(['thu@example.test']);
+  });
+
+  it.each([
+    [['Date of birth:', '10/04/1989']],
+    [['Date of birth: 10/04/', '1989']],
+    [['Ngày sinh:', '10-04-1989']],
+  ])('joins a birth date split from its label: %j', (lines) => {
+    expect(run(...lines)).toMatchObject({ birthDate: '1989-04-10', birthDatePrecision: 'day' });
+  });
+
+  it('takes no birth date from an unrelated next line', () => {
+    expect(run('Date of birth:', 'Phone: 0900000001').birthDate).toBeUndefined();
+    expect(run('Date of birth:', '2 years in sales').birthDate).toBeUndefined();
+  });
+});
+
+describe('wrapped entry lines and dates without diacritics (TC-057)', () => {
+  const run = (...lines: string[]) =>
+    applyRules([page(['Nguyễn Thị Thử', '', ...lines].join('\n'))], PROVINCES, TODAY).draft;
+
+  it('joins a "title - company" line wrapped above its date line', () => {
+    const { experiences } = run(
+      'Kinh nghiệm làm việc',
+      'Chuyên viên đào tạo - Công ty TNHH Thử Nghiệm',
+      'Gamma',
+      '08/2022 - 02/2023',
+      '- Đào tạo nhân viên mới.',
+    );
+    expect(experiences).toMatchObject([
+      {
+        title: 'Chuyên viên đào tạo',
+        company: 'Công ty TNHH Thử Nghiệm Gamma',
+        startMonth: '2022-08',
+        endMonth: '2023-02',
+        bullets: ['Đào tạo nhân viên mới.'],
+      },
+    ]);
+  });
+
+  it('joins a "school - major" line wrapped above its years', () => {
+    const { educations } = run(
+      'Học vấn',
+      'Trường Đại học Mẫu - Công nghệ thông',
+      'tin',
+      '2010 - 2014',
+    );
+    expect(educations).toMatchObject([
+      { school: 'Trường Đại học Mẫu', major: 'Công nghệ thông tin' },
+    ]);
+  });
+
+  it.each(['Hien tai', 'hien nay', 'den nay'])('reads "%s" as a current job', (now) => {
+    const { experiences } = run(
+      'Kinh nghiem lam viec',
+      'Nhan vien kinh doanh - Cong ty TNHH Vi Du Alpha',
+      `03/2014 - ${now}`,
+    );
+    expect(experiences).toMatchObject([{ isCurrent: true, endMonth: null }]);
+  });
+});
+
 describe('TC-065 outcome reasons', () => {
   const rules = (t: string) => contentReasons(applyRules([page(t)], PROVINCES, TODAY).draft);
   it('(a) no phone, no email → CONTACT_MISSING; (b) no name → NAME_MISSING; (c) both', () => {

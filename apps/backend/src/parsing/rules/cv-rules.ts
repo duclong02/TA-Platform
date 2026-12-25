@@ -250,6 +250,32 @@ const PHONE_CANDIDATE = /(?:\+|\b)(?:84|0)[\d .\-()]{7,18}\d\b/g;
 /** A line that holds only phone numbers (one, or several with a separator). */
 const PHONE_ONLY_LINE = /^[\d +.\-()/,;|]+$/;
 const EMAIL_CANDIDATE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+/** An address that ends in a common top-level domain: most likely not cut. */
+const COMPLETE_EMAIL =
+  /@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|vn|net|org|edu|info|io|me|co|sg|jp|kr|au|uk|us|de|fr|test|invalid)$/i;
+const EMAIL_FRAGMENT = /^[A-Za-z0-9._%+@-]+$/;
+
+/**
+ * Is `next` the rest of the email that `text` ends with? A narrow sidebar cuts an address before
+ * its "@", in the domain or in the top-level domain.
+ */
+function continuesEmail(text: string, next: string, labelled: boolean): boolean {
+  if (!EMAIL_FRAGMENT.test(next) || headingOf(next)) return false;
+  const tail = text.slice(text.lastIndexOf(' ') + 1);
+  if (!tail.includes('@')) {
+    // Only a token shaped like a local part is completed by the following "@domain".
+    if (!EMAIL_FRAGMENT.test(tail) || !next.includes('@')) return false;
+    return next.startsWith('@') ? /[._\d]/.test(tail) || labelled : labelled && /[._]/.test(tail);
+  }
+  if (COMPLETE_EMAIL.test(tail)) return next.startsWith('.') || /^[a-z]{1,2}$/.test(next);
+  return /^[a-z\d.@-]/.test(next);
+}
+
+/** A labelled phone value with no complete number at its end: it goes on in the next line. */
+function isCutPhone(value: string): boolean {
+  const last = value.split(/[,;/|]/).at(-1) ?? '';
+  return ![...last.matchAll(PHONE_CANDIDATE)].some((m) => normalizePhoneVN(m[0]).ok);
+}
 
 function findContacts(lines: readonly Line[]): {
   contacts: NonNullable<TalentDraft['contacts']>;
@@ -265,34 +291,44 @@ function findContacts(lines: readonly Line[]): {
     pages.add(page);
     contacts.push({ type, value, isPrimary: !contacts.some((c) => c.type === type) });
   };
+  /** Lines already read as part of an earlier line's email: not an address of their own. */
+  const emailRead = new Set<number>();
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] as Line;
     const f = fold(l.text);
     // Emails anywhere outside the dropped sections. In a narrow sidebar an address wraps: an
     // "Email:" label alone on its line, and an address split over lines without spaces.
-    let emailText = LABEL.email.test(f) && afterLabel(l.text) === '' ? '' : l.text;
+    const emailLabelled = LABEL.email.test(f);
+    let emailText = emailRead.has(i) || (emailLabelled && afterLabel(l.text) === '') ? '' : l.text;
     let j = i;
-    if (emailText === '' && lines[i + 1]) emailText = (lines[(j = i + 1)] as Line).text;
-    for (let k = 0; k < 3 && /\S+@\S*$/.test(emailText); k++) {
+    if (emailText === '' && !emailRead.has(i) && lines[i + 1])
+      emailText = (lines[(j = i + 1)] as Line).text;
+    for (let k = 0; k < 3; k++) {
       const next = lines[j + 1];
-      if (!next || !/^[A-Za-z0-9.-]+$/.test(next.text) || headingOf(next.text)) break;
+      if (!next || !continuesEmail(emailText, next.text, emailLabelled)) break;
       emailText += next.text;
       j += 1;
     }
     for (const m of emailText.matchAll(EMAIL_CANDIDATE)) {
       const e = normalizeEmail(m[0]);
-      if (e) push('email', e, l.page);
+      if (!e) continue;
+      push('email', e, l.page);
+      for (let k = i + 1; k <= j; k++) emailRead.add(k);
     }
     // Phones: on a phone-labelled line anywhere, or any line of the heading/contact block (not in
     // experience text, where figures like years or amounts could look like numbers).
     const labelled = LABEL.phone.test(f);
     if (!labelled && !['header', 'contact'].includes(l.section)) continue;
     if (!labelled && (LABEL.birth.test(f) || LABEL.address.test(f))) continue;
-    // As for emails: a label alone on its line (narrow sidebar) has its number on the next one.
+    // As for emails: in a narrow sidebar the number is on the line(s) after its label.
     let phoneText = l.text;
-    if (labelled && afterLabel(l.text) === '') {
-      const next = lines[i + 1]?.text ?? '';
-      phoneText = PHONE_ONLY_LINE.test(next) ? next : '';
+    if (labelled) {
+      phoneText = afterLabel(l.text);
+      for (let k = i + 1; k <= i + 2 && isCutPhone(phoneText); k++) {
+        const next = lines[k]?.text ?? '';
+        if (!PHONE_ONLY_LINE.test(next)) break;
+        phoneText = `${phoneText} ${next}`.trim();
+      }
     }
     for (const m of phoneText.matchAll(PHONE_CANDIDATE)) {
       const digits = m[0].replace(/\D/g, '');
@@ -331,6 +367,20 @@ export function parseBirthDate(
   m = /^(\d{4})\b/.exec(t);
   if (m && valid(Number(m[1]))) return { birthDate: `${m[1]}-01-01`, birthDatePrecision: 'year' };
   return null;
+}
+
+/** The birth value may be on the line after its label, or be cut after a separator. */
+function birthOf(
+  line: Line,
+  next: Line | undefined,
+  thisYear: number,
+): ReturnType<typeof parseBirthDate> {
+  const value = afterLabel(line.text) || line.text.replace(/^\D+/, '');
+  const whole = parseBirthDate(value, thisYear);
+  if (whole) return whole;
+  if (!next || !(value === '' || /[/.-]$/.test(value)) || !/^[\d/. -]+$/.test(next.text))
+    return null;
+  return parseBirthDate(`${value}${next.text}`, thisYear);
 }
 
 // ---------------------------------------------------------------- address
@@ -392,9 +442,9 @@ function findAddress(
 
 // On the original text (dates may end in "Hiện tại", "đến nay", "Present", …).
 const MONTH_RANGE =
-  /(\d{1,2})[/.-](\d{4})\s*[-–—]\s*(?:(\d{1,2})[/.-](\d{4})|(hiện tại|hiện nay|đến nay|nay|present|now|current))/iu;
+  /(\d{1,2})[/.-](\d{4})\s*[-–—]\s*(?:(\d{1,2})[/.-](\d{4})|(hiện tại|hiện nay|đến nay|hien tai|hien nay|den nay|nay|present|now|current))/iu;
 const YEAR_RANGE =
-  /((?:19|20)\d{2})\s*[-–—]\s*(?:((?:19|20)\d{2})|(hiện tại|hiện nay|đến nay|nay|present|now|current))/iu;
+  /((?:19|20)\d{2})\s*[-–—]\s*(?:((?:19|20)\d{2})|(hiện tại|hiện nay|đến nay|hien tai|hien nay|den nay|nay|present|now|current))/iu;
 const COMPANY_HINT =
   /\b(cong ty|cty|tnhh|co phan|tap doan|ngan hang|bank|co\.?|ltd|jsc|group|corp|corporation|inc|company|llc|plc|tong cong ty|chi nhanh)\b/;
 
@@ -405,21 +455,41 @@ function splitPair(s: string): [string, string] | null {
   return m ? [(m[1] as string).trim(), (m[2] as string).trim()] : null;
 }
 
+/**
+ * The head line of an entry, joined with its wrapped rest when a short line without a date, pair or
+ * label sits between a "a - b" line and the line with its dates.
+ */
+function entryHead(own: readonly Line[], i: number, dates: RegExp): { text: string; used: number } {
+  const head = (own[i] as Line).text;
+  const rest = own[i + 1]?.text;
+  const wrapped =
+    rest !== undefined &&
+    !dates.test(head) &&
+    dates.test(own[i + 2]?.text ?? '') &&
+    splitPair(head) !== null &&
+    splitPair(rest) === null &&
+    !BULLET.test(rest) &&
+    !/[\d:@]/.test(rest) &&
+    rest.split(' ').length <= 6;
+  return wrapped ? { text: `${head} ${rest}`, used: 2 } : { text: head, used: 1 };
+}
+
 function experiences(lines: readonly Line[]): NonNullable<TalentDraft['experiences']> {
   const own = lines.filter((l) => l.section === 'experience');
   const out: NonNullable<TalentDraft['experiences']> = [];
   for (let i = 0; i < own.length; i++) {
     const head = own[i] as Line;
     if (BULLET.test(head.text)) continue;
-    const pair = splitPair(head.text.replace(MONTH_RANGE, '').replace(/[()]/g, '').trim());
-    const dateLine = MONTH_RANGE.test(head.text) ? head : own[i + 1];
+    const { text, used } = entryHead(own, i, MONTH_RANGE);
+    const pair = splitPair(text.replace(MONTH_RANGE, '').replace(/[()]/g, '').trim());
+    const dateLine = MONTH_RANGE.test(head.text) ? head : own[i + used];
     const range = dateLine ? MONTH_RANGE.exec(dateLine.text) : null;
     if (!pair || !range) continue;
     let [title, company] = pair;
     if (COMPANY_HINT.test(fold(title)) && !COMPANY_HINT.test(fold(company)))
       [title, company] = [company, title];
     const bullets: string[] = [];
-    for (let j = i + (dateLine === head ? 1 : 2); j < own.length; j++) {
+    for (let j = i + (dateLine === head ? 1 : used + 1); j < own.length; j++) {
       const b = own[j] as Line;
       if (!BULLET.test(b.text)) break;
       bullets.push(stripBullet(b.text).slice(0, 1000));
@@ -450,9 +520,10 @@ const LEVELS: [RegExp, NonNullable<NonNullable<TalentDraft['educations']>[number
 function educations(lines: readonly Line[]): NonNullable<TalentDraft['educations']> {
   const own = lines.filter((l) => l.section === 'education');
   const out: NonNullable<TalentDraft['educations']> = [];
-  for (const head of own) {
+  for (const [i, head] of own.entries()) {
     if (BULLET.test(head.text)) continue;
-    const rest = head.text.replace(YEAR_RANGE, '').replace(/[()]/g, '').trim();
+    const { text } = entryHead(own, i, YEAR_RANGE);
+    const rest = text.replace(YEAR_RANGE, '').replace(/[()]/g, '').trim();
     const pair = splitPair(rest);
     if (!pair) continue; // a date line or free text
     const [school, major] = pair;
@@ -516,12 +587,9 @@ export function applyRules(
   if (contacts.length > 0)
     provenance.contacts = `page ${[...contactPages].sort((a, b) => a - b).join(',')}`;
 
-  for (const l of lines) {
+  for (const [i, l] of lines.entries()) {
     if (!LABEL.birth.test(fold(l.text))) continue;
-    const b = parseBirthDate(
-      afterLabel(l.text) || l.text.replace(/^\D+/, ''),
-      today.getUTCFullYear(),
-    );
+    const b = birthOf(l, lines[i + 1], today.getUTCFullYear());
     if (b) {
       draft.birthDate = b.birthDate;
       draft.birthDatePrecision = b.birthDatePrecision;
