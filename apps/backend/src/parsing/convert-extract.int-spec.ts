@@ -288,6 +288,43 @@ describe('real files: text layer, scans and DOC/DOCX (TC-059, TC-147 real tools)
       if (/^-\s/.test(line)) expect(line).not.toMatch(/@|\+84|0\d{2,3}[ .]?\d{3}/);
   });
 
+  it('a sidebar whose headings sit beside the main column is read column by column (TC-057)', async () => {
+    const column = (x: number, y: number, texts: string[]) =>
+      texts.map((t, i): [number, number, string] => [x, y + i * 13, t]);
+    const side = ['Lien he', 'Phone:', '0900000001', 'Email:', 'thu@example.test'];
+    const sideMore = ['Dia chi: Ha Noi', 'Ngay sinh: 17-12-', '1976'];
+    const main = ['Gioi thieu ban than', 'Co kinh nghiem lam viec tai nhieu moi truong khac nhau.'];
+    const education = ['Dai hoc Mau - Ke toan', '2010 - 2014', 'Du an', 'Mot du an mau.'];
+    const skills = ['Excel', 'Python', 'Photoshop', 'Giao tiep', 'Dam phan'];
+    // pdftotext alone reads "Ky nang", "Hoc van" next to each other here, then both contents.
+    const pdf = buildPdf([
+      {
+        lines: [
+          [72, 70, 'Nguyen Thi Thu'],
+          ...column(78, 108, [...side, ...sideMore]),
+          ...column(218, 108, main),
+          [78, 238, 'Ky nang'],
+          [218, 240, 'Hoc van'],
+          ...column(78, 254, skills),
+          ...column(218, 256, education),
+        ],
+      },
+    ]);
+    const doc = await extractText(pdf, ctx());
+    const lines = (doc.pages[0]?.text ?? '').split('\n').filter(Boolean);
+    expect(lines).toEqual([
+      'Nguyen Thi Thu',
+      ...side,
+      'Dia chi: Ha Noi',
+      'Ngay sinh: 17-12-1976',
+      'Ky nang',
+      ...skills,
+      ...main,
+      'Hoc van',
+      ...education,
+    ]);
+  });
+
   it('a mixed PDF: text pages read directly, the scanned page by real Tesseract (vie+eng)', async () => {
     const t = truth(cvs, 'cv-0000');
     const doc = await extractText(file(cvs, t.file), ctx());
