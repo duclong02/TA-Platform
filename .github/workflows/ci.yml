@@ -230,7 +230,7 @@ jobs:
       - name: Backend image - tools as non-root, both roles start
         if: env.BACKEND_CHANGED == 'true' && env.CODE_CHANGED == 'true' && hashFiles('apps/backend/Dockerfile') != ''
         run: |
-          echo "node:24-bookworm-slim is now $(docker buildx imagetools inspect node:24-bookworm-slim --format '{{.Manifest.Digest}}' || echo unavailable)"
+          echo "node:24-trixie-slim is now $(docker buildx imagetools inspect node:24-trixie-slim --format '{{.Manifest.Digest}}' || echo unavailable)"
           apps/backend/scripts/image-check.sh tools
           apps/backend/scripts/image-check.sh smoke
       - name: Real-tool test suites inside the backend image

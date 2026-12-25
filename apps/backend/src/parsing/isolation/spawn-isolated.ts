@@ -116,12 +116,12 @@ export async function withPrivateDir<T>(fn: (dir: string) => Promise<T>): Promis
  * The closer every child is exec'd through (fixes the descriptor leak seen on the first CI run).
  * `/bin/bash -c FD_CLOSER tahub-isolate KEY=VALUE… prlimit <limits> -- tool args…`:
  * 1. closes every descriptor >= 3 listed in /proc/self/fd (bash, because dash cannot close fds
- *    above 9; Node has no fcntl and util-linux in Debian bookworm has no close_range tool). Without
+ *    above 9; Node has no fcntl and util-linux in Debian has no close_range tool). Without
  *    /proc it fails closed (exit 126, reported as ToolStartError);
  * 2. execs `/usr/bin/env -i KEY=VALUE…`, so the tool gets exactly the allow-list (env -i also drops
  *    the PWD/SHLVL/_ that bash itself would export), and env execs prlimit, which execs the tool.
  * The pid (and so the process group, the RSS watchdog and the kill) stays the same through every
- * exec. /bin/bash and /usr/bin/env are Essential packages in Debian (node:24-bookworm-slim, ADR-0011)
+ * exec. /bin/bash and /usr/bin/env are Essential packages in Debian (node:24-trixie-slim, ADR-0011)
  * and present on Ubuntu runners.
  */
 export const FD_CLOSER = [

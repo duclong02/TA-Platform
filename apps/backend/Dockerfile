@@ -5,9 +5,10 @@
 #
 # How to run it: apps/backend/DOCKER.md.
 #
-# Base image (ADR-0011), pinned by digest (taken from the CI build of 2026-12-24). To update it,
-# take the tag's current digest, which the CI step "Backend image - tools as non-root" prints.
-ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+# Base image: Debian 13 trixie (ADR-0011; CTO decision 32). Not yet pinned by digest: the CI step
+# "Backend image - tools as non-root" prints the tag's digest; pin it here as
+# node:24-trixie-slim@sha256:<digest>.
+ARG NODE_IMAGE=node:24-trixie-slim
 
 # --- manifests only, so dependency layers are rebuilt only when dependencies change ---
 FROM ${NODE_IMAGE} AS manifests
@@ -41,15 +42,13 @@ FROM ${NODE_IMAGE} AS runtime
 # (src/parsing/isolation/spawn-isolated.ts CHILD_PATH).
 #   tesseract + vie/eng     OCR              libreoffice-writer-nogui  DOC/DOCX -> PDF
 #   poppler-utils           pdfinfo/toppm    libvips-tools             photo combine
-#   libheif-examples/de265  HEIC             util-linux                prlimit
-#   fonts-noto-core         Vietnamese       fonts-liberation2         Arial/Times metrics
+#   libheif + de265 plugin  HEIC decoding    util-linux                prlimit
+#   fonts-noto-core         Vietnamese       fonts-liberation          Arial/Times metrics
 # `upgrade` takes the distribution's security fixes that are newer than the base image (TC-112).
-# Two dependencies we do not use are then removed (fewer parsers next to untrusted files):
-# ImageMagick (only behind libvips' magickload fallback; uploads are JPEG, PNG or HEIC) and Python
-# (only for libvips-tools' vipsprofile script). libvips declares both, so dpkg is forced; the last
-# command fails the build if anything libvips loads is then missing. Do not apt-get on top of this.
-# (word splitting is intended for the package list; an empty list makes dpkg, and the build, fail)
-# hadolint ignore=DL3005,DL3008,DL4006,SC2046
+# Never remove packages with --force-depends: later layers must be able to apt-get (image-check.sh
+# tools runs `apt-get check`). Python and ImageMagick are hard dependencies of libvips here; the
+# ImageMagick loader is blocked at run time (VIPS_BLOCK_UNTRUSTED, spawn-isolated.ts).
+# hadolint ignore=DL3005,DL3008
 RUN apt-get update \
   && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends \
@@ -62,13 +61,9 @@ RUN apt-get update \
     libreoffice-writer-nogui \
     libvips-tools \
     libheif-examples \
-    libde265-0 \
+    libheif-plugin-libde265 \
     fonts-noto-core \
-    fonts-liberation2 \
-  && dpkg --purge --force-depends $(dpkg-query -W -f='${binary:Package}\n' \
-    | grep -E '^(python3|libpython3|libmagickcore|libmagickwand|imagemagick)') \
-  && rm -f /usr/lib/*-linux-gnu/vips-modules-*/vips-magick.so \
-  && ! { ldd /usr/lib/*-linux-gnu/libvips.so.42 /usr/lib/*-linux-gnu/vips-modules-*/*.so | grep 'not found'; } \
+    fonts-liberation \
   && rm -rf /var/lib/apt/lists/* \
   # The app is started with `node`; package managers are not needed at run time.
   && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \

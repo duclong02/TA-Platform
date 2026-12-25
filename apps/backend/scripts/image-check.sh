@@ -23,25 +23,26 @@ die() {
 }
 
 mode_tools() {
-  docker run --rm --network none "$IMAGE" bash -euo pipefail -c '
+  # No unmet or half-removed packages: later layers must be able to apt-get.
+  docker run --rm --network none --user 0 "$IMAGE" sh -c 'apt-get check && test -z "$(dpkg --audit)"'
+  # The sample on stdin is a tiny synthetic HEIC (HEVC); the image only decodes HEIC.
+  docker run -i --rm --network none "$IMAGE" bash -euo pipefail -c '
+    base64 -d >/tmp/sample.heic
     [ "$(id -u)" != 0 ] || { echo "runs as root" >&2; exit 1; }
     id
     langs="$(tesseract --list-langs)"; echo "$langs"
     grep -qx vie <<<"$langs"; grep -qx eng <<<"$langs"
     soffice --version
     vips --version
-    # libheif 1.15 (bookworm) has no --version option; its help text carries the version.
-    heif="$(heif-info --version 2>&1 || true)"; grep -m1 -E "^[0-9]+\.[0-9]+|libheif( version)?: *[0-9]+" <<<"$heif"
+    heif-info --version
     prlimit --version
     version="$(pdfinfo -v 2>&1)"; head -1 <<<"$version"
-    # HEIC (HEVC) really encodes and decodes; the test fixtures only carry HEIC stubs.
+    # HEIC really decodes, with the loaders blocked as in the isolated children.
     cd /tmp
-    vips black black.v 256 192
-    vips copy black.v "black.heic[compression=hevc]"
-    vips copy black.heic black.jpg
-    info="$(heif-info black.heic)"; grep -E "256x192" <<<"$info"
-    echo "HEIC encode and decode ok"
-  '
+    VIPS_BLOCK_UNTRUSTED=1 vips copy sample.heic sample.jpg
+    info="$(heif-info sample.heic)"; grep -E "64x48" <<<"$info"
+    echo "HEIC decode ok"
+  ' <"$ROOT/apps/backend/scripts/heic-sample.b64"
   docker image inspect "$IMAGE" --format 'image size (docker inspect): {{.Size}} bytes'
 }
 
@@ -130,9 +131,16 @@ mode_measure() {
   mkdir -p "$out"
   trap 'docker rm -f "$MEASURE" >/dev/null 2>&1 || true' EXIT
   docker rm -f "$MEASURE" >/dev/null 2>&1 || true
+  # The 40 MP HEIC input needs an HEVC encoder, which the shipped image does not contain: it is
+  # installed in this throw-away container (needs network), then the tool runs as uid 1000.
   # Written inside the container and copied out, so the host directory's owner does not matter.
-  docker run --name "$MEASURE" --network none "$IMAGE" \
-    node dist/tools/measure-children.js --out /tmp/measure-children.json
+  docker run --name "$MEASURE" --network host --user 0 -e HTTP_PROXY -e HTTPS_PROXY \
+    -e http_proxy -e https_proxy "$IMAGE" sh -ec '
+      apt-get update -qq
+      apt-get install -y -qq --no-install-recommends libheif-plugin-x265 >/dev/null
+      exec setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/home/node \
+        node dist/tools/measure-children.js --out /tmp/measure-children.json
+    '
   docker cp "$MEASURE:/tmp/measure-children.json" "$out/measure-children.json"
 }
 
