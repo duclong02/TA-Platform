@@ -74,10 +74,15 @@ export function findingsFromTrivy(report) {
   return out;
 }
 
-/** Split findings into failures (blocking, no active exception), excused and non-blocking. */
+/**
+ * Split findings into failures (blocking, no active exception), excused, unfixed and non-blocking.
+ * Image scope (OS packages): a High/Critical with no fixed version yet is reported as unfixed and
+ * does not block (user decision Q-068, 2026-12-25); it blocks as soon as the distribution ships a fix.
+ */
 export function evaluate(findings, exceptions, scope, now = new Date()) {
   const failures = [];
   const excused = [];
+  const unfixed = [];
   const warnings = [];
   for (const f of findings) {
     if (!BLOCKING.has(f.severity)) {
@@ -86,11 +91,13 @@ export function evaluate(findings, exceptions, scope, now = new Date()) {
     }
     const ex = activeException(exceptions, scope, f.ids, now);
     if (ex) excused.push({ ...f, exception: ex });
+    else if (scope === 'image' && !f.patched) unfixed.push(f);
     else failures.push(f);
   }
   return {
     failures,
     excused,
+    unfixed,
     warnings,
     expired: expiredExceptions(exceptions, now).filter((e) => e.scope === scope),
   };
@@ -100,9 +107,10 @@ export function printResult(title, result) {
   const line = (f) =>
     `${f.severity.toUpperCase().padEnd(8)} ${f.pkg} ${f.ids.join(' ')} ${f.title ?? ''}`.trim();
   console.log(
-    `${title}: ${result.failures.length} blocking, ${result.excused.length} excused, ${result.warnings.length} below High`,
+    `${title}: ${result.failures.length} blocking, ${result.excused.length} excused, ${(result.unfixed ?? []).length} unfixed, ${result.warnings.length} below High`,
   );
   for (const f of result.failures) console.log(`  FAIL    ${line(f)}`);
+  for (const f of result.unfixed ?? []) console.log(`  UNFIXED ${line(f)}`);
   for (const f of result.excused) {
     console.log(`  EXCUSED ${line(f)} (owner ${f.exception.owner}, until ${f.exception.expires})`);
   }

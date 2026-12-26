@@ -10,8 +10,8 @@
 //   timeout; on timeout the whole process group gets SIGKILL. Optionally an RSS watchdog (ADR-0011
 //   round 3 fallback) kills the group above a resident-memory limit;
 // - never gets a secret on its command line (callers pass file paths only).
-// Which memory mechanism each tool uses is decided by T-036's measurement inside the image; until
-// then `prlimit --as` (measured here well below 70% of the ADR limits, see the T-037 report).
+// Which memory mechanism each tool uses follows T-036's measurement inside the image (R2-07):
+// `prlimit --as` where valid inputs stay below 70% of it, else the RSS watchdog (photo tools).
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -25,6 +25,7 @@ export const CHILD_ENV_KEYS = [
   'TMPDIR',
   'LANG',
   'VIPS_CONCURRENCY',
+  'VIPS_BLOCK_UNTRUSTED',
   'OMP_THREAD_LIMIT',
   'TESSDATA_PREFIX',
   'MALLOC_ARENA_MAX',
@@ -51,6 +52,9 @@ export function childEnv(dir: string): Record<(typeof CHILD_ENV_KEYS)[number], s
     TMPDIR: dir,
     LANG: 'C.UTF-8',
     VIPS_CONCURRENCY: '1',
+    // libvips refuses the loaders it marks untrusted (OpenEXR, ImageMagick, PDF, SVG, ...).
+    // Uploads are only JPEG, PNG or HEIC, whose loaders stay.
+    VIPS_BLOCK_UNTRUSTED: '1',
     OMP_THREAD_LIMIT: '1',
     TESSDATA_PREFIX,
     MALLOC_ARENA_MAX: '2',
@@ -112,12 +116,12 @@ export async function withPrivateDir<T>(fn: (dir: string) => Promise<T>): Promis
  * The closer every child is exec'd through (fixes the descriptor leak seen on the first CI run).
  * `/bin/bash -c FD_CLOSER tahub-isolate KEY=VALUE… prlimit <limits> -- tool args…`:
  * 1. closes every descriptor >= 3 listed in /proc/self/fd (bash, because dash cannot close fds
- *    above 9; Node has no fcntl and util-linux in Debian bookworm has no close_range tool). Without
+ *    above 9; Node has no fcntl and util-linux in Debian has no close_range tool). Without
  *    /proc it fails closed (exit 126, reported as ToolStartError);
  * 2. execs `/usr/bin/env -i KEY=VALUE…`, so the tool gets exactly the allow-list (env -i also drops
  *    the PWD/SHLVL/_ that bash itself would export), and env execs prlimit, which execs the tool.
  * The pid (and so the process group, the RSS watchdog and the kill) stays the same through every
- * exec. /bin/bash and /usr/bin/env are Essential packages in Debian (node:24-bookworm-slim, ADR-0011)
+ * exec. /bin/bash and /usr/bin/env are Essential packages in Debian (node:24-trixie-slim, ADR-0011)
  * and present on Ubuntu runners.
  */
 export const FD_CLOSER = [

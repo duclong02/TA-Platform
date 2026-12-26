@@ -1,0 +1,29 @@
+# Build context of apps/backend/Dockerfile (T-036). Allow-list: everything is left out unless the
+# image needs it, so no .env file, secret, test result or real document can reach a layer.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!contracts/package.json
+!contracts/src
+!contracts/generated
+!apps/backend/package.json
+!apps/backend/nest-cli.json
+!apps/backend/prisma.config.ts
+!apps/backend/tsconfig.json
+!apps/backend/tsconfig.build.json
+!apps/backend/prisma
+!apps/backend/scripts
+!apps/backend/src
+
+# Inside the allowed directories: nothing generated, no tests, no local configuration.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+apps/backend/src/generated
+apps/backend/src/testing
+**/*.spec.ts
+**/*.int-spec.ts

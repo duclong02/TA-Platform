@@ -148,6 +148,7 @@ test('scan:image fails on a Critical finding from a recorded Trivy report and ho
             InstalledVersion: '1',
             Severity: 'CRITICAL',
             Title: 't',
+            FixedVersion: '2',
           },
         ],
       },
@@ -167,4 +168,42 @@ test('scan:image fails on a Critical finding from a recorded Trivy report and ho
       .status,
     1,
   );
+});
+
+test('scan:image reports a High/Critical OS finding with no fixed version but does not block on it (Q-068)', () => {
+  const trivy = {
+    Results: [
+      {
+        Target: 'debian',
+        Vulnerabilities: [
+          {
+            VulnerabilityID: 'CVE-2099-7',
+            PkgName: 'liby',
+            InstalledVersion: '1',
+            Severity: 'HIGH',
+            Title: 'u',
+          },
+          {
+            VulnerabilityID: 'CVE-2099-8',
+            PkgName: 'libz',
+            InstalledVersion: '1',
+            Severity: 'HIGH',
+            Title: 'v',
+            FixedVersion: '',
+          },
+        ],
+      },
+    ],
+  };
+  const f = join(dir, 'trivy-unfixed.json');
+  writeFileSync(f, JSON.stringify(trivy));
+  const r = run('scan-image.mjs', ['--trivy-file', f, '--exceptions', join(dir, 'none.json')]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /0 blocking, 0 excused, 2 unfixed/);
+  assert.match(r.stdout, /UNFIXED HIGH\s+liby@1 CVE-2099-7/);
+});
+
+test('a dependency advisory with no patched version still blocks (unfixed rule is image-only)', () => {
+  const findings = [{ ids: ['GHSA-x'], pkg: 'a@1', severity: 'high', patched: '' }];
+  assert.equal(evaluate(findings, [], 'deps').failures.length, 1);
 });
