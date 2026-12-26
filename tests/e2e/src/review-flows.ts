@@ -3,7 +3,7 @@ import type { APIRequestContext, Page, Response } from '@playwright/test';
 import { simpleCvPdf, uniquePhone, type SimpleCv } from '@tahub/synthdata';
 import { write } from './api.ts';
 import { expect, type FlowStepFn } from './fixtures.ts';
-import { runId } from './env.ts';
+import { attemptId } from './attempt.ts';
 import {
   CV_LINK_RE,
   LIST_ITEMS_RE,
@@ -12,6 +12,7 @@ import {
   isCall,
   type reviewUi,
 } from './review.ts';
+import { pickersReady } from './ui.ts';
 import type { UploadFile } from './uploads.ts';
 
 type Ui = ReturnType<typeof reviewUi>;
@@ -27,7 +28,7 @@ export function uniqueCv(
   project: string,
   extra: Partial<SimpleCv> = {},
 ): { cv: SimpleCv; file: UploadFile } {
-  const tag = `${key}-${project}-${runId()}`;
+  const tag = `${key}-${project}-${attemptId()}`;
   const slug = tag.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const cv: SimpleCv = {
     fullName: 'Trần Thị Duyệt',
@@ -92,7 +93,7 @@ export async function openDraft(
       expect((await link).status()).toBe(200);
       await expect(u.preview.or(u.previewUnavailable)).toBeVisible();
       await expect(u.fullName).toBeVisible();
-      await page.waitForLoadState('networkidle');
+      await pickersReady(page);
     });
   } finally {
     await held.dispose();
@@ -109,7 +110,7 @@ export function openFailedItem(page: Page, flowStep: FlowStepFn, u: Ui, id: stri
     expect((await link).status()).toBe(200);
     await expect(u.preview.or(u.previewUnavailable)).toBeVisible();
     await expect(u.fullName).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await pickersReady(page);
   });
 }
 

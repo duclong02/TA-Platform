@@ -74,7 +74,7 @@ export async function generatedCv(name: string): Promise<Buffer> {
         '--out',
         dir,
       ],
-      { stdio: 'ignore' },
+      { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     writeFileSync(
       join(GENERATED, 'README.txt'),
@@ -93,7 +93,7 @@ export async function generatedEdge(name: string): Promise<Buffer> {
     execFileSync(
       process.execPath,
       [join(REPO_ROOT, 'tests/tools/synthdata/src/cli.ts'), 'edge-files', '--out', dir],
-      { stdio: 'ignore' },
+      { stdio: ['ignore', 'ignore', 'pipe'] },
     );
   });
   return readFileSync(join(dir, name));

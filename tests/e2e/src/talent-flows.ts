@@ -4,7 +4,7 @@ import type { Page, Response } from '@playwright/test';
 import { searchKey } from '@tahub/synthdata';
 import { PATH, isResponse } from './api.ts';
 import { expect, type FlowStepFn } from './fixtures.ts';
-import type { TalentUi } from './ui.ts';
+import { pickersReady, type TalentUi } from './ui.ts';
 
 export interface SearchBody {
   q?: string;
@@ -42,7 +42,12 @@ export function searchTalents(
     await t.search.press('Enter');
     const response = await res;
     expect(response.status()).toBe(200);
-    await page.waitForLoadState('networkidle');
+    // The table shows this answer (callers read the rows right after the step).
+    const { items } = (await response.json()) as { items: { id: string }[] };
+    await expect
+      .poll(() => t.rows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-talent-id'))))
+      .toEqual(items.map((i) => i.id));
+    if (items.length === 0) await expect(t.empty).toBeVisible();
     return { response, body: response.request().postDataJSON() as SearchBody };
   });
 }
@@ -66,7 +71,7 @@ export function openTalentFromList(
     const r = await res;
     expect(r.status()).toBe(200);
     await expect(t.section('basics')).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await pickersReady(page);
     // ADR-0003: the record page takes only its id in the URL.
     const url = new URL(page.url());
     expect(url.pathname).toBe('/talents/view');

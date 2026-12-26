@@ -135,6 +135,8 @@ jobs:
         if: hashFiles('tests/e2e/playwright.config.*') != ''
         run: pnpm --filter @tahub/e2e exec playwright install --with-deps chromium webkit
       - name: Full E2E (desktop, iPhone-like, Pixel-like)
+        env:
+          E2E_REQUIRE_WEBKIT: '1'
         run: |
           pnpm stack:up
           pnpm e2e

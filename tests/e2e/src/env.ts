@@ -26,14 +26,37 @@ const port = (key: string, fallback: number): number => {
 export const BACKEND_PORT = port('E2E_BACKEND_PORT', 18080);
 export const WORKER_PORT = port('E2E_WORKER_PORT', 18787);
 
+/** TLS port in front of the backend's storage stand-in (src/stack/tls.ts). */
+export const STORAGE_TLS_PORT = port('E2E_STORAGE_TLS_PORT', 18443);
+
 /** The backend, reached directly (test hooks; the "no proxy secret -> 403" check). Never used by pages. */
 export const BACKEND_ORIGIN = `http://127.0.0.1:${BACKEND_PORT}`;
 /**
- * The Worker origin = the app origin = Playwright's baseURL (ADR-0008: one origin). `localhost`
- * rather than 127.0.0.1 because browsers treat http://localhost as a secure context, so the
- * `Secure` session cookie of M1.1 works without TLS.
+ * The Worker origin = the app origin = Playwright's baseURL (ADR-0008: one origin). HTTPS, as
+ * deployed: WebKit drops the `Secure` `__Host-` session cookie on http://localhost.
  */
-export const APP_ORIGIN = str('E2E_BASE_URL', `http://localhost:${WORKER_PORT}`).replace(/\/$/, '');
+export const APP_ORIGIN = str('E2E_BASE_URL', `https://localhost:${WORKER_PORT}`).replace(
+  /\/$/,
+  '',
+);
+
+/**
+ * Origin of the signed storage URLs (the backend's STORAGE_PUBLIC_ORIGIN). 127.0.0.1, not
+ * localhost: cookies are scoped by host, not port, and the session cookie must not reach storage.
+ */
+export const STORAGE_TLS_ORIGIN = `https://127.0.0.1:${STORAGE_TLS_PORT}`;
+
+/** True for the local stack, whose certificates are self-signed (src/stack/tls.ts). */
+export function isLoopbackOrigin(origin: string): boolean {
+  return ['localhost', '127.0.0.1'].includes(new URL(origin).hostname);
+}
+/**
+ * The stack is started here (web servers, test hooks, database) unless E2E_BASE_URL names a
+ * deployed environment (staging smoke).
+ */
+export const LOCAL_STACK = isLoopbackOrigin(APP_ORIGIN);
+/** Certificate errors are ignored on the local stack only; a deployed environment is verified. */
+export const IGNORE_TLS_ERRORS = LOCAL_STACK;
 
 /** Admin connection (may create databases): the compose default and the local role tahub/tahub. */
 export const PG_ADMIN_URL = str(
@@ -75,10 +98,18 @@ export const MAILPIT_URL = str(
 /** Mailpit SMTP, given to the backend as CAPTURE_SMTP_URL when E2E_MAIL_SOURCE=mailpit. */
 export const MAILPIT_SMTP_URL = str('E2E_MAILPIT_SMTP_URL', 'smtp://127.0.0.1:1025');
 
+/**
+ * The backend's STORAGE_PUBLIC_ORIGIN. TLS only when the pages are HTTPS: a plain-HTTP app origin
+ * is the parser benchmark, whose Node client would reject the self-signed certificate.
+ */
+export const STORAGE_PUBLIC_ORIGIN = APP_ORIGIN.startsWith('https:')
+  ? STORAGE_TLS_ORIGIN
+  : BACKEND_ORIGIN;
+
 /** Origins pages may call besides the app origin: signed storage URLs only (TC-018). Comma list. */
-// Default: the backend origin, where the local storage stand-in of M1.3 is expected to serve its
-// signed URLs (request to the CTO, T-033). Requests there must still carry no cookie (TC-018).
-export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', BACKEND_ORIGIN)
+// Default: the origin of the local storage stand-in (T-033). Requests there must still carry no
+// cookie (TC-018).
+export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', STORAGE_PUBLIC_ORIGIN)
   .split(',')
   .map((s) => s.trim())
   .filter((s) => s !== '');

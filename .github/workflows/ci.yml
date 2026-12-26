@@ -223,7 +223,7 @@ jobs:
         run: |
           pnpm stack:up
           if [ "$FULL_E2E" = "true" ]; then
-            pnpm e2e
+            E2E_REQUIRE_WEBKIT=1 pnpm e2e
           else
             pnpm e2e -- --grep @smoke --project=desktop-chrome
           fi

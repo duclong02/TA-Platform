@@ -1,6 +1,8 @@
 // Playwright config for the cross-app E2E suite (T-011; TEST_PLAN §4 E2E row, TC-018 harness part).
 // Base URL = the Worker origin (`wrangler dev`, ADR-0008 one origin); the real backend runs behind
 // it. Both are started here (webServer) after `pnpm stack:up` has prepared Postgres and the builds.
+// The local stack is HTTPS with a self-signed certificate (src/stack/tls.ts), in every project, so
+// the `Secure` session cookie takes the same path everywhere.
 //
 // Projects: desktop-chrome, mobile-chrome (Pixel profile, Chromium), mobile-safari (iPhone profile,
 // WebKit, third-party cookies blocked: WebKit's default cookie policy, which Playwright exposes no
@@ -22,6 +24,8 @@ import {
   ARTIFACTS_DIR,
   BACKEND_ORIGIN,
   E2E_DIR,
+  IGNORE_TLS_ERRORS,
+  LOCAL_STACK,
   PLAYWRIGHT_JSON,
   proxySecret,
   runId,
@@ -62,7 +66,15 @@ const SYSTEM_CHROME = process.env.E2E_CHROME_PATH ?? '/usr/bin/google-chrome';
 // PDF frames loading forever, so networkidle never arrives on pages with a CV preview.
 const HEADLESS_SHELL = process.env.E2E_HEADLESS_SHELL ?? '/opt/pw-browsers/chromium_headless_shell';
 
-function chromiumLaunch(): { executablePath?: string } {
+// Playwright's ignoreHTTPSErrors accepts the page's requests, but connections Chromium opens on its
+// own still reject the certificate, and workerd logs a handshake error for each. Loopback only.
+const chromiumArgs = IGNORE_TLS_ERRORS ? ['--ignore-certificate-errors'] : [];
+
+function chromiumLaunch(): { args: string[]; executablePath?: string } {
+  return { args: chromiumArgs, ...chromiumExecutable() };
+}
+
+function chromiumExecutable(): { executablePath?: string } {
   if (existsSync(chromium.executablePath())) return {};
   if (process.env.E2E_CHROME_PATH && existsSync(SYSTEM_CHROME))
     return { executablePath: SYSTEM_CHROME };
@@ -130,35 +142,40 @@ export default defineConfig({
   globalSetup: './src/global-setup.ts',
   use: {
     baseURL: APP_ORIGIN,
+    ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     locale: 'vi-VN',
     timezoneId: 'Asia/Ho_Chi_Minh',
   },
   projects,
-  webServer: [
-    {
-      name: 'backend',
-      command: 'node src/stack/serve.ts backend',
-      cwd: E2E_DIR,
-      // 403 without the proxy secret still means "up" (Playwright accepts 2xx-403).
-      url: `${BACKEND_ORIGIN}/api/v1/health`,
-      reuseExistingServer: false,
-      timeout: serverTimeout,
-      stdout: serverStdout,
-      stderr: 'pipe',
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-    },
-    {
-      name: 'worker',
-      command: 'node src/stack/serve.ts worker',
-      cwd: E2E_DIR,
-      url: `${APP_ORIGIN}/api/v1/health`,
-      reuseExistingServer: false,
-      timeout: serverTimeout,
-      stdout: serverStdout,
-      stderr: 'pipe',
-      gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
-    },
-  ],
+  // A deployed E2E_BASE_URL (staging smoke) is already running: start nothing locally.
+  webServer: !LOCAL_STACK
+    ? []
+    : [
+        {
+          name: 'backend',
+          command: 'node src/stack/serve.ts backend',
+          cwd: E2E_DIR,
+          // 403 without the proxy secret still means "up" (Playwright accepts 2xx-403).
+          url: `${BACKEND_ORIGIN}/api/v1/health`,
+          reuseExistingServer: false,
+          timeout: serverTimeout,
+          stdout: serverStdout,
+          stderr: 'pipe',
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+        },
+        {
+          name: 'worker',
+          command: 'node src/stack/serve.ts worker',
+          cwd: E2E_DIR,
+          url: `${APP_ORIGIN}/api/v1/health`,
+          ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
+          reuseExistingServer: false,
+          timeout: serverTimeout,
+          stdout: serverStdout,
+          stderr: 'pipe',
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+        },
+      ],
 });

@@ -9,7 +9,7 @@ import type { Page, Route } from '@playwright/test';
 import { uniquePdf } from '@tahub/synthdata';
 import { API, PATH } from '../../src/api.ts';
 import { expect, test } from '../../src/fixtures.ts';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { PATHS } from '../../src/ui.ts';
 import { uploadChain } from '../../src/upload-flows.ts';
 import { committed, uploadUi } from '../../src/uploads.ts';
@@ -112,7 +112,7 @@ test.describe('INT-006 polling on a fake clock', { tag: ['@M1.3', '@INT-006'] },
     const held = await holdProcessing(page);
     const u = uploadUi(page);
     await openApp(PATHS.home);
-    const id = await uploadAndPause(page, flowStep, `poll-${testInfo.project.name}-${runId()}`);
+    const id = await uploadAndPause(page, flowStep, `poll-${testInfo.project.name}-${attemptId()}`);
 
     await flowStep('INT-006.6', async () => {
       // First poll at 3 s (+/- 0.5 s), then one every 3 s.
@@ -165,7 +165,7 @@ test.describe('INT-006 polling on a fake clock', { tag: ['@M1.3', '@INT-006'] },
     const held = await holdProcessing(page, (n) => n === 3 || n === 4);
     const u = uploadUi(page);
     await openApp(PATHS.home);
-    await uploadAndPause(page, flowStep, `poll503-${testInfo.project.name}-${runId()}`);
+    await uploadAndPause(page, flowStep, `poll503-${testInfo.project.name}-${attemptId()}`);
 
     await flowStep('INT-006.6', async () => {
       await page.clock.runFor(15_500);

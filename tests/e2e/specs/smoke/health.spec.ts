@@ -5,8 +5,11 @@
 // (sign-in and upload on the mobile profiles) is not claimed here: its ID goes on the M1.1/M1.3
 // specs, so the graph does not mark NFR-008 / FE-002 AC5 as passed by a health page.
 import pg from 'pg';
-import { BACKEND_ORIGIN, E2E_DB_NAME, PG_ADMIN_URL, gitSha } from '../../src/env.ts';
+import { BACKEND_ORIGIN, E2E_DB_NAME, LOCAL_STACK, PG_ADMIN_URL, gitSha } from '../../src/env.ts';
 import { expect, test } from '../../src/fixtures.ts';
+
+// Against a deployed environment (staging smoke) only the app origin can be reached.
+const LOCAL_ONLY = 'needs the local stack: test hooks, test inbox, direct backend';
 
 async function backendDbSessions(): Promise<number> {
   const c = new pg.Client({ connectionString: PG_ADMIN_URL });
@@ -54,10 +57,12 @@ test.describe('health through the Worker', { tag: ['@smoke', '@M1.0', '@INT-013'
   }) => {
     // Since M1.1 the E2E backend creates the bootstrap Admin at start (ADMIN_BOOTSTRAP_EMAIL,
     // T-014), so its pool may already hold a connection: getHealth must not open another one.
-    const before = await backendDbSessions();
+    const before = LOCAL_STACK ? await backendDbSessions() : 0;
     const viaWorker = await request.get('/api/v1/health');
     expect(viaWorker.status()).toBe(200);
     expect(await viaWorker.json()).toEqual({ status: 'ok', version: gitSha() });
+    // The rest asks the backend and its database directly; a deployed environment exposes neither.
+    if (!LOCAL_STACK) return;
 
     const direct = await request.get(`${BACKEND_ORIGIN}/api/v1/health`);
     expect(direct.status()).toBe(403);
@@ -75,6 +80,7 @@ test.describe('test hooks', { tag: ['@smoke', '@M1.0'] }, () => {
     clock,
     request,
   }, testInfo) => {
+    test.skip(!LOCAL_STACK, LOCAL_ONLY);
     // One backend clock for all workers: move it from one project only.
     test.skip(
       testInfo.project.name !== 'desktop-chrome',
@@ -96,6 +102,7 @@ test.describe('mail capture', { tag: ['@smoke', '@M1.0'] }, () => {
     mail,
     request,
   }) => {
+    test.skip(!LOCAL_STACK, LOCAL_ONLY);
     await mail.requireAvailable();
     expect(Array.isArray(await mail.list())).toBe(true);
     // The inbox is a test hook on the backend only: the Worker does not forward it.
