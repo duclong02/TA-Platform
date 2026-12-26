@@ -10,7 +10,8 @@
 //   the worker role reachable at E2E_WORKER_API_ORIGIN (default: the backend origin)
 import { uniquePdf } from '@tahub/synthdata';
 import { API, write } from '../../src/api.ts';
-import { APP_ORIGIN, BACKEND_ORIGIN, runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
+import { APP_ORIGIN, BACKEND_ORIGIN } from '../../src/env.ts';
 import { expect, test } from '../../src/fixtures.ts';
 import { committed } from '../../src/uploads.ts';
 
@@ -44,7 +45,7 @@ test.describe('INT-014 scheduled maintenance', { tag: ['@M1.3', '@INT-014', '@cl
   }) => {
     const user = await newUser('abandoned'); // before the clock moves (admin session)
     await signIn(user.email);
-    const file = uniquePdf(committed('cv-0000.pdf'), `abandoned-${runId()}`);
+    const file = uniquePdf(committed('cv-0000.pdf'), `abandoned-${attemptId()}`);
     const created = await write(page.request, 'post', '/cv-uploads', {
       kind: 'document',
       files: [{ fileName: 'bo-do.pdf', mimeType: 'application/pdf', sizeBytes: file.length }],

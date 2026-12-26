@@ -12,7 +12,8 @@
 import type { APIRequestContext, Request } from '@playwright/test';
 import { uniquePdf, uniquePhone } from '@tahub/synthdata';
 import { PATH, isResponse, signInWithLink, write } from '../../src/api.ts';
-import { APP_ORIGIN, runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
+import { APP_ORIGIN } from '../../src/env.ts';
 import { expect, test } from '../../src/fixtures.ts';
 import {
   FAILED_PATH,
@@ -65,7 +66,7 @@ test.describe('INT-008 resolve a FAILED item by hand', { tag: ['@M1.4', '@INT-00
     await signIn(user.email);
     const u = reviewUi(page);
     const p = testInfo.project.name;
-    const tag = `${p}-${runId()}`;
+    const tag = `${p}-${attemptId()}`;
     const unreadable = await seedParseItem(page.request, [
       {
         name: 'encrypted.pdf',
@@ -176,7 +177,7 @@ test.describe('INT-008 resolve a FAILED item by hand', { tag: ['@M1.4', '@INT-00
     await flowStep('INT-008.3', async () => {
       await fillTalent(page, u, {
         fullName: 'Phạm Thị Mất Tệp',
-        email: `failed-gone-${p}-${runId()}@example.test`.toLowerCase(),
+        email: `failed-gone-${p}-${attemptId()}@example.test`.toLowerCase(),
       });
       const res = page.waitForResponse(isResolve);
       await u.resolveSave.click();
@@ -196,7 +197,7 @@ test.describe('INT-008 resolve a FAILED item by hand', { tag: ['@M1.4', '@INT-00
     await signIn(user.email);
     const u = reviewUi(page);
     const p = testInfo.project.name;
-    const phone = uniquePhone(`failed-dup-${p}-${runId()}`);
+    const phone = uniquePhone(`failed-dup-${p}-${attemptId()}`);
     const t = await talentWith(page.request, 'Ứng Viên Trùng Mẫu', [
       { type: 'phone', value: phone },
     ]);
@@ -251,7 +252,7 @@ test.describe('INT-008 resolve a FAILED item by hand', { tag: ['@M1.4', '@INT-00
     await openApp(PATHS.home);
     await openFailedList(page, flowStep, u);
     await openFailedItem(page, flowStep, u, item.id);
-    const stalePhone = uniquePhone(`failed-race-a-${p}-${runId()}`);
+    const stalePhone = uniquePhone(`failed-race-a-${p}-${attemptId()}`);
     await fillTalent(page, u, { fullName: 'Ngô Văn Chậm', phone: stalePhone });
 
     // The other user resolves the same item first, through the UI in a second browser context.
@@ -263,7 +264,7 @@ test.describe('INT-008 resolve a FAILED item by hand', { tag: ['@M1.4', '@INT-00
       const u2 = reviewUi(p2);
       await fillTalent(p2, u2, {
         fullName: 'Ngô Văn Nhanh',
-        phone: uniquePhone(`failed-race-b-${p}-${runId()}`),
+        phone: uniquePhone(`failed-race-b-${p}-${attemptId()}`),
       });
       const res2 = p2.waitForResponse(isResolve);
       await u2.resolveSave.click();

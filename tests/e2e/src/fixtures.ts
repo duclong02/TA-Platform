@@ -46,6 +46,7 @@ import {
   BACKEND_ORIGIN,
   CONTRACT_PATH,
   FLOW_TRACE_DIR,
+  IGNORE_TLS_ERRORS,
   MAIL_DIR,
   MAIL_SOURCE,
   MAILPIT_URL,
@@ -56,6 +57,7 @@ import {
 import { CaptureDirMailReader, type MailReader } from './mail.ts';
 import { MailpitClient } from './mailpit.ts';
 import { checkRequestOrigin, type OriginViolation } from './origin.ts';
+import { ui } from './ui.ts';
 import { BOOTSTRAP_ADMIN, uniqueUser } from './users.ts';
 import { createTalent, getCatalogues, type Catalogues, type Talent } from './talents.ts';
 
@@ -154,15 +156,22 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
           await page.goto(path, { waitUntil: 'commit' });
           return session;
         }
-        // Every page but the sign-in pages asks for the session once on load (T-018). Network idle
-        // alone can come before the app has started that call, which would then land in the next
-        // step's window, so the window also waits for the answer.
+        // Every page but the sign-in pages asks for the session once on load (T-018); the window
+        // waits for the answer and for the page that answer leads to.
         const session = path.startsWith('/sign-in')
           ? undefined
           : page.waitForResponse(isResponse('GET', `${API}/auth/sessions/current`));
         await page.goto(path);
         const answer = await session;
-        await page.waitForLoadState('networkidle');
+        if (answer?.status() === 200) await expect(ui(page).signOut).toBeVisible();
+        // 401 on a protected page: a full-page move to the sign-in page (INT-012.1x). '/health'
+        // is the one public page that asks for the session.
+        else if (answer?.status() === 401 && path !== '/health')
+          await page.waitForURL((url) => url.pathname === '/sign-in');
+        // Next's route announcer is added by an effect, so the page on screen has hydrated and a
+        // click on a link navigates in the app (a full load would ask for the session again).
+        await expect(page.locator('next-route-announcer')).toBeAttached();
+        await expect(page.locator('main h1')).toBeVisible();
         return answer;
       }),
     );
@@ -211,7 +220,10 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       let ready: Promise<APIRequestContext> | undefined;
       await use(() => {
         ready ??= (async () => {
-          ctx = await playwright.request.newContext({ baseURL: APP_ORIGIN });
+          ctx = await playwright.request.newContext({
+            baseURL: APP_ORIGIN,
+            ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
+          });
           await signInWithLink(ctx, createMailReader(), BOOTSTRAP_ADMIN.email);
           return ctx;
         })().catch((e: unknown) => {

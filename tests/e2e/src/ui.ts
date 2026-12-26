@@ -26,7 +26,7 @@
 //                            are shown in a role=alert element with the server's message text.
 //                            For a Recruiter: the permission-denied state (heading
 //                            states.permissionDeniedTitle) and no users table.
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { msg, type Lang } from './catalogue.ts';
 
 export const PATHS = {
@@ -237,4 +237,13 @@ export async function optionValues(select: Locator): Promise<string[]> {
 /** The option labels of a <select> picker. */
 export async function optionLabels(select: Locator): Promise<string[]> {
   return select.locator('option').evaluateAll((os) => os.map((o) => (o.textContent ?? '').trim()));
+}
+
+/**
+ * Every catalogue picker on the page has its data (a picker is `aria-busy` until then), so the
+ * calls it needs (INT-010.0, INT-010.1) have been made and answered, inside the current flow step.
+ * Call it once the form is visible.
+ */
+export async function pickersReady(page: Page): Promise<void> {
+  await expect(page.locator('[data-testid^="picker-"][aria-busy="true"]')).toHaveCount(0);
 }

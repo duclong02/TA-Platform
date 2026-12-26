@@ -17,7 +17,7 @@ import { renderPage } from './raster.ts';
 import { MARKER } from './constants.ts';
 import type { Doc } from './doc.ts';
 import { stripDiacritics } from './text.ts';
-import { execFileSync } from 'node:child_process';
+import { convertDocxToDoc } from './soffice.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,13 +76,9 @@ export async function generateCvs(out: OutDir, o: CvOptions): Promise<void> {
         const tmp = mkdtempSync(join(tmpdir(), 'synthdata-doc-'));
         try {
           writeFileSync(join(tmp, `${spec.id}.docx`), docx);
-          execFileSync(
-            'soffice',
-            ['--headless', '--convert-to', 'doc', '--outdir', tmp, join(tmp, `${spec.id}.docx`)],
-            { stdio: 'ignore', timeout: 120000 },
-          );
+          const converted = convertDocxToDoc(tmp, spec.id);
           file = `${spec.id}.doc`;
-          out.write(file, readFileSync(join(tmp, file)), 'cv-doc', 'manifest-only', {
+          out.write(file, readFileSync(converted), 'cv-doc', 'manifest-only', {
             deterministic: false,
           });
         } finally {

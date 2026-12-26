@@ -11,7 +11,7 @@
 import { exeAsPdf, uniquePdf, zipFile } from '@tahub/synthdata';
 import { PATH, countCalls, type ApiErrorBody } from '../../src/api.ts';
 import { expect, test, type FlowStepFn } from '../../src/fixtures.ts';
-import { runId } from '../../src/env.ts';
+import { attemptId } from '../../src/attempt.ts';
 import { PATHS } from '../../src/ui.ts';
 import { uploadChain, waitForResult } from '../../src/upload-flows.ts';
 import {
@@ -29,7 +29,7 @@ import type { Page } from '@playwright/test';
 const PDF = 'application/pdf';
 
 function tagOf(project: string, what: string): string {
-  return `${what}-${project}-${runId()}`;
+  return `${what}-${project}-${attemptId()}`;
 }
 
 /** INT-006.1 by the menu: the upload page opens and the file is chosen. */
