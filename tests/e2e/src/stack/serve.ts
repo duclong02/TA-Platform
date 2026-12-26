@@ -28,10 +28,12 @@ import {
   gitSha,
   proxySecret,
   STORAGE_DIR,
+  STORAGE_PUBLIC_ORIGIN,
   STORAGE_TLS_ORIGIN,
   STORAGE_TLS_PORT,
 } from '../env.ts';
 import { BOOTSTRAP_ADMIN } from '../users.ts';
+import { optionalBackendEnv } from './backend-env.ts';
 import { selfSignedCert, storageTlsProxy } from './tls.ts';
 
 /**
@@ -79,9 +81,11 @@ function backend(): void {
     JSON.stringify({ proxyAuthKeys: [proxySecret()], databaseUrl: databaseUrl() }),
     { mode: 0o600 },
   );
-  const storageTls = storageTlsProxy(selfSignedCert(dir), BACKEND_PORT);
-  storageTls.on('error', (e) => fail(`storage TLS port ${STORAGE_TLS_PORT}: ${e.message}`));
-  storageTls.listen(STORAGE_TLS_PORT, '127.0.0.1');
+  if (STORAGE_PUBLIC_ORIGIN === STORAGE_TLS_ORIGIN) {
+    const storageTls = storageTlsProxy(selfSignedCert(dir), BACKEND_PORT);
+    storageTls.on('error', (e) => fail(`storage TLS port ${STORAGE_TLS_PORT}: ${e.message}`));
+    storageTls.listen(STORAGE_TLS_PORT, '127.0.0.1');
+  }
   const child = spawn(process.execPath, [BACKEND_MAIN], {
     stdio: 'inherit',
     env: {
@@ -102,10 +106,9 @@ function backend(): void {
       RATE_LIMIT_IP_PER_HOUR: E2E_RATE_LIMIT_IP_PER_HOUR,
       ...mailEnv(),
       STORAGE_LOCAL_DIR: STORAGE_DIR,
-      // Signed upload and preview URLs point at the TLS terminator above.
-      STORAGE_PUBLIC_ORIGIN: STORAGE_TLS_ORIGIN,
-      // T-064: the benchmark gate is shown to fail with a test parser (PARSER_IMPL=fixed).
-      ...(process.env.E2E_PARSER_IMPL ? { PARSER_IMPL: process.env.E2E_PARSER_IMPL } : {}),
+      // Signed upload and preview URLs: the TLS terminator above, when the pages are HTTPS.
+      STORAGE_PUBLIC_ORIGIN,
+      ...optionalBackendEnv(process.env),
       LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
     },
   });

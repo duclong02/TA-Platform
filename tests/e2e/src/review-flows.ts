@@ -12,6 +12,7 @@ import {
   isCall,
   type reviewUi,
 } from './review.ts';
+import { pickersReady } from './ui.ts';
 import type { UploadFile } from './uploads.ts';
 
 type Ui = ReturnType<typeof reviewUi>;
@@ -92,7 +93,7 @@ export async function openDraft(
       expect((await link).status()).toBe(200);
       await expect(u.preview.or(u.previewUnavailable)).toBeVisible();
       await expect(u.fullName).toBeVisible();
-      await page.waitForLoadState('networkidle');
+      await pickersReady(page);
     });
   } finally {
     await held.dispose();
@@ -109,7 +110,7 @@ export function openFailedItem(page: Page, flowStep: FlowStepFn, u: Ui, id: stri
     expect((await link).status()).toBe(200);
     await expect(u.preview.or(u.previewUnavailable)).toBeVisible();
     await expect(u.fullName).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await pickersReady(page);
   });
 }
 

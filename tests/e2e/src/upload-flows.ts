@@ -99,7 +99,8 @@ export async function waitForResult(
     await expect(u.status).toHaveAttribute('data-status', /^(PARSED|FAILED)$/, {
       timeout: timeoutMs,
     });
-    await page.waitForLoadState('networkidle');
+    await expect(u.spinner).toHaveCount(0);
+    await expect(u.resultLink).toBeVisible();
     return (await u.status.getAttribute('data-status')) as string;
   });
 }

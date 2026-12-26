@@ -98,10 +98,18 @@ export const MAILPIT_URL = str(
 /** Mailpit SMTP, given to the backend as CAPTURE_SMTP_URL when E2E_MAIL_SOURCE=mailpit. */
 export const MAILPIT_SMTP_URL = str('E2E_MAILPIT_SMTP_URL', 'smtp://127.0.0.1:1025');
 
+/**
+ * The backend's STORAGE_PUBLIC_ORIGIN. TLS only when the pages are HTTPS: a plain-HTTP app origin
+ * is the parser benchmark, whose Node client would reject the self-signed certificate.
+ */
+export const STORAGE_PUBLIC_ORIGIN = APP_ORIGIN.startsWith('https:')
+  ? STORAGE_TLS_ORIGIN
+  : BACKEND_ORIGIN;
+
 /** Origins pages may call besides the app origin: signed storage URLs only (TC-018). Comma list. */
-// Default: the TLS origin of the local storage stand-in (T-033). Requests there must still carry
-// no cookie (TC-018).
-export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', STORAGE_TLS_ORIGIN)
+// Default: the origin of the local storage stand-in (T-033). Requests there must still carry no
+// cookie (TC-018).
+export const STORAGE_ORIGINS: readonly string[] = str('E2E_STORAGE_ORIGINS', STORAGE_PUBLIC_ORIGIN)
   .split(',')
   .map((s) => s.trim())
   .filter((s) => s !== '');
