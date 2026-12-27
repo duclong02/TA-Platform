@@ -100,14 +100,14 @@
   },
   {
     "name": "db_quota_suspended",
-    "description": "Requests refused because Neon is suspended or full. Read by tahub-ops, never alerted (TC-136)",
-    "runtimes": ["service"],
+    "description": "Requests refused, or ops runs without data, because Neon is suspended or full. Read by tahub-ops, never alerted (TC-136)",
+    "runtimes": ["service", "job"],
     "msg": ["db_quota_suspended"]
   },
   {
     "name": "db_unavailable",
-    "description": "Requests refused because the database is unreachable. Read by tahub-ops, never alerted (TC-136)",
-    "runtimes": ["service"],
+    "description": "Requests refused, or ops runs without data, because the database is unreachable. Read by tahub-ops, never alerted (TC-136)",
+    "runtimes": ["service", "job"],
     "msg": ["db_unavailable"]
   },
   {

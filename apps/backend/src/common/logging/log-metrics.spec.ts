@@ -9,13 +9,19 @@ import { EmailSendError, EmailSender } from '../../email/email-sender.js';
 import { EmailService } from '../../email/email.service.js';
 import { runBackup } from '../../jobs/backup/run-backup.js';
 import { sendAlert, type JobContext } from '../../jobs/job-context.js';
-import { OUTAGE_METRICS } from '../../jobs/ops/run-ops.js';
+import { OUTAGE_METRICS, runHourly, type OpsContext } from '../../jobs/ops/run-ops.js';
 import { runRestoreTest } from '../../jobs/restore-test/run-restore-test.js';
 import { MaintenanceService } from '../../maintenance/maintenance.service.js';
 import { FileUnreadableError } from '../../parsing/cv-parser.js';
 import { ParseJobService } from '../../parsing/parse-job.service.js';
 import { sweepStuckItems } from '../../parsing/parse-sweep.js';
-import { capturingLogger, counted, logMetrics, type LogLine } from '../../testing/log-metrics.js';
+import {
+  capturingLogger,
+  counted,
+  logMetric,
+  logMetrics,
+  type LogLine,
+} from '../../testing/log-metrics.js';
 import { CombineService } from '../../uploads/combine/combine.service.js';
 import { serviceUnavailable } from '../errors/db-errors.js';
 import { ErrorFilter } from '../errors/error.filter.js';
@@ -187,6 +193,25 @@ describe('T-054 log-based metrics of the services', () => {
   it('tahub-ops reads exactly metrics that are defined', () => {
     const names = logMetrics().map((m) => m.name);
     for (const metric of OUTAGE_METRICS) expect(names).toContain(metric);
+  });
+
+  it.each([
+    ['ECONNREFUSED', 'db_unavailable'],
+    ['53000', 'db_quota_suspended'],
+  ])('#47 the ops job that meets %s is counted by %s too', async (code, metric) => {
+    const { logger, lines } = capturingLogger();
+    const ctx = {
+      config: { opsDbHour: 0, alertLevels: [], neonCuHoursLimit: 1, neonEgressLimitBytes: 1 },
+      clock: new TestClock(NOW),
+      log: logger,
+      store: { read: () => Promise.resolve(undefined), write: () => Promise.resolve() },
+      monitoring: { points: () => Promise.resolve([]) },
+      readNeon: () => Promise.reject(new Error('not this test')),
+      openDatabase: () => Promise.reject(Object.assign(new Error('down'), { code })),
+    };
+    await runHourly(ctx as unknown as OpsContext);
+    expectCounted(metric, lines, 1);
+    expect(logMetric(metric).runtimes).toEqual(['service', 'job']);
   });
 
   it('a sign-in link request over the rate limit', async () => {

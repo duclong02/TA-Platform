@@ -4,6 +4,7 @@
 // ops bucket, so alerts still reach the Admins while the database is suspended.
 import type { Clock } from '../../clock/clock.js';
 import { billingMonthIct, ictDate } from '../../clock/time-rules.js';
+import { classifyDbError, type DbOutageReason } from '../../common/errors/db-errors.js';
 import type { JsonLogger } from '../../common/logging/json-logger.js';
 import type { EmailSender, RenderedEmail } from '../../email/email-sender.js';
 import type { OpsConfig } from '../job-config.js';
@@ -96,20 +97,43 @@ async function followCache(ctx: OpsContext, from: Recipients): Promise<void> {
   }
 }
 
+/** The database could not be asked: an outage, not a fault of this job (decision #47). */
+class DatabaseOutage extends Error {
+  constructor(
+    readonly reason: DbOutageReason,
+    cause: unknown,
+  ) {
+    super('database outage', { cause });
+  }
+}
+
+/** One connection for the Admins and `also`; only what goes wrong here can be a DatabaseOutage. */
+async function queryAdmins(
+  ctx: OpsContext,
+  also?: (db: OpsDatabase) => Promise<void>,
+): Promise<string[]> {
+  try {
+    const db = await ctx.openDatabase();
+    try {
+      const emails = await db.activeAdmins();
+      await also?.(db);
+      return emails;
+    } finally {
+      await db.end();
+    }
+  } catch (e) {
+    const reason = classifyDbError(e);
+    throw reason === null ? e : new DatabaseOutage(reason, e);
+  }
+}
+
 /** Reads the database once and stores the active Admins; `also` runs on the same connection. */
 async function readAdmins(
   ctx: OpsContext,
   also?: (db: OpsDatabase) => Promise<void>,
 ): Promise<Recipients> {
   const readAt = ctx.clock.now();
-  const db = await ctx.openDatabase();
-  let emails: string[];
-  try {
-    emails = await db.activeAdmins();
-    await also?.(db);
-  } finally {
-    await db.end();
-  }
+  const emails = await queryAdmins(ctx, also);
   return storeRecipients(ctx.store, { readAt, emails });
 }
 
@@ -192,9 +216,18 @@ class HourlyRun {
     if (ictHour < this.ctx.config.opsDbHour) return;
     if (this.state.lastRecipientRefreshDate === today) return;
     await this.step('recipient_refresh', async () => {
-      await readAdmins(this.ctx, async (db) => {
-        this.state.counters = await db.latestSizes();
-      });
+      try {
+        await readAdmins(this.ctx, async (db) => {
+          this.state.counters = await db.latestSizes();
+        });
+      } catch (e) {
+        if (!(e instanceof DatabaseOutage)) throw e;
+        // The line the outage logic counts; its one mail is how the Admins learn of it. The date is
+        // not remembered, so the next run tries again.
+        const msg = e.reason === 'DATABASE_QUOTA' ? 'db_quota_suspended' : 'db_unavailable';
+        this.ctx.log.warn(msg, { metric: msg, reason: e.reason });
+        return;
+      }
       this.state.lastRecipientRefreshDate = today;
       this.state.slotSyncPending = true;
     });

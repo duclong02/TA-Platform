@@ -245,7 +245,7 @@ the first run on, the addresses given to `90-budget.sh` are replaced by the Admi
 
 The outage mail counts the log lines `db_quota_suspended` and `db_unavailable` through log-based
 metrics of the same names, made by `95-observability.sh` (below); without them no outage mail is
-sent.
+sent. The hourly job writes the same lines, and still succeeds, when it cannot read the database.
 
 ## Metrics, alerts and dashboard (T-054)
 

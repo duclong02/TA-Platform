@@ -133,7 +133,7 @@ Cloud Monitoring sends these (subject names the policy; `infra/gcp/95-observabil
 | `tahub-<env>-parse-p95` | Dashboard `tahub-<env>`: upload-to-result time and queue redeliveries; check the worker's instances and the queue `parse-cv` |
 | `tahub-<env>-parse-failed-rate` | Dashboard: failures by reason; `PARSER_ERROR` points at the worker's log (`parse_job_error`) |
 | `tahub-<env>-http-5xx` | Cloud Logging: `jsonPayload.msg="request" AND jsonPayload.status>=500`, then the `unhandled error` line with the same `requestId` |
-| `tahub-<env>-ops-failed` | Read the log of `tahub-ops` / `tahub-ops-refresh`. A config error names the setting or secret; during a database outage the hourly job fails too |
+| `tahub-<env>-ops-failed` | Read the log of `tahub-ops` / `tahub-ops-refresh`. A config error names the setting or secret. A database outage alone does not fail the hourly job (it has its own single mail) |
 | `tahub-<env>-ops-silent` | No usage or outage mail is being sent. Check that `ops-hourly-<env>` is enabled and fires, then the job log; run `tahub-ops-<env>` by hand |
 | `tahub-<env>-neon-usage-stale` | The 90% guard of the backup works from the last reading plus the dumps since. Get `tahub-ops` running (its log: `code`); compare with the Neon console |
 | `tahub-<env>-storage-drift` | Compare the sizes in the worker's `storage_drift` log lines. Records without files: check the last restore or delete. Files without records: the daily maintenance has not removed them |

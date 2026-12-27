@@ -1022,12 +1022,13 @@ exit 0`,
     }
   });
 
-  it('the outage metrics count exactly the lines of the two services', () => {
+  it('the outage metrics count the lines of the two services and of the jobs', () => {
     for (const name of OUTAGE)
       has(
         fresh['gcp/95-observability.sh'].out,
-        `# metric ${name}: resource.type="cloud_run_revision" AND ` +
-          `resource.labels.service_name=~"^tahub-(api|worker)-stg$" AND jsonPayload.msg="${name}"\n`,
+        `# metric ${name}: ((resource.type="cloud_run_revision" AND ` +
+          `resource.labels.service_name=~"^tahub-(api|worker)-stg$") OR (resource.type="cloud_run_job" AND ` +
+          `resource.labels.job_name=~"^tahub-(ops|ops-refresh|backup|restore-test)-stg$")) AND jsonPayload.msg="${name}"\n`,
       );
   });
 

@@ -162,10 +162,9 @@ describe('tahub-ops --mode=hourly: the database window (TC-140, TC-150 h)', () =
     });
   });
 
-  it('retries a failed window run in the next hour, once per run', async () => {
+  it('retries a window run without a database in the next hour, once per run', async () => {
     w.db.down = true;
-    w.clock.set(at(10, 2));
-    expect(await runHourly(w.ctx)).toBe(1);
+    await hourly(at(10, 2));
     expect(w.db.opened).toBe(1);
     expect((await stored('alert-state.json')).lastRecipientRefreshDate).toBeUndefined();
     w.db.down = false;
@@ -173,6 +172,59 @@ describe('tahub-ops --mode=hourly: the database window (TC-140, TC-150 h)', () =
     await hourly(at(10, 4));
     expect(w.db.opened).toBe(2);
     expect(w.logs.join()).not.toContain('canary');
+  });
+
+  // Decision #47: an outage is mailed once by the outage logic, so it does not fail the job too.
+  const fail = (code: string) => () => Promise.reject(Object.assign(new Error('canary'), { code }));
+  const database = (over: Partial<Awaited<ReturnType<OpsContext['openDatabase']>>>) => () =>
+    Promise.resolve({
+      activeAdmins: () => Promise.resolve([...ADMINS]),
+      latestSizes: () => Promise.resolve(undefined),
+      end: () => Promise.resolve(),
+      ...over,
+    });
+
+  it.each([
+    ['refuses the connection', 'db_unavailable', () => fail('ECONNREFUSED')],
+    ['drops a query', 'db_unavailable', () => database({ activeAdmins: fail('57P01') })],
+    ['has used up its quota', 'db_quota_suspended', () => fail('53000')],
+  ])('a database that %s is logged as %s and does not fail the run', async (_name, msg, open) => {
+    w.ctx.openDatabase = open();
+    await hourly(at(10, 2));
+    expect(w.logs.filter((l) => l.includes(`"msg":"${msg}"`))).toHaveLength(1);
+    expect(w.logs.join()).not.toContain('recipient_refresh_failed');
+    expect(w.logs.join()).not.toContain('canary');
+    expect((await stored('alert-state.json')).lastRecipientRefreshDate).toBeUndefined();
+  });
+
+  it('any other database error still fails the run', async () => {
+    w.ctx.openDatabase = database({ latestSizes: fail('42501') });
+    w.clock.set(at(10, 2));
+    expect(await runHourly(w.ctx)).toBe(1);
+    expect(w.logs.join()).toContain('recipient_refresh_failed');
+    expect(w.logs.join()).not.toContain('db_unavailable');
+  });
+
+  it('a network error of the ops bucket is not taken for the database', async () => {
+    const write = w.ctx.store.write.bind(w.ctx.store);
+    w.ctx.store.write = (name, text) =>
+      name === 'alert-recipients.json' ? fail('ECONNREFUSED')() : write(name, text);
+    w.clock.set(at(10, 2));
+    expect(await runHourly(w.ctx)).toBe(1);
+    expect(w.logs.join()).toContain('recipient_refresh_failed');
+    expect(w.logs.join()).not.toContain('db_unavailable');
+  });
+
+  it('another step that fails during a database outage still fails the run', async () => {
+    w.db.down = true;
+    w.signals.db_quota_suspended = [at(10, 1, 30)];
+    await w.ctx.store.write(
+      'alert-recipients.json',
+      JSON.stringify({ readAt: at(9, 2).toISOString(), emails: ADMINS }),
+    );
+    w.mail.failNextSends(1);
+    w.clock.set(at(10, 2));
+    expect(await runHourly(w.ctx)).toBe(1);
   });
 
   it('a channel update that fails is retried from the cache, without the database', async () => {
@@ -463,9 +515,7 @@ describe('TC-136 the outage mail', () => {
     // 27 hours after the cluster, 13 after the single one: a second cluster is the same outage.
     w.db.down = true; // or the morning's read would end it
     w.signals.db_unavailable = minutes(at(11, 11, 30), 0, 1, 2);
-    w.clock.set(at(11, 12));
-    expect(await runHourly(w.ctx)).toBe(1);
-    expect(newMail()).toEqual([]);
+    expect(await hourly(at(11, 12))).toEqual([]);
   });
 
   it('carries no personal data and no address', async () => {
