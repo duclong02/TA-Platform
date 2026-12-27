@@ -1,7 +1,7 @@
 // T-053: configuration of the backup and restore-test jobs. TC-143: the test hooks of
 // TEST_PLAN §11.3 item 12 are refused in staging and production.
 import { ConfigError } from '../config/config.js';
-import { checkJobSecrets, loadJobConfig } from './job-config.js';
+import { checkJobSecrets, checkOpsSecrets, loadJobConfig, loadOpsConfig } from './job-config.js';
 
 const ACCOUNT = '0'.repeat(32);
 const staging = {
@@ -79,5 +79,77 @@ describe('job configuration', () => {
     expect(() => checkJobSecrets(config, all)).not.toThrow();
     for (const key of Object.keys(all).filter((k) => k !== 'proxyAuthKeys'))
       expect(() => checkJobSecrets(config, { ...all, [key]: undefined })).toThrow(key);
+  });
+});
+
+describe('ops job configuration', () => {
+  const ops = {
+    APP_ENV: 'staging',
+    SECRETS_FILE: '/secrets/ops.json',
+    R2_ACCOUNT_ID: ACCOUNT,
+    OPS_BUCKET: 'tahub-stg-ops',
+    EMAIL_FROM: 'TA Talent Hub <no-reply@example.test>',
+    NEON_PROJECT_ID: 'still-sun-123456',
+    GCP_PROJECT_ID: 'tahub-stg',
+  };
+
+  it('needs no backups bucket and has the ADR-0012 defaults', () => {
+    expect(loadOpsConfig(ops)).toMatchObject({
+      storageAdapter: 'r2',
+      opsBucket: 'tahub-stg-ops',
+      opsDbHour: 2,
+      neonApiBaseUrl: 'https://console.neon.tech/api/v2',
+      monitoringApiBaseUrl: 'https://monitoring.googleapis.com',
+      metadataBaseUrl: 'http://metadata.google.internal',
+      cloudflareApiBaseUrl: 'https://api.cloudflare.com/client/v4',
+      cloudflareAccountId: ACCOUNT,
+      neonEgressLimitBytes: 5 * 1024 ** 3,
+      neonCuHoursLimit: 100,
+      freeDbLimitBytes: 1024 ** 3,
+      freeStorageLimitBytes: 10 * 1024 ** 3,
+      alertLevels: [70, 90],
+    });
+  });
+
+  it('takes CLOUDFLARE_ACCOUNT_ID, else the R2 account', () => {
+    const other = 'a'.repeat(32);
+    expect(loadOpsConfig({ ...ops, CLOUDFLARE_ACCOUNT_ID: other }).cloudflareAccountId).toBe(other);
+  });
+
+  it.each(['OPS_BUCKET', 'EMAIL_FROM', 'NEON_PROJECT_ID', 'GCP_PROJECT_ID', 'SECRETS_FILE'])(
+    'requires %s in staging',
+    (key) => {
+      expect(() => loadOpsConfig({ ...ops, [key]: '' })).toThrow(ConfigError);
+    },
+  );
+
+  it.each([
+    ['NEON_PROJECT_ID', '../projects'],
+    ['GCP_PROJECT_ID', 'a/b'],
+    ['OPS_DB_HOUR', '24'],
+    ['NEON_CU_HOURS_LIMIT', '0'],
+    ['FREE_DB_LIMIT_BYTES', '1.5'],
+    ['ALERT_LEVELS', '70,101'],
+    // The base URLs carry bearer tokens.
+    ['NEON_API_BASE_URL', 'http://console.neon.tech/api/v2'],
+    ['MONITORING_API_BASE_URL', 'http://monitoring.googleapis.com'],
+    ['CLOUDFLARE_API_BASE_URL', 'ftp://api.cloudflare.com'],
+    ['TEST_NOW', '2026-12-01T00:00:00Z'],
+  ])('refuses %s=%s in staging', (key, value) => {
+    expect(() => loadOpsConfig({ ...ops, [key]: value })).toThrow(ConfigError);
+  });
+
+  it('needs the database, mail and ops-bucket secrets; Neon and Cloudflare keys may be absent', () => {
+    const config = loadOpsConfig(ops);
+    const secrets = {
+      proxyAuthKeys: [],
+      databaseUrl: 'postgresql://u@db.example.test/x',
+      resendApiKey: 'r'.repeat(32),
+      r2AccessKeyId: 'a'.repeat(32),
+      r2SecretAccessKey: 's'.repeat(32),
+    };
+    expect(() => checkOpsSecrets(config, secrets)).not.toThrow();
+    for (const key of ['databaseUrl', 'resendApiKey', 'r2AccessKeyId', 'r2SecretAccessKey'])
+      expect(() => checkOpsSecrets(config, { ...secrets, [key]: undefined })).toThrow(key);
   });
 });

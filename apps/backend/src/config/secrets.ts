@@ -21,6 +21,9 @@ export interface AppSecrets {
   /** T-053: read-only R2 token of the ops bucket, in the backup jobs' secret only (ADR-0012). */
   opsR2AccessKeyId?: string | undefined;
   opsR2SecretAccessKey?: string | undefined;
+  /** T-070: Neon project-scoped API key and Cloudflare analytics token, in the ops secret only. */
+  neonApiKey?: string | undefined;
+  cloudflareApiToken?: string | undefined;
 }
 
 export const NO_SECRETS: AppSecrets = Object.freeze({ proxyAuthKeys: [], databaseUrl: undefined });
@@ -86,6 +89,13 @@ export function parseSecrets(json: string): AppSecrets {
     }
   }
 
+  for (const k of ['neonApiKey', 'cloudflareApiToken']) {
+    const v = obj[k];
+    if (v !== undefined && (typeof v !== 'string' || !/^[\x21-\x7e]{8,256}$/.test(v))) {
+      fail(k, 'must be a string of 8-256 printable characters');
+    }
+  }
+
   return Object.freeze({
     proxyAuthKeys: Object.freeze([...(keys as string[])]),
     databaseUrl: db as string | undefined,
@@ -94,6 +104,8 @@ export function parseSecrets(json: string): AppSecrets {
     r2SecretAccessKey: obj.r2SecretAccessKey as string | undefined,
     opsR2AccessKeyId: obj.opsR2AccessKeyId as string | undefined,
     opsR2SecretAccessKey: obj.opsR2SecretAccessKey as string | undefined,
+    neonApiKey: obj.neonApiKey as string | undefined,
+    cloudflareApiToken: obj.cloudflareApiToken as string | undefined,
   });
 }
 

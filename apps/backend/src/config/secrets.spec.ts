@@ -102,6 +102,19 @@ describe('secrets file', () => {
     );
   });
 
+  it('T-070: reads the Neon key and the Cloudflare token of the ops job', () => {
+    // Synthetic, and written so that the secret scan does not take them for real keys.
+    const keys = { neonApiKey: 'n'.repeat(24), cloudflareApiToken: 'c'.repeat(12) };
+    expect(parseSecrets(JSON.stringify(keys))).toMatchObject(keys);
+    for (const [key, bad] of [
+      ['neonApiKey', 'has a space in it'],
+      ['neonApiKey', 'short'],
+      ['cloudflareApiToken', 'line\nbreak-token'],
+      ['cloudflareApiToken', 42],
+    ] as const)
+      expect(() => parseSecrets(JSON.stringify({ [key]: bad }))).toThrow(key);
+  });
+
   it('an unreadable file is a ConfigError without the path contents', () => {
     expect(() => loadSecrets(join(dir, 'missing.json'))).toThrow(ConfigError);
   });
