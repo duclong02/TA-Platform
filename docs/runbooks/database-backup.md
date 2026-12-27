@@ -228,12 +228,10 @@ hashes. CV files are **not** in the database dumps: a deleted object cannot be b
      aws s3 cp <file> "s3://$B/$key" --content-type <mime_type> --endpoint-url "$R2_S3"
      ```
 
-   - The file is gone for good: tell the talent's Recruiter. Note `size_bytes` of the look-up in
-     your ticket, then stop counting it. The record and the talent's history stay.
-
-     ```sql
-     UPDATE cv_files SET size_bytes = 1 WHERE storage_key = :'key';
-     ```
+   - The file is gone for good: tell the talent's Recruiter, who asks the talent for the CV again
+     and uploads it. Do not edit `cv_files` by hand to silence the alert (CTO decision #50): the
+     record must keep its real size. The drift alert keeps firing until the CV is back; note the
+     key and `size_bytes` in your ticket so the repeat mails are expected.
 
 4. **Check and clean up.** Run the full maintenance (step 3 of "Recover from Neon suspension") and
    read the new `storage_drift` line. Then `rm -r "$work"`, delete the temporary R2 tokens and
