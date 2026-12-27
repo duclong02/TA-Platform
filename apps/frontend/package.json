@@ -10,6 +10,7 @@
     "test": "node scripts/vitest.mjs",
     "test:edge": "node scripts/vitest.mjs --config edge/vitest.config.mts",
     "i18n:check": "node scripts/i18n-check.mjs",
+    "lhci": "node scripts/lhci.mjs",
     "dev:edge": "wrangler dev"
   },
   "dependencies": {
@@ -28,7 +29,9 @@
     "@types/react-dom": "^19.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.2.0",
+    "lighthouse": "^13.9.1",
     "msw": "^3.0.10",
+    "puppeteer-core": "^26.3.0",
     "vitest": "^5.1.2",
     "wrangler": "^4.173.1"
   }
