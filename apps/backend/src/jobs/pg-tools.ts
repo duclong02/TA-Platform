@@ -47,6 +47,7 @@ export function pgEnv(databaseUrl: string): PgEnv {
     ['sslmode', 'PGSSLMODE'],
     ['sslrootcert', 'PGSSLROOTCERT'],
     ['channel_binding', 'PGCHANNELBINDING'],
+    ['options', 'PGOPTIONS'],
   ] as const) {
     const v = u.searchParams.get(param);
     if (v !== null) env[name] = v;
