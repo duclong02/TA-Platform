@@ -120,6 +120,8 @@ describe('TC-131: the database part only in the daily window; never through the 
 });
 
 describe('R1-05 storage drift over days', () => {
+  const ORPHAN_BYTES = 8 * 1024 ** 2;
+
   it('is reported from the second consecutive day, not after a day without it', async () => {
     const orphan = cvKey('f'.repeat(64), 'pdf');
     const persisting = () =>
@@ -139,11 +141,12 @@ describe('R1-05 storage drift over days', () => {
     await pgc.query(`DELETE FROM usage_counters`);
     const start = await day(0);
     // Other suites may leave files in the shared stand-in: the orphan adds to whatever is there.
-    await storage.put(orphan, Buffer.alloc(33), 'application/pdf');
+    // Well above the 1 MiB of decision #48, whatever small files are there.
+    await storage.put(orphan, Buffer.alloc(ORPHAN_BYTES), 'application/pdf');
     await pgc.query(`UPDATE usage_counters SET storage_drift_bytes = 0`);
     try {
-      expect(await day(1)).toEqual({ reported: 0, drift: start.drift + 33 });
-      expect(await day(2)).toEqual({ reported: 1, drift: start.drift + 33 });
+      expect(await day(1)).toEqual({ reported: 0, drift: start.drift + ORPHAN_BYTES });
+      expect(await day(2)).toEqual({ reported: 1, drift: start.drift + ORPHAN_BYTES });
       // A second run of the same day compares with the day before, not with itself.
       expect((await day(2)).reported).toBe(1);
       // A day without a measurement breaks the row of days.

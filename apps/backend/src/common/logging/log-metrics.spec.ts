@@ -235,8 +235,11 @@ describe('T-054 log-based metrics of the services', () => {
 });
 
 describe('T-054 storage drift (R1-05)', () => {
-  /** One daily maintenance with `orphan` bytes in the bucket that no record names. */
-  async function maintenance(orphan: number, yesterday: bigint | null) {
+  const MIB = 1024 ** 2;
+  const GIB = 1024 ** 3;
+
+  /** One daily maintenance where the bucket holds `drift` bytes more than the `recorded` ones. */
+  async function maintenance(drift: number, yesterday: number | null, recorded = 100 * MIB) {
     const { logger, lines } = capturingLogger();
     const done = () => Promise.resolve({ count: 0 });
     const db = {
@@ -248,15 +251,18 @@ describe('T-054 storage drift (R1-05)', () => {
       storageDeleteOutbox: { findMany: () => Promise.resolve([]) },
       usageCounter: {
         create: () => Promise.resolve(),
-        findFirst: () => Promise.resolve({ storageDriftBytes: yesterday }),
+        findFirst: () =>
+          Promise.resolve({
+            storageDriftBytes: yesterday === null ? null : BigInt(yesterday),
+          }),
       },
     };
     const storage = {
       list: (prefix: string) =>
-        Promise.resolve(prefix === 'cv/' ? [{ key: 'cv/x', size: 100 + orphan }] : []),
+        Promise.resolve(prefix === 'cv/' ? [{ key: 'cv/x', size: recorded + drift }] : []),
     };
     const sizes = {
-      cvFilesBytes: () => Promise.resolve(100),
+      cvFilesBytes: () => Promise.resolve(recorded),
       databaseBytes: () => Promise.resolve(1),
       backupsBytes: () => Promise.resolve(1),
     };
@@ -271,16 +277,24 @@ describe('T-054 storage drift (R1-05)', () => {
     return lines;
   }
 
-  it('counts a drift that is non-zero today and was yesterday', async () => {
-    expectCounted('storage_drift', await maintenance(7, 7n), 1);
+  // Decision #48: above max(1 MiB, 0.5% of the recorded bytes) on both days.
+  it.each([
+    ['1 MiB and a byte of 100 MiB', MIB + 1, MIB + 1, 100 * MIB],
+    ['records without files', -2 * MIB, -2 * MIB, 100 * MIB],
+    ['6 MiB of 1 GiB', 6 * MIB, 6 * MIB, GIB],
+  ])('counts a drift of %s on two days', async (_name, today, yesterday, recorded) => {
+    expectCounted('storage_drift', await maintenance(today, yesterday, recorded), 1);
   });
 
   it.each([
-    ['is the first day', 7, null],
-    ['was zero yesterday', 7, 0n],
-    ['is gone today', 0, 7n],
-  ])('counts nothing when the drift %s', async (_name, today, yesterday) => {
-    expectCounted('storage_drift', await maintenance(today, yesterday), 0);
+    ['is the first day', 2 * MIB, null, 100 * MIB],
+    ['was zero yesterday', 2 * MIB, 0, 100 * MIB],
+    ['is gone today', 0, 2 * MIB, 100 * MIB],
+    ['is exactly 1 MiB', MIB, MIB, 100 * MIB],
+    ['was small yesterday', 2 * MIB, 7, 100 * MIB],
+    ['is 5 MiB of 1 GiB (under 0.5%)', 5 * MIB, 5 * MIB, GIB],
+  ])('counts nothing when the drift %s', async (_name, today, yesterday, recorded) => {
+    expectCounted('storage_drift', await maintenance(today, yesterday, recorded), 0);
   });
 });
 

@@ -94,7 +94,7 @@
   },
   {
     "name": "storage_drift",
-    "description": "CV bucket and records differed today and on the day before",
+    "description": "CV bucket and records differed by over 1 MiB and 0.5% today and on the day before",
     "runtimes": ["service"],
     "msg": ["storage_drift_persisting"]
   },

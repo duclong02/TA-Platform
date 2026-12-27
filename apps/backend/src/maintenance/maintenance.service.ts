@@ -31,6 +31,9 @@ export interface MaintenanceSummary {
 
 const CV_PREFIX = 'cv/';
 const DAY_MS = 24 * 3_600_000;
+/** Decision #48: a drift counts above the larger of these two, the share being of the recorded bytes. */
+const DRIFT_FLOOR_BYTES = 1024 ** 2;
+const DRIFT_SHARE = 0.005;
 /** BE-002: rate limits look back one hour; older events are kept a day for diagnosis, then purged. */
 const RATE_EVENT_KEEP_MS = 24 * 3_600_000;
 const OUTBOX_MAX_ATTEMPTS = 20;
@@ -108,10 +111,15 @@ export class MaintenanceService {
   /**
    * R1-05: a drift of one day can be an upload or a delete in progress; one that was there on the
    * previous calendar day (Asia/Ho_Chi_Minh) too is what the alert policy counts. Kept in
-   * usage_counters, because a Monitoring condition cannot look back further than 25 hours.
+   * usage_counters, because a Monitoring condition cannot look back further than 25 hours. Small
+   * leftovers of interrupted work are tolerated (#48); both days are held against today's limit.
    */
-  private async reportPersistingDrift(driftBytes: number | null): Promise<void> {
-    if (driftBytes === null || driftBytes === 0) return;
+  private async reportPersistingDrift(
+    driftBytes: number | null,
+    recordedBytes: number,
+  ): Promise<void> {
+    const limit = Math.max(DRIFT_FLOOR_BYTES, recordedBytes * DRIFT_SHARE);
+    if (driftBytes === null || Math.abs(driftBytes) <= limit) return;
     const today = Date.parse(`${ictDate(this.clock)}T00:00:00+07:00`);
     const yesterday = await this.db.usageCounter.findFirst({
       where: { measuredAt: { gte: new Date(today - DAY_MS), lt: new Date(today) } },
@@ -119,7 +127,7 @@ export class MaintenanceService {
       select: { storageDriftBytes: true },
     });
     const before = yesterday?.storageDriftBytes;
-    if (before === undefined || before === null || before === 0n) return;
+    if (before === undefined || before === null || Math.abs(Number(before)) <= limit) return;
     this.logger.warn('storage_drift_persisting', {
       metric: 'storage_drift_persisting',
       driftBytes,
@@ -173,7 +181,7 @@ export class MaintenanceService {
         storageDriftBytes: driftBytes === null ? null : BigInt(driftBytes),
       },
     });
-    await this.reportPersistingDrift(driftBytes);
+    await this.reportPersistingDrift(driftBytes, cvFilesBytes);
     return { staleParseItemsFailed, sessionsPurged: sessions.count, storageDeletesRetried };
   }
 }

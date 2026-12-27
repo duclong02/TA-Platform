@@ -136,4 +136,105 @@ Cloud Monitoring sends these (subject names the policy; `infra/gcp/95-observabil
 | `tahub-<env>-ops-failed` | Read the log of `tahub-ops` / `tahub-ops-refresh`. A config error names the setting or secret. A database outage alone fails neither job (it has its own single mail) |
 | `tahub-<env>-ops-silent` | No usage or outage mail is being sent. Check that `ops-hourly-<env>` is enabled and fires, then the job log; run `tahub-ops-<env>` by hand |
 | `tahub-<env>-neon-usage-stale` | The 90% guard of the backup works from the last reading plus the dumps since. Get `tahub-ops` running (its log: `code`); compare with the Neon console |
-| `tahub-<env>-storage-drift` | Compare the sizes in the worker's `storage_drift` log lines. Records without files: check the last restore or delete. Files without records: the daily maintenance has not removed them |
+| `tahub-<env>-storage-drift` | Follow "Fix storage drift" below: a read-only comparison first, then remove orphan files or repair records |
+
+## Fix storage drift
+
+Raised when the CV bucket and `cv_files` differed by more than 1 MiB and more than 0.5% of the
+recorded bytes on two consecutive days. The worker's `storage_drift` log lines give `listedBytes`,
+`recordedBytes` and `driftBytes`: positive means files without a record, negative means records
+without a file. Use bash, Linux, from any directory. Nothing below downloads a CV; object names are
+hashes. CV files are **not** in the database dumps: a deleted object cannot be brought back.
+
+1. **Compare (changes nothing).** Make a temporary R2 token **Object Read only** for the CV bucket.
+
+   ```bash
+   export B=tahub-stg-cv R2_S3=https://<cloudflare-account-id>.r2.cloudflarestorage.com
+   export AWS_DEFAULT_REGION=auto AWS_ACCESS_KEY_ID=<key id> AWS_SECRET_ACCESS_KEY=<secret>
+   export DB=$(cat <secret dir>/db_migration_url)   # the owner's direct URL of the same environment
+   work=$(mktemp -d)
+
+   compare() {
+     aws s3api list-objects-v2 --bucket "$B" --prefix cv/ --endpoint-url "$R2_S3" \
+       --query 'Contents[].[Key,Size,LastModified]' --output text >"$work/listing" || return
+     PGOPTIONS='-c default_transaction_read_only=on' psql "$DB" -v ON_ERROR_STOP=1 -At -F $'\t' \
+       >"$work/rows" <<'SQL' || return
+   SELECT storage_key, size_bytes FROM cv_files
+   UNION ALL
+   SELECT rendition_key, rendition_size_bytes FROM cv_files WHERE rendition_key IS NOT NULL;
+   SQL
+     grep '^cv/' "$work/listing" | LC_ALL=C sort >"$work/bucket.tsv"
+     LC_ALL=C sort "$work/rows" >"$work/records.tsv"
+     cut -f1 "$work/bucket.tsv" >"$work/bucket.keys"
+     cut -f1 "$work/records.tsv" >"$work/record.keys"
+     LC_ALL=C comm -23 "$work/bucket.keys" "$work/record.keys" >"$work/orphans.keys"
+     LC_ALL=C comm -13 "$work/bucket.keys" "$work/record.keys" >"$work/missing.keys"
+     echo "matched: $(LC_ALL=C comm -12 "$work/bucket.keys" "$work/record.keys" | wc -l)"
+     wc -l "$work/record.keys" "$work/orphans.keys" "$work/missing.keys"
+   }
+   compare
+   ```
+
+   **Stop** if a command failed, or `matched` is 0 or far below the number of records: the bucket
+   and the database are then probably not of the same environment.
+
+2. **Files without a record** (`orphans.keys`): left by an upload or a parse that stopped half-way,
+   or by a delete that maintenance is still retrying. Only those older than a day are removed, since
+   a running upload or parse writes its file before its record. Replace the token by a temporary
+   **Object Read & Write** one, then compare again right before deleting (the same CV uploaded again
+   gets the same name):
+
+   ```bash
+   compare
+   since=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%S)
+   LC_ALL=C join -t $'\t' "$work/orphans.keys" "$work/bucket.tsv" |
+     awk -F'\t' -v since="$since" '$3 < since { print $1 }' >"$work/delete.keys"
+   cat "$work/delete.keys"    # read the list before the next command
+   while IFS= read -r key; do
+     aws s3api delete-object --bucket "$B" --key "$key" --endpoint-url "$R2_S3"
+   done <"$work/delete.keys"
+   ```
+
+3. **Records without a file** (`missing.keys`). Look up one key at a time:
+
+   ```bash
+   key=cv/<sha256>.<ext>
+   psql "$DB" -v ON_ERROR_STOP=1 -v key="$key" <<'SQL'
+   SELECT f.id AS cv_file_id, f.mime_type, f.size_bytes, p.id AS parse_item_id, p.status,
+          coalesce(a.talent_id, p.talent_id) AS talent_id
+     FROM cv_files f
+     LEFT JOIN applications a ON a.cv_file_id = f.id
+     LEFT JOIN parse_items p ON p.cv_file_id = f.id
+    WHERE f.storage_key = :'key' OR f.rendition_key = :'key';
+   SQL
+   ```
+
+   Then take the first case that fits. The SQL goes to `psql "$DB" -v ON_ERROR_STOP=1 -v key="$key"`
+   on standard input, as above.
+
+   - The talent was being permanently deleted (the delete answered 503): an Admin deletes it again
+     in the app. That removes the record too.
+   - The key ends in `.rendition.pdf`: forget the rendition; the app then serves the original file.
+
+     ```sql
+     UPDATE cv_files SET rendition_key = NULL, rendition_size_bytes = NULL WHERE rendition_key = :'key';
+     ```
+
+   - Someone still has the very same file: `sha256sum <file>` must print the `<sha256>` of the key.
+     Put it back under that key; the record then works again. Uploading it in the app does not help
+     (it is taken for a duplicate).
+
+     ```bash
+     aws s3 cp <file> "s3://$B/$key" --content-type <mime_type> --endpoint-url "$R2_S3"
+     ```
+
+   - The file is gone for good: tell the talent's Recruiter. Note `size_bytes` of the look-up in
+     your ticket, then stop counting it. The record and the talent's history stay.
+
+     ```sql
+     UPDATE cv_files SET size_bytes = 1 WHERE storage_key = :'key';
+     ```
+
+4. **Check and clean up.** Run the full maintenance (step 3 of "Recover from Neon suspension") and
+   read the new `storage_drift` line. Then `rm -r "$work"`, delete the temporary R2 tokens and
+   `unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY DB`.

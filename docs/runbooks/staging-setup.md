@@ -263,7 +263,7 @@ metrics, eight alert policies and the dashboard `tahub-<env>`. It is run by a pr
 | `tahub-<env>-ops-failed` | a `tahub-ops` or `tahub-ops-refresh` execution fails |
 | `tahub-<env>-ops-silent` | `tahub-ops` has not succeeded for 3 h |
 | `tahub-<env>-neon-usage-stale` | a backup finds no Neon reading of the last 3 h |
-| `tahub-<env>-storage-drift` | the CV bucket and the records differ on two days in a row |
+| `tahub-<env>-storage-drift` | the CV bucket and the records differ by over 1 MiB and 0.5% on two days in a row |
 
 The Workers request limit is checked by `tahub-ops`, and the US$5 budget is made by `90-budget.sh`.
 A database outage has no policy: `tahub-ops` mails it once, after the database was unreachable in

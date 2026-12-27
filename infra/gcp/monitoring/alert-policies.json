@@ -213,7 +213,7 @@
     "combiner": "OR",
     "documentation": {
       "mimeType": "text/markdown",
-      "content": "The files in the CV bucket and our records have differed on two days in a row. The worker log lines storage_drift give both sizes."
+      "content": "The CV bucket and our records have differed by more than 1 MiB and 0.5% on two days in a row. The worker log lines storage_drift give both sizes. See Fix storage drift in docs/runbooks/database-backup.md."
     },
     "alertStrategy": { "autoClose": "3600s" },
     "conditions": [
