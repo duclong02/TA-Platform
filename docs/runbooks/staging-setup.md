@@ -131,13 +131,14 @@ commit it ran on (`git rev-parse origin/main`).
 ```bash
 IMAGE_TAG=<that commit's full SHA> infra/gcp/70-run.sh
 infra/gcp/80-iam.sh
-infra/gcp/85-scheduler.sh   # maintenance runs; ops, backup, restore test are paused until built
+infra/gcp/85-scheduler.sh   # maintenance runs; ops, backup, restore test are paused until proven
 infra/gcp/90-budget.sh      # as billing administrator
 infra/cloudflare/worker.sh  # first deploy of tahub-stg and its proxy secret
 ```
 
 The `tahub-ops*`, `tahub-backup` and `tahub-restore-test` jobs exist so that rights can be granted;
-running one fails until T-070 and T-053 add their code.
+running an ops job fails until T-070 adds its code. For backup and restore test see
+`database-backup.md`.
 
 ## 8. Turn on automatic deploys (USER for the token)
 
@@ -197,7 +198,7 @@ what it read, without values or addresses; `--from-file <file>` checks such a re
 | Before running a probe job after later deploys (`main.yml` updates only the two services and the ops jobs) | run `70-run.sh` without `IMAGE_TAG`: every job gets the image the api runs now |
 | T-068: Neon **project-scoped** key (Settings, API keys, Project-scoped, `tahub-stg`) | `put neon_project_api_key`, run `50-secrets.sh` |
 | T-070: Cloudflare token **Account Analytics: Read** | `put cf_analytics_token`, run `50-secrets.sh`; add `ops-hourly` to `ENABLED_SCHEDULES`, run `70-run.sh` and `85-scheduler.sh` |
-| T-053: backup and restore test built | add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES`, run `85-scheduler.sh` |
+| T-053: backup and restore test built | prove both jobs on staging first (`database-backup.md`), then add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES` and run `85-scheduler.sh` |
 
 ### Rotating the proxy secret (ADR-0008: the api accepts both values before the Worker changes)
 
