@@ -166,7 +166,8 @@ export class R2OpsStore extends OpsStore {
       await res.body?.cancel();
       return null;
     }
-    return { text: await res.text(), etag: res.headers.get('etag') ?? '' };
+    const etag = (res.headers.get('etag') ?? '').replace(/^W\//, '');
+    return { text: await res.text(), etag };
   }
 
   async write(name: OpsName, text: string, condition?: WriteCondition): Promise<boolean> {

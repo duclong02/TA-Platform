@@ -86,6 +86,12 @@ describe('R2OpsStore', () => {
     );
   });
 
+  // If-Match compares strongly, so a weakened ETag (a compressed response) would never match.
+  it('drops the weak mark of an ETag', async () => {
+    const { store } = r2(() => new Response('{}', { headers: { etag: 'W/"abc"' } }));
+    expect((await store.read('neon-usage.json'))?.etag).toBe('"abc"');
+  });
+
   it('sends the condition as a signed header', async () => {
     const { store, calls } = r2(() => new Response(''));
     await store.write('alert-recipients.json', '{}', { ifMatch: '"abc"' });
