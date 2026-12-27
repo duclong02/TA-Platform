@@ -48,8 +48,8 @@ const envFile = join(tmp, 'stg.env');
 
 // --- the project that the scripts describe -------------------------------------------------------
 
-function dryRun(script) {
-  const r = spawnSync('bash', [join(root, 'infra', script), '--dry-run', '--env-file', envFile], {
+function dryRun(script, file) {
+  const r = spawnSync('bash', [join(root, 'infra', script), '--dry-run', '--env-file', file], {
     encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
@@ -64,7 +64,7 @@ function dryRun(script) {
     );
 }
 
-function describedProject() {
+function describedProject(env = 'stg', file = envFile) {
   const state = {
     project: [],
     billing: [],
@@ -105,7 +105,7 @@ function describedProject() {
   };
   const scripts = ['30-service-accounts', '40-wif', '50-secrets', '60-tasks', '70-run', '80-iam'];
   for (const script of [...scripts, '85-scheduler']) {
-    for (const w of dryRun(`gcp/${script}.sh`)) {
+    for (const w of dryRun(`gcp/${script}.sh`, file)) {
       const c = w.join(' ');
       if (c.startsWith('iam service-accounts create')) {
         state.accounts[w[3]] = [];
@@ -163,8 +163,8 @@ function describedProject() {
     },
   };
   for (const [runtime, value] of Object.entries(values))
-    state.secrets[`tahub-${runtime}-stg`].value = value;
-  state.secrets['tahub-smoke-stg'].value = 'canary-proxy';
+    state.secrets[`tahub-${runtime}-${env}`].value = value;
+  state.secrets[`tahub-smoke-${env}`].value = 'canary-proxy';
   for (const s of Object.values(state.secrets)) s.versions = ['ENABLED'];
   state.r2 = {
     'id-api': { 'tahub-stg-cv': 'rw' },
@@ -270,10 +270,10 @@ function fakeR2(state) {
   };
 }
 
-async function check(state, extra = []) {
+async function check(state, extra = [], env = 'stg', file = envFile) {
   const text = [];
   const out = { log: (l) => text.push(l), error: (l) => text.push(l) };
-  const code = await main(['--env', 'stg', '--env-file', envFile, ...extra], {
+  const code = await main(['--env', env, '--env-file', file, ...extra], {
     run: fakeGcloud(state),
     fetchImpl: fakeR2(state),
     out,
@@ -323,7 +323,7 @@ describe('iam:check', () => {
   });
 
   // TC-148 (f), CTO decision #35: who may start a job with overrides.
-  it('names the deploy account on the two ops jobs as the only exception for overrides', async () => {
+  it('names the deploy account on the four image jobs as the only exception for overrides', async () => {
     const table = JSON.parse(
       readFileSync(join(root, 'infra', 'gcp', 'expected-rights.json'), 'utf8'),
     );
@@ -333,14 +333,44 @@ describe('iam:check', () => {
         {
           member: 'serviceAccount:tahub-deploy-{env}',
           role: 'roles/run.developer',
-          on: ['job:tahub-ops-{env}', 'job:tahub-ops-refresh-{env}'],
+          on: [
+            'job:tahub-ops-{env}',
+            'job:tahub-ops-refresh-{env}',
+            'job:tahub-backup-{env}',
+            'job:tahub-restore-test-{env}',
+          ],
         },
       ],
     );
     const r = await check(project);
     assert.equal(r.code, 0, r.text);
-    assert.equal(r.text.match(/exception +tahub-deploy-stg may override job:/g)?.length, 2);
+    assert.equal(r.text.match(/exception +tahub-deploy-stg may override job:/g)?.length, 4);
   });
+
+  // Decision #55: the smoke secret, read by the deploy account, in staging and in production.
+  for (const env of ['stg', 'prod'])
+    it(`expects the smoke secret and its one reader in ${env}`, async () => {
+      let file = envFile;
+      if (env === 'prod') {
+        file = join(tmp, 'prod.env');
+        writeFileSync(
+          file,
+          readFileSync(envFile, 'utf8')
+            .replace('ENV_NAME=stg', 'ENV_NAME=prod')
+            .replace('APP_ENV=staging', 'APP_ENV=production'),
+        );
+      }
+      const state = describedProject(env, file);
+      const ok = await check(state, [], env, file);
+      assert.equal(ok.code, 0, ok.text);
+      const secret = `secret:tahub-smoke-${env}`;
+      assert.match(ok.text, new RegExp(`ok +roles/secretmanager\\.secretAccessor on ${secret}`));
+      delete state.secrets[`tahub-smoke-${env}`];
+      const gone = await check(state, [], env, file);
+      assert.equal(gone.code, 1, gone.text);
+      assert.match(gone.text, new RegExp(`MISSING secret: tahub-smoke-${env}`));
+      assert.match(gone.text, new RegExp(`MISSING right: tahub-deploy.* on ${secret}`));
+    });
 
   it('refuses overrides to anyone else even when the rights table is edited to grant them', async () => {
     const file = join(tmp, 'overrides.json');
@@ -427,8 +457,20 @@ describe('iam:check', () => {
     ],
     [
       'the deploy account able to override a job outside its exception',
-      (s) => grant(s.jobs['tahub-backup-stg'].bindings, member('deploy'), 'roles/run.developer'),
-      /OVERRIDES: tahub-deploy-stg may start job:tahub-backup-stg with overrides/,
+      (s) =>
+        grant(s.jobs['tahub-probe-backup-stg'].bindings, member('deploy'), 'roles/run.developer'),
+      /OVERRIDES: tahub-deploy-stg may start job:tahub-probe-backup-stg with overrides/,
+    ],
+    [
+      'another account able to override the backup job',
+      (s) => grant(s.jobs['tahub-backup-stg'].bindings, member('api'), 'roles/run.developer'),
+      /OVERRIDES: tahub-api-stg may start job:tahub-backup-stg with overrides/,
+    ],
+    [
+      'the deploy account without its right to update the restore test',
+      (s) =>
+        revoke(s.jobs['tahub-restore-test-stg'].bindings, member('deploy'), 'roles/run.developer'),
+      /MISSING right: .*lacks roles\/run\.developer on job:tahub-restore-test-stg/,
     ],
     [
       'a project-wide right to override for the tasks account',

@@ -544,6 +544,49 @@ describe('main.yml against the scripts', () => {
     assert.ok(!deploy[0].includes('--env'));
   });
 
+  // Decision #54: every job that runs the backend image moves with the services (probes aside).
+  const imageJobs = () =>
+    lines('gcp/70-run.sh', / run jobs deploy (?!tahub-probe-)/).map((l) => ({
+      name: / jobs deploy (\S+)/.exec(l)[1],
+      account: / --service-account (\S+)/.exec(l)[1],
+    }));
+  const names = () =>
+    imageJobs()
+      .map((j) => j.name)
+      .sort();
+
+  it('updates the four job images together with the services, after the smoke check', () => {
+    assert.deepEqual(names(), [
+      'tahub-backup-stg',
+      'tahub-ops-refresh-stg',
+      'tahub-ops-stg',
+      'tahub-restore-test-stg',
+    ]);
+    const listed = /^ +RUN_JOBS: (tahub-.+)$/m.exec(workflow)?.[1].split(' ');
+    assert.deepEqual(listed?.sort(), names());
+    const shift = workflow.slice(
+      workflow.indexOf('- name: Shift traffic'),
+      workflow.indexOf('- name: Build and deploy the edge Worker'),
+    );
+    has(shift, 'update-traffic', 'gcloud run jobs update "$job" --image "$IMAGE"');
+    assert.equal(workflow.match(/run jobs update/g).length, 1);
+  });
+
+  it('gives the deploy account what updating exactly those jobs needs', () => {
+    const granted = (re) => lines('gcp/80-iam.sh', re);
+    const developer = granted(/run jobs add-iam-policy-binding .*tahub-deploy-stg@/).map((l) => {
+      has(l, '--role roles/run.developer');
+      return / add-iam-policy-binding (\S+)/.exec(l)[1];
+    });
+    assert.deepEqual(developer.sort(), names());
+    // Updating a job also needs actAs on the account it runs as.
+    // https://docs.cloud.google.com/run/docs/reference/iam/roles
+    const actsAs = granted(
+      /service-accounts add-iam-policy-binding .*tahub-deploy-stg@.*serviceAccountUser/,
+    ).map((l) => / add-iam-policy-binding (\S+)/.exec(l)[1]);
+    for (const job of imageJobs()) assert.ok(actsAs.includes(job.account), job.account);
+  });
+
   it('reads only variables and secrets that github/settings.sh sets', () => {
     const used = (kind) =>
       [...workflow.matchAll(new RegExp(`${kind}\\.([A-Z0-9_]+)`, 'g'))].map((m) => m[1]);

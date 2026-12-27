@@ -150,8 +150,8 @@ the jobs were proven on staging: ops under "Ops jobs" below, backup and restore 
    gh variable set STAGING_DEPLOY_ENABLED --body true
    gh workflow run main.yml --ref main && sleep 5 && gh run watch
    ```
-   This run migrates, deploys both services, smokes the new revision, shifts traffic, deploys the
-   Worker and runs the E2E `@smoke` tests.
+   This run migrates, deploys both services, smokes the new revision, shifts traffic, moves the
+   four jobs to the same image, deploys the Worker and runs the E2E `@smoke` tests.
 
 ## 9. Verify (T-010)
 
