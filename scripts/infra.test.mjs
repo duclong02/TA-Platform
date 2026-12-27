@@ -269,6 +269,8 @@ describe('--dry-run', () => {
       '--cpu-boost',
       '--service-account tahub-api-stg@',
       '--set-secrets /secrets/api.json=tahub-api-stg:latest',
+      '--max-instances 3',
+      '--execution-environment gen2',
     );
     assert.ok(!api.includes('--no-allow-unauthenticated'));
     has(
@@ -283,10 +285,20 @@ describe('--dry-run', () => {
       '--cpu-boost',
       '--service-account tahub-worker-stg@',
       '--set-secrets /secrets/worker.json=tahub-worker-stg:latest',
+      '--execution-environment gen2',
     );
     // Secrets are mounted files (a path on the left), never environment variables.
     for (const l of lines('gcp/70-run.sh', /--set-secrets/))
       assert.match(l, /--set-secrets \/secrets\/[a-z]+\.json=/);
+  });
+
+  it('runs every job on the second generation, the only one jobs have', () => {
+    // The sandboxing of the parser (prlimit, unshare) needs gen2. Jobs "only use the second
+    // generation execution environment, and this cannot be changed", so no flag is passed:
+    // https://docs.cloud.google.com/run/docs/configuring/execution-environments
+    const jobs = lines('gcp/70-run.sh', /run jobs deploy/);
+    assert.equal(jobs.length, 8);
+    for (const l of jobs) assert.ok(!l.includes('gen1'), l);
   });
 
   it('gives the two ops jobs their fixed mode, one account and one secret', () => {
@@ -599,15 +611,14 @@ describe('secret handling in real runs (recording stubs)', () => {
     assert.equal(first.code, 0, first.all);
     assertNoCanary(rec, first);
     const json = (name) => JSON.parse(readFileSync(join(dir, `latest-tahub-${name}-stg`), 'utf8'));
-    const pepper = readFileSync(join(w.secrets, 'token_pepper'), 'utf8');
-    assert.match(pepper, /^[0-9a-f]{64}$/);
+    // No pepper: session and sign-in tokens are 256-bit random values (CTO decision #37).
+    assert.equal(existsSync(join(w.secrets, 'token_pepper')), false);
     assert.deepEqual(json('api'), {
       databaseUrl: SECRET_VALUES.db_app_url,
       proxyAuthKeys: [SECRET_VALUES.proxy_current],
       r2AccessKeyId: SECRET_VALUES.r2_api_access_key_id,
       r2SecretAccessKey: SECRET_VALUES.r2_api_secret_access_key,
       resendApiKey: SECRET_VALUES.resend_api_key,
-      tokenPepper: pepper,
     });
     assert.deepEqual(Object.keys(json('worker')), [
       'databaseUrl',

@@ -13,6 +13,7 @@ import process from 'node:process';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 import { main } from './iam-check.mjs';
+import { evaluate } from './lib/iam-check.mjs';
 import { flagsOf } from './lib/gcloud-help.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -149,7 +150,6 @@ function describedProject() {
       databaseUrl: url('tahub_app'),
       proxyAuthKeys: ['canary-proxy'],
       resendApiKey: 'canary-resend',
-      tokenPepper: 'canary-pepper',
       ...r2('api'),
     },
     worker: { databaseUrl: url('tahub_app'), ...r2('worker') },
@@ -322,6 +322,47 @@ describe('iam:check', () => {
     assert.match(r.stderr, /secret tahub-worker-stg: EXTRA key neonApiKey/);
   });
 
+  // TC-148 (f), CTO decision #35: who may start a job with overrides.
+  it('names the deploy account on the two ops jobs as the only exception for overrides', async () => {
+    const table = JSON.parse(
+      readFileSync(join(root, 'infra', 'gcp', 'expected-rights.json'), 'utf8'),
+    );
+    assert.deepEqual(
+      table.overrides.exceptions.map(({ member, role, on }) => ({ member, role, on })),
+      [
+        {
+          member: 'serviceAccount:tahub-deploy-{env}',
+          role: 'roles/run.developer',
+          on: ['job:tahub-ops-{env}', 'job:tahub-ops-refresh-{env}'],
+        },
+      ],
+    );
+    const r = await check(project);
+    assert.equal(r.code, 0, r.text);
+    assert.equal(r.text.match(/exception +tahub-deploy-stg may override job:/g)?.length, 2);
+  });
+
+  it('refuses overrides to anyone else even when the rights table is edited to grant them', async () => {
+    const file = join(tmp, 'overrides.json');
+    const state = structuredClone(project);
+    state.jobs['tahub-ops-stg'].bindings.push([member('scheduler'), 'roles/run.developer']);
+    await check(state, ['--record', file]);
+    const table = JSON.parse(
+      readFileSync(join(root, 'infra', 'gcp', 'expected-rights.json'), 'utf8'),
+    );
+    table.identities['tahub-scheduler'].grants.push(['job:tahub-ops-{env}', 'roles/run.developer']);
+    const settings = Object.fromEntries(
+      [...readFileSync(envFile, 'utf8').matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((m) => [
+        m[1],
+        m[2],
+      ]),
+    );
+    const { findings } = evaluate(table, JSON.parse(readFileSync(file, 'utf8')), settings);
+    assert.deepEqual(findings, [
+      'OVERRIDES: tahub-scheduler-stg may start job:tahub-ops-stg with overrides (roles/run.developer)',
+    ]);
+  });
+
   const grant = (list, who, role) => list.push([who, role]);
   const revoke = (list, who, role) => {
     const i = list.findIndex(([w, r]) => w === who && r === role);
@@ -383,6 +424,16 @@ describe('iam:check', () => {
       'an overrides role on the Scheduler account',
       (s) => grant(s.jobs['tahub-ops-stg'].bindings, member('scheduler'), 'roles/run.developer'),
       /EXTRA right: tahub-scheduler-stg has roles\/run\.developer on job:tahub-ops-stg/,
+    ],
+    [
+      'the deploy account able to override a job outside its exception',
+      (s) => grant(s.jobs['tahub-backup-stg'].bindings, member('deploy'), 'roles/run.developer'),
+      /OVERRIDES: tahub-deploy-stg may start job:tahub-backup-stg with overrides/,
+    ],
+    [
+      'a project-wide right to override for the tasks account',
+      (s) => grant(s.project, member('tasks'), 'roles/run.jobsExecutorWithOverrides'),
+      /OVERRIDES: tahub-tasks-stg may start project with overrides/,
     ],
     [
       'run.invoker for the API on the hourly ops job',

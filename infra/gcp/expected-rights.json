@@ -83,6 +83,24 @@
       "grants": [["service:tahub-api-{env}", "roles/run.invoker"]]
     }
   },
+  "overrides": {
+    "why": "TC-148 (f): no runtime or invoker account may start a job with overrides (only the CTO's staging identity). These roles allow it, on a job or on the project.",
+    "roles": [
+      "roles/owner",
+      "roles/editor",
+      "roles/run.admin",
+      "roles/run.developer",
+      "roles/run.jobsExecutorWithOverrides"
+    ],
+    "exceptions": [
+      {
+        "member": "serviceAccount:tahub-deploy-{env}",
+        "role": "roles/run.developer",
+        "on": ["job:tahub-ops-{env}", "job:tahub-ops-refresh-{env}"],
+        "decision": "CTO #35: CI must update the image of these two jobs (main.yml)"
+      }
+    ]
+  },
   "secrets": {
     "tahub-api-{env}": {
       "keys": [
@@ -90,8 +108,7 @@
         "proxyAuthKeys",
         "r2AccessKeyId",
         "r2SecretAccessKey",
-        "resendApiKey",
-        "tokenPepper"
+        "resendApiKey"
       ],
       "dbUser": "tahub_app"
     },

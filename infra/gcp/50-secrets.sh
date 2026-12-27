@@ -17,8 +17,7 @@ need_tools gcloud jq openssl
 # shellcheck disable=SC2034 # read through a nameref in the loop at the end
 {
 API_KEYS=(databaseUrl=db_app_url resendApiKey=resend_api_key
-  r2AccessKeyId=r2_api_access_key_id r2SecretAccessKey=r2_api_secret_access_key
-  tokenPepper=token_pepper)
+  r2AccessKeyId=r2_api_access_key_id r2SecretAccessKey=r2_api_secret_access_key)
 WORKER_KEYS=(databaseUrl=db_app_url
   r2AccessKeyId=r2_worker_access_key_id r2SecretAccessKey=r2_worker_secret_access_key)
 OPS_KEYS=(databaseUrl=db_ops_url resendApiKey=resend_api_key
@@ -87,7 +86,6 @@ publish() {
 }
 
 generate_secret proxy_current
-generate_secret token_pepper
 
 # proxyAuthKeys: current, plus the next one while a rotation is under way (ADR-0008).
 proxy_json() {

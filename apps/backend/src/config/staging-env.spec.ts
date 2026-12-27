@@ -57,7 +57,6 @@ const SECRET_VALUES: Record<string, unknown> = {
   resendApiKey: 're_synthetic_0000000000',
   r2AccessKeyId: '00000000000000000000000000000000',
   r2SecretAccessKey: 'f'.repeat(64),
-  tokenPepper: 'synthetic',
 };
 
 function secretFor(lines: string[], runtime: string): string {

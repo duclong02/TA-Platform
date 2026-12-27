@@ -74,12 +74,15 @@ put() { local v; read -rsp "$1: " v; echo; (umask 077; printf '%s' "$v" >~/.tahu
 | `r2_backup_opsro_access_key_id`, `r2_backup_opsro_secret_access_key` | **Object Read only**, only `tahub-stg-ops` | after step 5 |
 | `cf_deploy_token` | Cloudflare API token with the Workers **Editor** role limited to the Worker `tahub-stg` | step 8 |
 
+There is deliberately no token pepper: sign-in links and session cookies are 256-bit random values,
+stored only as SHA-256, which needs none (CTO decision #37).
+
 R2 tokens: R2 object storage, Overview, Account Details, **Manage** next to API Tokens, Create
 Account API token ([R2 authentication](https://developers.cloudflare.com/r2/api/tokens/)). The
 secret is shown once. Buckets can be chosen only after step 5 has created them. One token per row:
 `iam:check` fails when two runtimes share one. Menu names of the vendors' consoles may differ.
 
-The scripts generate the rest themselves (`proxy_current`, `token_pepper`, the database passwords
+The scripts generate the rest themselves (`proxy_current`, the database passwords
 and URLs). Keep the directory: a re-run reads it again.
 
 ## 4. Google Cloud base

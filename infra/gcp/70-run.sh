@@ -54,7 +54,8 @@ service() {
     --service-account "$(sa_email "$runtime")" \
     --set-secrets "/secrets/$runtime.json=tahub-$runtime-$ENV_NAME:latest" \
     --env-vars-file "$vars" \
-    --port 8080 --min-instances 0 --cpu-boost --cpu-throttling "$@"
+    --port 8080 --min-instances 0 --max-instances 3 --cpu-boost --cpu-throttling \
+    --execution-environment gen2 "$@"
   # main.yml pins traffic to a tagged revision; without this a re-run would not take effect.
   run_gc run services update-traffic "$name" --region "$REGION" --to-latest
 }
@@ -67,7 +68,7 @@ service_url() {
 # --- worker first: the api needs its URL ---
 env_file "$WORK_DIR/worker.yaml" "$WORKER" "${common[@]}" ROLE=worker SECRETS_FILE=/secrets/worker.json
 service "$WORKER" worker "$WORK_DIR/worker.yaml" --no-allow-unauthenticated \
-  --concurrency 1 --cpu 2 --memory 2Gi --timeout 180 --max-instances 3
+  --concurrency 1 --cpu 2 --memory 2Gi --timeout 180
 worker_url=$(service_url "$WORKER")
 
 api_env=("${common[@]}" ROLE=api SECRETS_FILE=/secrets/api.json
@@ -91,6 +92,8 @@ service "$API" api "$WORK_DIR/api.yaml" --allow-unauthenticated \
   --concurrency 40 --cpu 1 --memory 2Gi
 
 # --- jobs ---
+# Jobs always run on the second generation (no flag):
+# https://docs.cloud.google.com/run/docs/configuring/execution-environments
 # job NAME RUNTIME ENV FLAGS...
 job() {
   local name=$1 runtime=$2 vars=$3

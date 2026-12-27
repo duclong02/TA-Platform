@@ -344,6 +344,20 @@ export function evaluate(expectedFile, snapshot, settings) {
     );
   }
 
+  // TC-148 (f): judged on its own, so that widening the table above cannot grant it unnoticed.
+  const { roles, exceptions } = expected.overrides;
+  const excepted = new Set(
+    exceptions.flatMap((e) => e.on.map((resource) => `${e.member}|${resource}|${e.role}`)),
+  );
+  for (const key of actual) {
+    const [member, resource, role] = key.split('|');
+    if (!(resource === 'project' || resource.startsWith('job:')) || !roles.includes(role)) continue;
+    if (member === 'cto-staging' || member === 'deployer') continue; // people, not accounts
+    const who = member.replace('serviceAccount:', '');
+    if (excepted.has(key)) table.push(`  exception  ${who} may override ${resource} (${role})`);
+    else findings.push(`OVERRIDES: ${who} may start ${resource} with overrides (${role})`);
+  }
+
   // 2. One secret per runtime: one version, exact key names, the runtime's database role.
   for (const [name, want] of Object.entries(expected.secrets)) {
     const versions = snapshot.secretVersions?.[name];
