@@ -972,3 +972,34 @@ input[type='search'] {
 .notice-success {
   border: 1px solid var(--color-accent);
 }
+
+/* T-050 permanent delete (FE-011 AC4) */
+.delete-talent {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: calc(var(--space) * 2);
+  padding-top: var(--space);
+  border-top: 1px solid var(--color-border);
+}
+
+.button-danger {
+  min-height: 2.75rem;
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.dialog-actions .button-danger {
+  background: var(--color-danger);
+  color: #ffffff;
+}
+
+.button-danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.delete-phrase {
+  font-family: ui-monospace, monospace;
+  user-select: all;
+}

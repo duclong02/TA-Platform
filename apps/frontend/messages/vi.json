@@ -454,5 +454,15 @@
       "APPROVED": "Bản nháp này đã được duyệt.",
       "RESOLVED_MANUALLY": "Mục này đã được nhập tay."
     }
+  },
+  "talentDelete": {
+    "open": "Xóa vĩnh viễn",
+    "title": "Xóa vĩnh viễn {name}?",
+    "warning": "Toàn bộ hồ sơ {talentLower} này sẽ bị xóa: thông tin liên hệ, nội dung hồ sơ, sự đồng ý, các lần ứng tuyển, tệp CV và giá trị cũ, mới trong lịch sử chỉnh sửa. Không thể hoàn tác.",
+    "typeToConfirm": "Để xác nhận, hãy gõ:",
+    "phrase": "xóa",
+    "cancel": "Hủy",
+    "confirm": "Xóa vĩnh viễn",
+    "deleting": "Đang xóa…"
   }
 }

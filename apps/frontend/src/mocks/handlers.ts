@@ -599,6 +599,7 @@ export const handlers = [
       version: version + 1,
     });
   }),
+  http.delete(api('/talents/:talentId'), () => new HttpResponse(null, { status: 204 })),
   http.get(api('/talents/:talentId/history'), () =>
     HttpResponse.json<ResponseBody<'listTalentHistory', 200>>(fixtures.history),
   ),

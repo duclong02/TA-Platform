@@ -454,5 +454,15 @@
       "APPROVED": "This draft was already approved.",
       "RESOLVED_MANUALLY": "This item was already entered by hand."
     }
+  },
+  "talentDelete": {
+    "open": "Delete permanently",
+    "title": "Permanently delete {name}?",
+    "warning": "Everything about this {talentLower} is deleted: contacts, profile, consent, applications, CV files and the old and new values in the edit history. This cannot be undone.",
+    "typeToConfirm": "To confirm, type:",
+    "phrase": "delete",
+    "cancel": "Cancel",
+    "confirm": "Delete permanently",
+    "deleting": "Deleting…"
   }
 }
