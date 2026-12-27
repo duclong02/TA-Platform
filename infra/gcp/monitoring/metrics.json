@@ -93,6 +93,12 @@
     "msg": ["neon_usage_stale", "neon_usage_missing"]
   },
   {
+    "name": "storage_drift",
+    "description": "CV bucket and records differed today and on the day before",
+    "runtimes": ["service"],
+    "msg": ["storage_drift_persisting"]
+  },
+  {
     "name": "db_quota_suspended",
     "description": "Requests refused because Neon is suspended or full. Read by tahub-ops, never alerted (TC-136)",
     "runtimes": ["service"],

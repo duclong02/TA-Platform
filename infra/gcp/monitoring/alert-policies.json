@@ -207,5 +207,26 @@
         }
       }
     ]
+  },
+  {
+    "displayName": "tahub-__ENV__-storage-drift",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "The files in the CV bucket and our records have differed on two days in a row. The worker log lines storage_drift give both sizes."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "storage drift on a second consecutive day",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/storage_drift\" AND resource.type=\"cloud_run_revision\"",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      }
+    ]
   }
 ]

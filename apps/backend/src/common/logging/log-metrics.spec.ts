@@ -11,6 +11,7 @@ import { runBackup } from '../../jobs/backup/run-backup.js';
 import { sendAlert, type JobContext } from '../../jobs/job-context.js';
 import { OUTAGE_METRICS } from '../../jobs/ops/run-ops.js';
 import { runRestoreTest } from '../../jobs/restore-test/run-restore-test.js';
+import { MaintenanceService } from '../../maintenance/maintenance.service.js';
 import { FileUnreadableError } from '../../parsing/cv-parser.js';
 import { ParseJobService } from '../../parsing/parse-job.service.js';
 import { sweepStuckItems } from '../../parsing/parse-sweep.js';
@@ -205,6 +206,56 @@ describe('T-054 log-based metrics of the services', () => {
     );
     await auth.requestLink('e.f@example.test', null);
     expectCounted('sign_in_link_rate_limited', lines, 1);
+  });
+});
+
+describe('T-054 storage drift (R1-05)', () => {
+  /** One daily maintenance with `orphan` bytes in the bucket that no record names. */
+  async function maintenance(orphan: number, yesterday: bigint | null) {
+    const { logger, lines } = capturingLogger();
+    const done = () => Promise.resolve({ count: 0 });
+    const db = {
+      $queryRaw: () => Promise.resolve([]),
+      upload: { updateMany: done },
+      session: { deleteMany: done },
+      signInLink: { deleteMany: done },
+      rateLimitEvent: { deleteMany: done },
+      storageDeleteOutbox: { findMany: () => Promise.resolve([]) },
+      usageCounter: {
+        create: () => Promise.resolve(),
+        findFirst: () => Promise.resolve({ storageDriftBytes: yesterday }),
+      },
+    };
+    const storage = {
+      list: (prefix: string) =>
+        Promise.resolve(prefix === 'cv/' ? [{ key: 'cv/x', size: 100 + orphan }] : []),
+    };
+    const sizes = {
+      cvFilesBytes: () => Promise.resolve(100),
+      databaseBytes: () => Promise.resolve(1),
+      backupsBytes: () => Promise.resolve(1),
+    };
+    await new MaintenanceService(
+      db as never,
+      new TestClock(NOW),
+      { uploadExpiryH: 24, maintenanceDbHour: 2, parseStuckTimeoutMs: 300_000 } as never,
+      storage as never,
+      logger,
+      sizes as never,
+    ).run('full');
+    return lines;
+  }
+
+  it('counts a drift that is non-zero today and was yesterday', async () => {
+    expectCounted('storage_drift', await maintenance(7, 7n), 1);
+  });
+
+  it.each([
+    ['is the first day', 7, null],
+    ['was zero yesterday', 7, 0n],
+    ['is gone today', 0, 7n],
+  ])('counts nothing when the drift %s', async (_name, today, yesterday) => {
+    expectCounted('storage_drift', await maintenance(today, yesterday), 0);
   });
 });
 

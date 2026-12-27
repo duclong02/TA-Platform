@@ -119,6 +119,42 @@ describe('TC-131: the database part only in the daily window; never through the 
   });
 });
 
+describe('R1-05 storage drift over days', () => {
+  it('is reported from the second consecutive day, not after a day without it', async () => {
+    const orphan = cvKey('f'.repeat(64), 'pdf');
+    const persisting = () =>
+      worker.logs.filter((l) => l.includes('"msg":"storage_drift_persisting"')).length;
+    const day = async (n: number) => {
+      clock.set(new Date(IN_WINDOW.getTime() + n * 24 * HOUR));
+      const before = persisting();
+      expect((await run('auto')).status).toBe(200);
+      const row = await pgc.query(
+        `SELECT storage_drift_bytes FROM usage_counters ORDER BY measured_at DESC, id DESC LIMIT 1`,
+      );
+      return {
+        reported: persisting() - before,
+        drift: Number(row.rows[0].storage_drift_bytes),
+      };
+    };
+    await pgc.query(`DELETE FROM usage_counters`);
+    const start = await day(0);
+    // Other suites may leave files in the shared stand-in: the orphan adds to whatever is there.
+    await storage.put(orphan, Buffer.alloc(33), 'application/pdf');
+    await pgc.query(`UPDATE usage_counters SET storage_drift_bytes = 0`);
+    try {
+      expect(await day(1)).toEqual({ reported: 0, drift: start.drift + 33 });
+      expect(await day(2)).toEqual({ reported: 1, drift: start.drift + 33 });
+      // A second run of the same day compares with the day before, not with itself.
+      expect((await day(2)).reported).toBe(1);
+      // A day without a measurement breaks the row of days.
+      expect((await day(4)).reported).toBe(0);
+    } finally {
+      await storage.delete(orphan);
+      await pgc.query(`DELETE FROM usage_counters`);
+    }
+  });
+});
+
 describe('database part (daily window or scope=full)', () => {
   it('fails stale items (TC-067 daily), expires uploads, purges sessions/links/old rate events, retries deletes, records sizes', async () => {
     clock.set(IN_WINDOW);

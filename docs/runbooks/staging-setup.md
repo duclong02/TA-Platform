@@ -250,7 +250,7 @@ sent.
 ## Metrics, alerts and dashboard (T-054)
 
 `infra/gcp/95-observability.sh` makes, from the files in `infra/gcp/monitoring/`, the log-based
-metrics, seven alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
+metrics, eight alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
 `90-budget.sh`, and again after any change to those files. Production: the same with
 `--env-file infra/env/prod.env`.
 
@@ -263,6 +263,7 @@ metrics, seven alert policies and the dashboard `tahub-<env>`. It is run by a pr
 | `tahub-<env>-ops-failed` | a `tahub-ops` or `tahub-ops-refresh` execution fails |
 | `tahub-<env>-ops-silent` | `tahub-ops` has not succeeded for 3 h |
 | `tahub-<env>-neon-usage-stale` | a backup finds no Neon reading of the last 3 h |
+| `tahub-<env>-storage-drift` | the CV bucket and the records differ on two days in a row |
 
 The Workers request limit is checked by `tahub-ops`, and the US$5 budget is made by `90-budget.sh`.
 A database outage has no policy: `tahub-ops` mails it once, after the database was unreachable in
@@ -281,7 +282,7 @@ Check (read-only; it prints the Admins' addresses, so do not keep the output):
 infra/gcp/96-observability-check.sh
 ```
 
-The enabled addresses must equal the active Admins (the first 10), seven `tahub-` policies are
+The enabled addresses must equal the active Admins (the first 10), eight `tahub-` policies are
 listed, and the last line says that no policy sends an outage metric to an Admin channel (TC-136).
 The slots are found by their display names `tahub-admin-01` to `10`, as `tahub-ops` finds them.
 

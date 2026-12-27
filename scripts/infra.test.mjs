@@ -1071,6 +1071,7 @@ exit 0`,
     'ops-failed',
     'ops-silent',
     'neon-usage-stale',
+    'storage-drift',
   ];
 
   it('creates the alert policies with the plan thresholds and all ten Admin slots', () => {
@@ -1094,7 +1095,7 @@ exit 0`,
     const [p95, failed, backup, errors] = policies.map((p) =>
       p.conditions.map((c) => c.conditionThreshold),
     );
-    const [opsFailed, opsSilent, usageStale] = policies.slice(4).map((p) => p.conditions);
+    const [opsFailed, opsSilent, usageStale, drift] = policies.slice(4).map((p) => p.conditions);
     // R1-01: a failed tahub-ops or tahub-ops-refresh execution, and no success for 3 hours.
     has(
       opsFailed[0].conditionThreshold.filter,
@@ -1109,6 +1110,8 @@ exit 0`,
     assert.equal(zero.conditionThreshold.comparison, 'COMPARISON_LT');
     assert.equal(zero.conditionThreshold.aggregations[0].alignmentPeriod, '10800s');
     has(usageStale[0].conditionThreshold.filter, 'logging.googleapis.com/user/neon_usage_stale');
+    // R1-05: the line itself is only written from the second day of a drift.
+    has(drift[0].conditionThreshold.filter, 'logging.googleapis.com/user/storage_drift');
     assert.equal(p95[0].thresholdValue, 60000);
     assert.equal(p95[0].aggregations[0].alignmentPeriod, '3600s');
     assert.equal(p95[0].aggregations[0].crossSeriesReducer, 'REDUCE_PERCENTILE_95');

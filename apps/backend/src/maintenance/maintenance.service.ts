@@ -10,6 +10,7 @@
 // Idempotent: a second run finds nothing to do.
 import { Inject, Injectable } from '@nestjs/common';
 import { Clock } from '../clock/clock.js';
+import { ictDate } from '../clock/time-rules.js';
 import { JsonLogger } from '../common/logging/json-logger.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { AppConfig } from '../config/config.js';
@@ -29,6 +30,7 @@ export interface MaintenanceSummary {
 }
 
 const CV_PREFIX = 'cv/';
+const DAY_MS = 24 * 3_600_000;
 /** BE-002: rate limits look back one hour; older events are kept a day for diagnosis, then purged. */
 const RATE_EVENT_KEEP_MS = 24 * 3_600_000;
 const OUTBOX_MAX_ATTEMPTS = 20;
@@ -83,9 +85,10 @@ export class MaintenanceService {
 
   /**
    * The daily cross-check of the CV bucket against our records (T-051): a metric only, so a failed
-   * listing does not fail the run. The worker has no access to the backups bucket (ADR-0012).
+   * listing does not fail the run (null = not measured). The worker has no access to the backups
+   * bucket (ADR-0012).
    */
-  private async logStorageDrift(recordedBytes: number): Promise<void> {
+  private async storageDrift(recordedBytes: number): Promise<number | null> {
     try {
       const listed = await this.storage.list(CV_PREFIX);
       const listedBytes = listed.reduce((sum, o) => sum + o.size, 0);
@@ -95,9 +98,32 @@ export class MaintenanceService {
         recordedBytes,
         driftBytes: listedBytes - recordedBytes,
       });
+      return listedBytes - recordedBytes;
     } catch {
       this.logger.warn('storage_drift_unknown', { metric: 'storage_drift_unknown' });
+      return null;
     }
+  }
+
+  /**
+   * R1-05: a drift of one day can be an upload or a delete in progress; one that was there on the
+   * previous calendar day (Asia/Ho_Chi_Minh) too is what the alert policy counts. Kept in
+   * usage_counters, because a Monitoring condition cannot look back further than 25 hours.
+   */
+  private async reportPersistingDrift(driftBytes: number | null): Promise<void> {
+    if (driftBytes === null || driftBytes === 0) return;
+    const today = Date.parse(`${ictDate(this.clock)}T00:00:00+07:00`);
+    const yesterday = await this.db.usageCounter.findFirst({
+      where: { measuredAt: { gte: new Date(today - DAY_MS), lt: new Date(today) } },
+      orderBy: [{ measuredAt: 'desc' }, { id: 'desc' }],
+      select: { storageDriftBytes: true },
+    });
+    const before = yesterday?.storageDriftBytes;
+    if (before === undefined || before === null || before === 0n) return;
+    this.logger.warn('storage_drift_persisting', {
+      metric: 'storage_drift_persisting',
+      driftBytes,
+    });
   }
 
   private async databasePart(now: Date, incomingBytes: number) {
@@ -137,15 +163,17 @@ export class MaintenanceService {
     }
 
     const cvFilesBytes = await this.sizes.cvFilesBytes();
+    const driftBytes = await this.storageDrift(cvFilesBytes);
     await this.db.usageCounter.create({
       data: {
         measuredAt: now,
         dbBytes: BigInt(await this.sizes.databaseBytes()),
         storageBytes: BigInt(cvFilesBytes + incomingBytes + (await this.sizes.backupsBytes())),
         incomingBytes: BigInt(incomingBytes),
+        storageDriftBytes: driftBytes === null ? null : BigInt(driftBytes),
       },
     });
-    await this.logStorageDrift(cvFilesBytes);
+    await this.reportPersistingDrift(driftBytes);
     return { staleParseItemsFailed, sessionsPurged: sessions.count, storageDeletesRetried };
   }
 }
