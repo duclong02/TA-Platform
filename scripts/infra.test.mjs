@@ -38,6 +38,8 @@ const SCRIPTS = [
   'gcp/80-iam.sh',
   'gcp/85-scheduler.sh',
   'gcp/90-budget.sh',
+  'gcp/95-observability.sh',
+  'gcp/96-observability-check.sh',
   'neon/setup.sh',
   'r2/setup.sh',
   'cloudflare/worker.sh',
@@ -929,7 +931,253 @@ const GCLOUD_COMMANDS = [
   'scheduler jobs pause',
   'billing budgets create',
   'billing budgets update',
+  'logging metrics create',
+  'logging metrics update',
+  'monitoring policies create',
+  'monitoring policies update',
+  'monitoring dashboards create',
+  'monitoring dashboards update',
 ];
+
+describe('T-054 metrics, alert policies and dashboard', () => {
+  const monitoring = join(infra, 'gcp', 'monitoring');
+  const definitions = (file) => JSON.parse(readFileSync(join(monitoring, file), 'utf8'));
+  const metricNames = definitions('metrics.json').map((m) => m.name);
+  const OUTAGE = ['db_quota_suspended', 'db_unavailable'];
+  const slots = Array.from(
+    { length: 10 },
+    (_, i) => `tahub-admin-${String(i + 1).padStart(2, '0')}`,
+  );
+  const channels = JSON.stringify({
+    notificationChannels: slots.map((s, i) => ({
+      displayName: s,
+      name: `projects/p/notificationChannels/${s}`,
+      enabled: i < 2,
+      labels: { email_address: i < 2 ? `admin${i + 1}@example.test` : 'unused@example.invalid' },
+    })),
+  });
+
+  // gcloud: no metric exists; the listings are what `policies` and `dashboards` say.
+  function observe(script, { policies = '[]', dashboards = '[]', create = 'exit 0' } = {}) {
+    const w = world();
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    writeFileSync(join(dir, 'policies.listing'), policies);
+    writeFileSync(join(dir, 'dashboards.listing'), dashboards);
+    writeFileSync(join(dir, 'channels.listing'), channels);
+    const rec = recorder(dir, {
+      gcloud: `
+case "$*" in
+  *print-access-token*) echo canary-access-token ;;
+  *" describe "*) exit 1 ;;
+  "monitoring policies list"*) cat '${dir}/policies.listing' ;;
+  "monitoring dashboards list"*) cat '${dir}/dashboards.listing' ;;
+  "monitoring policies create"*) ${create} ;;
+esac
+exit 0`,
+      curl: `cat '${dir}/channels.listing'`,
+    });
+    const r = runScript(script, {
+      args: ['--env-file', w.env],
+      env: { RETRY_SECONDS: '0' },
+      path: rec.path,
+    });
+    const files = (prefix) =>
+      readdirSync(dir)
+        .filter((f) => f.startsWith('file.') && f.split('.').slice(2).join('.').startsWith(prefix))
+        .sort((a, b) => Number(a.split('.')[1]) - Number(b.split('.')[1]))
+        .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
+    return { r, rec, files };
+  }
+  const calls = (rec, re) =>
+    rec
+      .argv()
+      .split('\n')
+      .filter((l) => re.test(l));
+
+  it('makes every log-based metric, or updates it on a re-run', () => {
+    for (const name of metricNames) {
+      has(line('gcp/95-observability.sh', new RegExp(`logging metrics create ${name} `)), name);
+      has(
+        line('gcp/95-observability.sh', new RegExp(`logging metrics update ${name} `), again),
+        name,
+      );
+    }
+  });
+
+  it('the outage metrics count exactly the lines of the two services', () => {
+    for (const name of OUTAGE)
+      has(
+        fresh['gcp/95-observability.sh'].out,
+        `# metric ${name}: resource.type="cloud_run_revision" AND ` +
+          `resource.labels.service_name=~"^tahub-(api|worker)-stg$" AND jsonPayload.msg="${name}"\n`,
+      );
+  });
+
+  it('TC-136 no alert definition uses an outage metric', () => {
+    const text = readFileSync(join(monitoring, 'alert-policies.json'), 'utf8');
+    for (const name of OUTAGE) assert.ok(!text.includes(name), name);
+  });
+
+  it('TC-136 the offline check names a policy that joins an Admin channel to an outage metric', () => {
+    const policy = (displayName, filter, notificationChannels) => ({
+      displayName,
+      notificationChannels,
+      conditions: [{ conditionThreshold: { filter } }],
+    });
+    const bad = 'metric.type="logging.googleapis.com/user/db_unavailable"';
+    const input = JSON.stringify([
+      policy('joins-both', bad, ['projects/p/notificationChannels/tahub-admin-03']),
+      policy('other-channel', bad, ['projects/p/notificationChannels/someone-else']),
+      policy('other-metric', 'metric.type="x"', ['projects/p/notificationChannels/tahub-admin-03']),
+    ]);
+    const out = execFileSync(
+      'jq',
+      [
+        '-r',
+        '--argjson',
+        'admin',
+        '["projects/p/notificationChannels/tahub-admin-03"]',
+        '-f',
+        join(monitoring, 'outage-check.jq'),
+      ],
+      { input, encoding: 'utf8' },
+    );
+    assert.equal(out, 'joins-both\n');
+  });
+
+  it('creates the four alert policies with the plan thresholds and all ten Admin slots', () => {
+    const { r, rec, files } = observe('gcp/95-observability.sh');
+    assert.equal(r.code, 0, r.all);
+    assert.ok(!rec.argv().includes('canary-access-token') && !r.all.includes('canary'));
+    const policies = files('policy');
+    assert.deepEqual(
+      policies.map((p) => p.displayName),
+      ['parse-p95', 'parse-failed-rate', 'backup', 'http-5xx'].map((n) => `tahub-stg-${n}`),
+    );
+    for (const p of policies) {
+      assert.deepEqual(
+        p.notificationChannels,
+        slots.map((s) => `projects/p/notificationChannels/${s}`),
+      );
+      assert.equal(p.enabled, true);
+      assert.equal(p.combiner, 'OR');
+      assert.ok(!JSON.stringify(p).includes('__ENV__'));
+    }
+    const [p95, failed, backup, errors] = policies.map((p) =>
+      p.conditions.map((c) => c.conditionThreshold),
+    );
+    assert.equal(p95[0].thresholdValue, 60000);
+    assert.equal(p95[0].aggregations[0].alignmentPeriod, '3600s');
+    assert.equal(p95[0].aggregations[0].crossSeriesReducer, 'REDUCE_PERCENTILE_95');
+    assert.equal(failed[0].thresholdValue, 0.2);
+    assert.equal(failed[0].aggregations[0].alignmentPeriod, '86400s');
+    has(failed[0].filter, 'parse_outcome', 'metric.labels.outcome="failed"');
+    has(failed[0].denominatorFilter, 'one_of("parsed","failed")');
+    assert.equal(backup.length, 3, 'problem line, failed restore test, crashed job');
+    has(
+      backup[2].filter,
+      'run.googleapis.com/job/completed_execution_count',
+      'backup|restore-test)-stg',
+    );
+    assert.equal(errors[0].thresholdValue, 0.01);
+    // 503 is the database outage (and BUSY): tahub-ops mails that once, no policy does (TC-136).
+    has(
+      errors[0].filter,
+      'metric.labels.status=monitoring.regex.full_match("5(0[0-24-9]|[1-9][0-9])")',
+    );
+
+    assert.equal(calls(rec, /logging metrics create /).length, metricNames.length);
+    const [duration] = files('metric-parse_duration_ms');
+    assert.equal(duration.metricDescriptor.valueType, 'DISTRIBUTION');
+    assert.equal(duration.valueExtractor, 'EXTRACT(jsonPayload.sinceUploadMs)');
+    assert.ok(duration.bucketOptions.explicitBuckets.bounds.includes(60000));
+    const [outcome] = files('metric-parse_outcome');
+    assert.deepEqual(outcome.labelExtractors, {
+      outcome: 'EXTRACT(jsonPayload.outcome)',
+      reason: 'EXTRACT(jsonPayload.reason)',
+    });
+    const [mail] = files('metric-email_send_failed');
+    has(mail.filter, 'resource.type="cloud_run_revision"', 'resource.type="cloud_run_job"');
+    assert.equal(calls(rec, /monitoring dashboards create /).length, 1);
+    assert.equal(files('dashboard')[0].displayName, 'tahub-stg');
+  });
+
+  it('a re-run updates the policies and the dashboard it finds', () => {
+    const names = ['parse-p95', 'parse-failed-rate', 'backup', 'http-5xx'];
+    const { r, rec, files } = observe('gcp/95-observability.sh', {
+      policies: JSON.stringify(
+        names.map((n) => ({
+          displayName: `tahub-stg-${n}`,
+          name: `projects/p/alertPolicies/${n}`,
+        })),
+      ),
+      dashboards: JSON.stringify([
+        { displayName: 'tahub-stg', name: 'projects/1/dashboards/d', etag: 'synthetic-etag' },
+      ]),
+    });
+    assert.equal(r.code, 0, r.all);
+    assert.equal(calls(rec, /monitoring (policies|dashboards) create /).length, 0);
+    for (const n of names)
+      assert.equal(
+        calls(rec, new RegExp(`policies update projects/p/alertPolicies/${n} `)).length,
+        1,
+      );
+    assert.equal(calls(rec, /dashboards update projects\/1\/dashboards\/d /).length, 1);
+    assert.equal(files('dashboard')[0].etag, 'synthetic-etag');
+  });
+
+  it('waits for a new metric to become visible to Monitoring, and only for that', () => {
+    const once = (message) => `
+      [[ -e ${join(tmp, 'seen')} ]] && exit 0
+      : >${join(tmp, 'seen')}; echo '${message}' >&2; exit 1`;
+    rmSync(join(tmp, 'seen'), { force: true });
+    const late = observe('gcp/95-observability.sh', {
+      create: once('NOT_FOUND: Cannot find metric(s) that match type'),
+    });
+    assert.equal(late.r.code, 0, late.r.all);
+    assert.equal(calls(late.rec, /policies create /).length, 5);
+    rmSync(join(tmp, 'seen'), { force: true });
+    const denied = observe('gcp/95-observability.sh', { create: once('PERMISSION_DENIED') });
+    assert.notEqual(denied.r.code, 0);
+    assert.equal(calls(denied.rec, /policies create /).length, 1);
+    rmSync(join(tmp, 'seen'), { force: true });
+  });
+
+  it('stops before the policies when the channel slots are missing', () => {
+    const w = world();
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    const rec = recorder(dir, {
+      gcloud: `[[ "$*" == *" describe "* ]] && exit 1; exit 0`,
+      curl: `echo '{}'`,
+    });
+    const r = runScript('gcp/95-observability.sh', { args: ['--env-file', w.env], path: rec.path });
+    assert.notEqual(r.code, 0);
+    has(r.err, '90-budget.sh');
+    assert.equal(calls(rec, /monitoring policies (create|update) /).length, 0);
+  });
+
+  it('96-observability-check: the enabled Admin addresses, and TC-136 on the live policies', () => {
+    const ok = observe('gcp/96-observability-check.sh', {
+      policies: JSON.stringify([{ displayName: 'tahub-stg-backup', notificationChannels: [] }]),
+    });
+    assert.equal(ok.r.code, 0, ok.r.all);
+    has(ok.r.out, 'admin1@example.test\nadmin2@example.test\n', 'tahub-stg-backup');
+    assert.ok(!ok.r.out.includes('unused@example.invalid'));
+    assert.equal(calls(ok.rec, / (create|update) /).length, 0, 'the check changes nothing');
+
+    const bad = observe('gcp/96-observability-check.sh', {
+      policies: JSON.stringify([
+        {
+          displayName: 'made-by-hand',
+          notificationChannels: ['projects/p/notificationChannels/tahub-admin-01'],
+          conditions: [{ conditionMatchedLog: { filter: 'jsonPayload.msg="db_quota_suspended"' } }],
+        },
+      ]),
+    });
+    assert.notEqual(bad.r.code, 0);
+    has(bad.r.err, 'TC-136', 'made-by-hand');
+  });
+});
 
 describe('gcloud commands', () => {
   const printed = SCRIPTS.flatMap((s) => [

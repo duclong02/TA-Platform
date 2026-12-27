@@ -1,0 +1,140 @@
+[
+  {
+    "displayName": "tahub-__ENV__-parse-p95",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "95% of CV parses must be ready within 60 s of the upload (NFR-006). Look at the parse widgets of the dashboard tahub-__ENV__ and at the tasks waiting in the queue parse-cv."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "p95 from upload to result above 60 s over 1 h",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/parse_duration_ms\" AND resource.type=\"cloud_run_revision\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "3600s",
+              "perSeriesAligner": "ALIGN_DELTA",
+              "crossSeriesReducer": "REDUCE_PERCENTILE_95"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 60000,
+          "duration": "0s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "tahub-__ENV__-parse-failed-rate",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "More than 20% of the CV parses of the last 24 hours ended FAILED. The dashboard tahub-__ENV__ shows the reasons."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "FAILED above 20% of finished parses over 24 h",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/parse_outcome\" AND resource.type=\"cloud_run_revision\" AND metric.labels.outcome=\"failed\"",
+          "aggregations": [
+            {
+              "alignmentPeriod": "86400s",
+              "perSeriesAligner": "ALIGN_DELTA",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "denominatorFilter": "metric.type=\"logging.googleapis.com/user/parse_outcome\" AND resource.type=\"cloud_run_revision\" AND metric.labels.outcome=one_of(\"parsed\",\"failed\")",
+          "denominatorAggregations": [
+            {
+              "alignmentPeriod": "86400s",
+              "perSeriesAligner": "ALIGN_DELTA",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0.2,
+          "duration": "0s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "tahub-__ENV__-backup",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "A nightly backup failed or was skipped, its cleanup failed, or the monthly restore test failed. See docs/runbooks/database-backup.md."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "a backup failed, was skipped or left its cleanup undone",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/backup_problem\" AND resource.type=\"cloud_run_job\"",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      },
+      {
+        "displayName": "a restore test failed",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/restore_test\" AND resource.type=\"cloud_run_job\" AND metric.labels.result=\"failed\"",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      },
+      {
+        "displayName": "a backup or restore-test execution failed (crash or timeout)",
+        "conditionThreshold": {
+          "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND metric.labels.result=\"failed\" AND resource.labels.job_name=monitoring.regex.full_match(\"tahub-(backup|restore-test)-__ENV__\")",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "tahub-__ENV__-http-5xx",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "More than 1% of the requests of the last hour ended in a 5xx error. Status 503 is not counted: a database outage is mailed once by tahub-ops."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "5xx without 503 above 1% of requests over 1 h",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/http_requests\" AND resource.type=\"cloud_run_revision\" AND metric.labels.status=monitoring.regex.full_match(\"5(0[0-24-9]|[1-9][0-9])\")",
+          "aggregations": [
+            {
+              "alignmentPeriod": "3600s",
+              "perSeriesAligner": "ALIGN_DELTA",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "denominatorFilter": "metric.type=\"logging.googleapis.com/user/http_requests\" AND resource.type=\"cloud_run_revision\"",
+          "denominatorAggregations": [
+            {
+              "alignmentPeriod": "3600s",
+              "perSeriesAligner": "ALIGN_DELTA",
+              "crossSeriesReducer": "REDUCE_SUM"
+            }
+          ],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0.01,
+          "duration": "0s"
+        }
+      }
+    ]
+  }
+]

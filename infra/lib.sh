@@ -193,3 +193,23 @@ auth_curl() {
   fi
   printf 'header = "Authorization: Bearer %s"\n' "${token//$'\n'/}" | curl -sS --fail-with-body -K - "$@"
 }
+
+# list_channels FILE: the notification channels of the project, through the Monitoring API (the
+# gcloud command for them is beta only). A person's credentials need a quota project.
+list_channels() {
+  local url="https://monitoring.googleapis.com/v3/projects/$PROJECT_ID/notificationChannels?pageSize=1000"
+  printf '{}' >"$1"
+  if ((DRY_RUN)); then
+    auth_curl - -H "x-goog-user-project: $PROJECT_ID" "$url"
+  else
+    auth_curl - -H "x-goog-user-project: $PROJECT_ID" "$url" >"$1"
+  fi
+}
+
+# check_outage_policies FILE ADMIN_CHANNEL_NAMES_JSON: TC-136 on a list of alert policies.
+check_outage_policies() {
+  local offending
+  offending=$(jq -r --argjson admin "$2" -f "$(dirname "${BASH_SOURCE[0]}")/gcp/monitoring/outage-check.jq" "$1")
+  [[ -z $offending ]] ||
+    die "TC-136: an Admin channel is on a policy that uses the outage metrics: ${offending//$'\n'/, }"
+}
