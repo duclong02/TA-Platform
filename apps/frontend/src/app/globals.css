@@ -1003,3 +1003,47 @@ input[type='search'] {
   font-family: ui-monospace, monospace;
   user-select: all;
 }
+
+/* T-052 usage (FE-040 AC2) */
+.usage-panel {
+  display: grid;
+  gap: var(--space);
+  max-width: 36rem;
+}
+
+.usage-meter {
+  padding: var(--space) calc(var(--space) * 1.5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.usage-meter h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.usage-meter p {
+  margin: 0.25rem 0;
+}
+
+.usage-meter progress {
+  width: 100%;
+  accent-color: var(--color-accent);
+}
+
+.usage-meter-warning {
+  border-color: var(--color-warn);
+}
+
+.usage-meter-warning progress {
+  accent-color: var(--color-warn);
+}
+
+.usage-warning {
+  padding: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--color-warn-bg);
+  color: var(--color-warn);
+  font-weight: 600;
+}

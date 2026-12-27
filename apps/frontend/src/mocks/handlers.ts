@@ -372,6 +372,17 @@ export const fixtures = {
     message_vi: 'Email đã tồn tại.',
     message_en: 'This email already exists.',
   } satisfies ResponseBody<'inviteUser', 409>,
+  usage: {
+    database: {
+      usedBytes: 107374182,
+      limitBytes: 1073741824,
+      ratio: 107374182 / 1073741824,
+      warning: false,
+    },
+    storage: { usedBytes: 2147483648, limitBytes: 10737418240, ratio: 0.2, warning: false },
+    lastBackupAt: '2027-01-14T19:00:00Z',
+    measuredAt: '2027-01-15T03:00:00Z',
+  } satisfies ResponseBody<'getUsage', 200>,
   linkAccepted: { status: 'ACCEPTED' } satisfies ResponseBody<'requestSignInLink', 202>,
   linkInvalid: {
     code: 'LINK_INVALID',
@@ -600,6 +611,9 @@ export const handlers = [
     });
   }),
   http.delete(api('/talents/:talentId'), () => new HttpResponse(null, { status: 204 })),
+  http.get(api('/admin/usage'), () =>
+    HttpResponse.json<ResponseBody<'getUsage', 200>>(fixtures.usage),
+  ),
   http.get(api('/talents/:talentId/history'), () =>
     HttpResponse.json<ResponseBody<'listTalentHistory', 200>>(fixtures.history),
   ),

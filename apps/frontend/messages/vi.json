@@ -13,7 +13,8 @@
     "lists": "Danh mục trạng thái và kênh",
     "upload": "Tải CV lên",
     "review": "Chờ duyệt",
-    "failed": "CV lỗi"
+    "failed": "CV lỗi",
+    "usage": "Mức sử dụng"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -464,5 +465,16 @@
     "cancel": "Hủy",
     "confirm": "Xóa vĩnh viễn",
     "deleting": "Đang xóa…"
+  },
+  "usage": {
+    "title": "Mức sử dụng",
+    "intro": "Dung lượng đang dùng so với giới hạn miễn phí.",
+    "database": "Cơ sở dữ liệu",
+    "storage": "Lưu trữ tệp",
+    "storageNote": "Bao gồm cả các bản sao lưu cơ sở dữ liệu.",
+    "ofLimit": "{used} trên {limit} ({percent})",
+    "warning": "Cảnh báo: đã dùng từ 80% giới hạn miễn phí trở lên.",
+    "lastBackup": "Lần sao lưu gần nhất:",
+    "noBackup": "Chưa có bản sao lưu nào."
   }
 }

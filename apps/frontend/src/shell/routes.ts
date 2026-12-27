@@ -28,6 +28,8 @@ export const ADMIN_USERS_PATH = '/admin/users';
 export const ADMIN_POSITIONS_PATH = '/admin/positions';
 /** FE-040 AC1: status and channel lists. */
 export const ADMIN_LISTS_PATH = '/admin/lists';
+/** FE-040 AC2 (Admin): database and file-storage usage (CTO decision #40). */
+export const ADMIN_USAGE_PATH = '/admin/usage';
 
 /**
  * How a page relates to the session (INT-012):

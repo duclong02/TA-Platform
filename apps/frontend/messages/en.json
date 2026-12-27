@@ -13,7 +13,8 @@
     "lists": "Status & channel lists",
     "upload": "Upload CV",
     "review": "Review queue",
-    "failed": "Failed CVs"
+    "failed": "Failed CVs",
+    "usage": "Usage"
   },
   "header": {
     "signOut": "Sign out",
@@ -464,5 +465,16 @@
     "cancel": "Cancel",
     "confirm": "Delete permanently",
     "deleting": "Deleting…"
+  },
+  "usage": {
+    "title": "Usage",
+    "intro": "Space used against the free limits.",
+    "database": "Database",
+    "storage": "File storage",
+    "storageNote": "Includes the database backups.",
+    "ofLimit": "{used} of {limit} ({percent})",
+    "warning": "Warning: 80% or more of the free limit is used.",
+    "lastBackup": "Last backup:",
+    "noBackup": "No backup yet."
   }
 }
