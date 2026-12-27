@@ -130,13 +130,26 @@ describe('ops job configuration', () => {
     ['NEON_CU_HOURS_LIMIT', '0'],
     ['FREE_DB_LIMIT_BYTES', '1.5'],
     ['ALERT_LEVELS', '70,101'],
-    // The base URLs carry bearer tokens.
-    ['NEON_API_BASE_URL', 'http://console.neon.tech/api/v2'],
-    ['MONITORING_API_BASE_URL', 'http://monitoring.googleapis.com'],
-    ['CLOUDFLARE_API_BASE_URL', 'ftp://api.cloudflare.com'],
     ['TEST_NOW', '2026-12-01T00:00:00Z'],
   ])('refuses %s=%s in staging', (key, value) => {
     expect(() => loadOpsConfig({ ...ops, [key]: value })).toThrow(ConfigError);
+  });
+
+  // R1-02: the base URLs receive bearer tokens and keys, so they are hooks, https or not.
+  it.each([
+    'NEON_API_BASE_URL',
+    'MONITORING_API_BASE_URL',
+    'CLOUDFLARE_API_BASE_URL',
+    'METADATA_BASE_URL',
+    'RESEND_BASE_URL',
+    'STORAGE_ENDPOINT',
+  ])('TC-143 refuses %s in staging and production, in both kinds of job', (key) => {
+    const value = 'https://stub.example.test';
+    for (const APP_ENV of ['staging', 'production']) {
+      expect(() => loadOpsConfig({ ...ops, APP_ENV, [key]: value })).toThrow(key);
+      expect(() => loadJobConfig({ ...staging, APP_ENV, [key]: value })).toThrow(key);
+    }
+    expect(() => loadOpsConfig({ ...ops, APP_ENV: 'ci', [key]: value })).not.toThrow();
   });
 
   it('needs the database, mail and ops-bucket secrets; Neon and Cloudflare keys may be absent', () => {

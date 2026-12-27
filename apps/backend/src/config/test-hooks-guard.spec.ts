@@ -60,3 +60,70 @@ describe('test-hook guard (TC-143)', () => {
     }
   });
 });
+
+// R1-02 (G3M M1.5 review 1): a base URL that a credential is sent to is a test hook. Staging and
+// production use the official hosts, which are written in the code.
+describe('TC-143 base-URL overrides', () => {
+  const OVERRIDES = {
+    RESEND_BASE_URL: 'https://api.resend.com',
+    NEON_API_BASE_URL: 'https://stub.example.test',
+    MONITORING_API_BASE_URL: 'https://stub.example.test',
+    CLOUDFLARE_API_BASE_URL: 'https://stub.example.test',
+    METADATA_BASE_URL: 'http://metadata.google.internal',
+    CLOUD_TASKS_BASE_URL: 'https://stub.example.test',
+    RUN_API_BASE_URL: 'https://stub.example.test',
+    STORAGE_ENDPOINT: 'https://stub.example.test',
+  };
+  const api = (appEnv: string): Record<string, string> => ({
+    APP_ENV: appEnv,
+    FRONTEND_ORIGIN: 'https://app.example.test',
+    SECRETS_FILE: '/secrets/api.json',
+    R2_ACCOUNT_ID: '0'.repeat(32),
+    STORAGE_BUCKET: 'tahub-stg-cv',
+    EMAIL_FROM: 'no-reply@example.test',
+    CLOUD_TASKS_QUEUE: 'projects/tahub-stg/locations/asia-southeast1/queues/parse-cv',
+    PARSE_JOB_URL: 'https://tahub-worker-stg-abc123.a.run.app/internal/parse-jobs',
+    // Joined here so that the repository guard does not read it as a person's address.
+    CLOUD_TASKS_SERVICE_ACCOUNT: ['tahub-tasks-stg', 'tahub-stg.iam.gserviceaccount.com'].join('@'),
+  });
+
+  it.each(['staging', 'production'])('the api configuration of %s loads without them', (appEnv) => {
+    expect(loadConfig(api(appEnv))).toMatchObject({
+      resendBaseUrl: 'https://api.resend.com',
+      neonApiBaseUrl: 'https://console.neon.tech/api/v2',
+      cloudTasksBaseUrl: 'https://cloudtasks.googleapis.com',
+      runApiBaseUrl: 'https://run.googleapis.com',
+      metadataBaseUrl: 'http://metadata.google.internal',
+      storageEndpoint: undefined,
+    });
+  });
+
+  it.each(Object.entries(OVERRIDES))(
+    'refuses %s in staging and production, api and worker',
+    (key, value) => {
+      for (const appEnv of ['staging', 'production'])
+        for (const ROLE of ['api', 'worker'])
+          expect(() => loadConfig({ ...api(appEnv), ROLE, [key]: value })).toThrow(
+            new RegExp(`${key}.*${appEnv}`),
+          );
+    },
+  );
+
+  it('keeps them for stubs in local and ci', () => {
+    for (const appEnv of ['local', 'ci'])
+      expect(loadConfig({ APP_ENV: appEnv, ...OVERRIDES }).runApiBaseUrl).toBe(
+        'https://stub.example.test',
+      );
+  });
+
+  // PARSE_JOB_URL is where Cloud Tasks sends its identity token; it cannot be written in the code.
+  it.each([
+    'https://evil.example.test/internal/parse-jobs',
+    'http://tahub-worker-stg-abc123.a.run.app/internal/parse-jobs',
+    'https://tahub-worker-stg-abc123.a.run.app.example.test/internal/parse-jobs',
+    ['https://user', 'tahub-worker-stg-abc123.a.run.app/internal/parse-jobs'].join('@'),
+    'https://tahub-worker-stg-abc123.a.run.app/elsewhere',
+  ])('refuses PARSE_JOB_URL=%s in staging: only the worker on Cloud Run', (value) => {
+    expect(() => loadConfig({ ...api('staging'), PARSE_JOB_URL: value })).toThrow(/PARSE_JOB_URL/);
+  });
+});

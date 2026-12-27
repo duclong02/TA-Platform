@@ -8,6 +8,7 @@ import {
   ConfigError,
   EMAIL_ADAPTERS,
   LOG_LEVELS,
+  refuseEndpointOverrides,
   STORAGE_ADAPTERS,
   type AppEnv,
   type EmailAdapter,
@@ -139,6 +140,7 @@ function loadBaseConfig(env: Env): BaseJobConfig {
     if (raw(env, key) !== undefined && !enableTestHooks)
       throw new ConfigError(key, `is a test hook and needs ENABLE_TEST_HOOKS=true (${appEnv})`);
   }
+  refuseEndpointOverrides(env, appEnv);
 
   const testNowText = raw(env, 'TEST_NOW');
   const testNow = testNowText === undefined ? undefined : new Date(testNowText);
@@ -219,12 +221,10 @@ export function loadJobConfig(env: Env = process.env): JobConfig {
   };
 }
 
-/** A base URL that bearer tokens are sent to: https only outside local/ci. */
-function apiBase(env: Env, key: string, fallback: string, isProtected: boolean): string {
-  const v = raw(env, key) ?? fallback;
-  const ok = isProtected ? /^https:\/\/[^\s?#]+$/ : /^https?:\/\/[^\s?#]+$/;
-  if (!ok.test(v))
-    throw new ConfigError(key, `must be an ${isProtected ? 'https' : 'http(s)'} URL`);
+/** A base URL that bearer tokens are sent to. Only local/CI may override it (TC-143). */
+function apiBase(env: Env, key: string, official: string): string {
+  const v = raw(env, key) ?? official;
+  if (!/^https?:\/\/[^\s?#]+$/.test(v)) throw new ConfigError(key, 'must be an http(s) URL');
   return v.replace(/\/+$/, '');
 }
 
@@ -238,14 +238,13 @@ function identifier(env: Env, key: string): string {
 
 export function loadOpsConfig(env: Env = process.env): OpsConfig {
   const base = loadBaseConfig(env);
-  const https = base.appEnv === 'staging' || base.appEnv === 'production';
   const levels = (raw(env, 'ALERT_LEVELS') ?? '70,90').split(',').map((p) => p.trim());
   if (levels.some((p) => !/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 100))
     throw new ConfigError('ALERT_LEVELS', 'must be a comma-separated list of percentages');
   return {
     ...base,
     opsDbHour: number(env, 'OPS_DB_HOUR', 2, 0, 23),
-    neonApiBaseUrl: apiBase(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2', https),
+    neonApiBaseUrl: apiBase(env, 'NEON_API_BASE_URL', 'https://console.neon.tech/api/v2'),
     neonProjectId: identifier(env, 'NEON_PROJECT_ID'),
     neonEgressLimitBytes: bytes(env, 'NEON_EGRESS_LIMIT_BYTES', 5 * GIB),
     neonCuHoursLimit: number(env, 'NEON_CU_HOURS_LIMIT', 100, 1, 1_000_000),
@@ -257,15 +256,13 @@ export function loadOpsConfig(env: Env = process.env): OpsConfig {
       env,
       'MONITORING_API_BASE_URL',
       'https://monitoring.googleapis.com',
-      https,
     ),
     // The metadata server has no https; it is reachable only from the instance itself.
-    metadataBaseUrl: apiBase(env, 'METADATA_BASE_URL', 'http://metadata.google.internal', false),
+    metadataBaseUrl: apiBase(env, 'METADATA_BASE_URL', 'http://metadata.google.internal'),
     cloudflareApiBaseUrl: apiBase(
       env,
       'CLOUDFLARE_API_BASE_URL',
       'https://api.cloudflare.com/client/v4',
-      https,
     ),
     cloudflareAccountId: raw(env, 'CLOUDFLARE_ACCOUNT_ID') ?? raw(env, 'R2_ACCOUNT_ID'),
   };
