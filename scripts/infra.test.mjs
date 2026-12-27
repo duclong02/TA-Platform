@@ -430,6 +430,44 @@ describe('--dry-run', () => {
   });
 });
 
+// main.yml deploys onto what the scripts create; the two must name the same things.
+describe('main.yml against the scripts', () => {
+  const workflow = readFileSync(join(root, '.github', 'workflows', 'main.yml'), 'utf8');
+
+  it('deploys to the services and the Worker that the scripts create', () => {
+    for (const [key, name] of [
+      ['API_SERVICE', 'tahub-api-stg'],
+      ['WORKER_SERVICE', 'tahub-worker-stg'],
+    ]) {
+      assert.match(workflow, new RegExp(`${key}: ${name}$`, 'm'));
+      line('gcp/70-run.sh', new RegExp(`run deploy ${name} `));
+    }
+    // wrangler.jsonc has no env section: `--env stg` would publish "tahub-local-stg" on localhost.
+    const deploy = workflow.match(/wrangler deploy[^\n]*/g) ?? [];
+    assert.equal(deploy.length, 1);
+    has(deploy[0], '--name tahub-stg', '--var "API_ORIGIN:$api_url"');
+    assert.ok(!deploy[0].includes('--env'));
+  });
+
+  it('reads only variables and secrets that github/settings.sh sets', () => {
+    const used = (kind) =>
+      [...workflow.matchAll(new RegExp(`${kind}\\.([A-Z0-9_]+)`, 'g'))].map((m) => m[1]);
+    const set = (kind) =>
+      lines('github/settings.sh', new RegExp(`gh ${kind} set `)).map(
+        (l) => l.match(/ set (\S+)/)[1],
+      );
+    const byHand = ['STAGING_DEPLOY_ENABLED']; // the switch the runbook turns on last
+    assert.deepEqual(
+      [...new Set(used('vars'))].filter((v) => !set('variable').includes(v)),
+      byHand,
+    );
+    assert.deepEqual(
+      [...new Set(used('secrets'))].filter((v) => !set('secret').includes(v)),
+      [],
+    );
+  });
+});
+
 // --- real runs against recording stubs ----------------------------------------------------------
 
 // Made from the file name, so that a leaked value says where it came from (and none of them looks
