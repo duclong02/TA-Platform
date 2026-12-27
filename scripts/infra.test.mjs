@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
+import { flagsOf } from './lib/gcloud-help.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const infra = join(root, 'infra');
@@ -826,37 +827,15 @@ describe('gcloud commands', () => {
   it('use only flags that the installed gcloud knows', (t) => {
     const probe = spawnSync('gcloud', ['--version']);
     if (probe.error && !process.env.CI) return t.skip('gcloud is not installed');
-    const globals = new Set(['--project', '--quiet', '--billing-project', '--format']);
     // A negated boolean that `--help` lists only in its positive form; gcloud's parser accepts it.
     // https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy
     const negated = new Set(['artifacts repositories set-cleanup-policies --no-dry-run']);
-    const known = new Map();
-    const flagsOf = (command) => {
-      if (!known.has(command)) {
-        const help = execFileSync('gcloud', [...command.split(' '), '--help'], {
-          encoding: 'utf8',
-          env: {
-            ...process.env,
-            CLOUDSDK_CORE_DISABLE_PROMPTS: '1',
-            CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: '1',
-            COLUMNS: '200',
-          },
-        });
-        const flags = new Set();
-        for (const m of help.matchAll(/^\s+(?:\[)?--(\[no-\])?([a-z0-9-]+)/gm)) {
-          flags.add(`--${m[2]}`);
-          if (m[1]) flags.add(`--no-${m[2]}`);
-        }
-        known.set(command, flags);
-      }
-      return known.get(command);
-    };
     const unknown = new Set();
     for (const l of printed) {
       const command = commandOf(l);
       const bare = l.replace(/'[^']*'/g, "''");
       for (const [flag] of bare.matchAll(/(?<= )--[a-z0-9-]+/g))
-        if (!globals.has(flag) && !flagsOf(command).has(flag) && !negated.has(`${command} ${flag}`))
+        if (!flagsOf(command).has(flag) && !negated.has(`${command} ${flag}`))
           unknown.add(`${command} ${flag}`);
     }
     assert.deepEqual([...unknown], []);
