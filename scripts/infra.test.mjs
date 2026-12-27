@@ -127,6 +127,24 @@ describe('static checks', () => {
     const ignored = spawnSync('git', ['check-ignore', '-q', 'infra/env/stg.env'], { cwd: root });
     assert.equal(ignored.status, 0, 'infra/env/stg.env must be gitignored');
   });
+
+  it('R1-08: the restore runbook re-applies every migration that grants rights or sets role defaults', () => {
+    const runbook = readFileSync(join(root, 'docs', 'runbooks', 'database-backup.md'), 'utf8');
+    const listed = /^\s*for m in ([\w ]+); do$/m.exec(runbook)?.[1].split(' ');
+    const migrations = join(root, 'apps', 'backend', 'prisma', 'migrations');
+    const needed = readdirSync(migrations)
+      .filter((name) => !name.endsWith('.toml'))
+      .filter((name) =>
+        /\b(GRANT|ALTER ROLE|ALTER DATABASE|ALTER DEFAULT PRIVILEGES)\b/.test(
+          readFileSync(join(migrations, name, 'migration.sql'), 'utf8').replace(/^\s*--.*$/gm, ''),
+        ),
+      )
+      .sort();
+    assert.ok(needed.includes('0011_utc_sessions'));
+    assert.deepEqual(listed, needed);
+    for (const file of ['check-grants.sql', 'check-timezone.sql'])
+      assert.ok(runbook.includes(`-f infra/neon/${file}`), `the restore runs ${file}`);
+  });
 });
 
 describe('--dry-run', () => {

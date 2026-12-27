@@ -61,18 +61,24 @@ work on a machine you control and delete the file afterwards.
 4. **Make an empty database** in the Neon project (`CREATE DATABASE tahub_restored;` as
    `neondb_owner`). If the project itself is lost, first create a new one with `infra/neon/setup.sh`
    and a new `NEON_PROJECT_NAME`, then make the empty database there.
-5. **Restore and give the runtime roles their rights again** (PostgreSQL 17 client; `$NEW` is the
-   owner's direct URL of the new database). Privileges are left out of the restore and re-applied
-   from the migrations that grant them (add any later migration with a `GRANT` to the list):
+5. **Restore, then give the runtime roles their rights and the database its UTC default again**
+   (PostgreSQL 17 client; `$NEW` is the owner's direct URL of the new database). The restore brings
+   back neither privileges nor database settings, so both are re-applied from the migrations that
+   set them (add any later migration with a `GRANT`, `ALTER ROLE` or `ALTER DATABASE` to the list;
+   `pnpm infra:test` checks it):
 
    ```bash
    pg_restore --no-owner --no-privileges --exit-on-error --dbname="$NEW" <date>.dump
-   for m in 0010_runtime_roles 0012_backup_runs; do
+   for m in 0010_runtime_roles 0011_utc_sessions 0012_backup_runs; do
      sed -n '/^DO \$\$/,/^\$\$;/p' apps/backend/prisma/migrations/$m/migration.sql
    done | psql "$NEW" -v ON_ERROR_STOP=1
    psql "$NEW" -v ON_ERROR_STOP=1 -f infra/neon/check-grants.sql
+   psql "$NEW" -v ON_ERROR_STOP=1 -f infra/neon/check-timezone.sql
    rm <date>.dump
    ```
+
+   Both checks must end without an error. A `WARNING: 0011: ... may not set the time zone` from the
+   loop means the URL is not the owner's; the second check then fails. Do not continue to step 6.
 
 6. **Point the app at it.** In the secret directory, change the database name (and host, for a new
    project) in `db_app_url`, `db_ops_url`, `db_backup_url` and `db_migration_url`; run
