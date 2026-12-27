@@ -118,3 +118,12 @@ failed in the job log only. Suspension is not a rollback case, and no dump is de
 
 A failed run without a pending deletion sends no mail from the job; the platform alert on job
 failures (T-054) is what reports it.
+
+Cloud Monitoring sends these (subject names the policy; `infra/gcp/95-observability.sh`):
+
+| Policy | Do |
+|---|---|
+| `tahub-<env>-backup` | Read the log of `tahub-backup` or `tahub-restore-test` (`msg` `backup_failed`, `backup_skipped_quota`, `backup_cleanup_failed`, or `restore_test` with `result` `failed`); fix, run the job |
+| `tahub-<env>-parse-p95` | Dashboard `tahub-<env>`: upload-to-result time and queue redeliveries; check the worker's instances and the queue `parse-cv` |
+| `tahub-<env>-parse-failed-rate` | Dashboard: failures by reason; `PARSER_ERROR` points at the worker's log (`parse_job_error`) |
+| `tahub-<env>-http-5xx` | Cloud Logging: `jsonPayload.msg="request" AND jsonPayload.status>=500`, then the `unhandled error` line with the same `requestId` |

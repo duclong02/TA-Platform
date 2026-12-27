@@ -133,6 +133,7 @@ IMAGE_TAG=<that commit's full SHA> infra/gcp/70-run.sh
 infra/gcp/80-iam.sh
 infra/gcp/85-scheduler.sh   # maintenance runs; ops, backup, restore test are paused until proven
 infra/gcp/90-budget.sh      # as billing administrator
+infra/gcp/95-observability.sh  # metrics, alert policies, dashboard (needs the channels of 90)
 infra/cloudflare/worker.sh  # first deploy of tahub-stg and its proxy secret
 ```
 
@@ -241,4 +242,53 @@ the first run on, the addresses given to `90-budget.sh` are replaced by the Admi
    refresh job) and `infra/gcp/85-scheduler.sh`.
 
 The outage mail counts the log lines `db_quota_suspended` and `db_unavailable` through log-based
-metrics of the same names, which T-054 creates; until then no outage mail is sent.
+metrics of the same names, made by `95-observability.sh` (below); without them no outage mail is
+sent.
+
+## Metrics, alerts and dashboard (T-054)
+
+`infra/gcp/95-observability.sh` makes, from the files in `infra/gcp/monitoring/`, the log-based
+metrics, four alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
+`90-budget.sh`, and again after any change to those files. Production: the same with
+`--env-file infra/env/prod.env`.
+
+| Policy | Mails every active Admin when |
+|---|---|
+| `tahub-<env>-parse-p95` | 95% of parses take more than 60 s from upload to result, over 1 h |
+| `tahub-<env>-parse-failed-rate` | more than 20% of the parses of 24 h end `FAILED` (stuck items included) |
+| `tahub-<env>-backup` | a backup fails or is skipped, its cleanup fails, a restore test fails, or either job crashes |
+| `tahub-<env>-http-5xx` | more than 1% of the requests of 1 h end 5xx, not counting 503 |
+
+The Workers request limit is checked by `tahub-ops`, and the US$5 budget is made by `90-budget.sh`.
+A database outage has no policy: `tahub-ops` mails it once.
+
+Things to know:
+
+- The metrics count log lines of level `info` and above: leave `LOG_LEVEL` unset (or `info`).
+- A metric counts only what is logged after it exists.
+- Removing a label or changing the value type of a metric is refused: delete the metric
+  (`gcloud logging metrics delete <name>`), then re-run the script.
+
+Check (read-only; it prints the Admins' addresses, so do not keep the output):
+
+```bash
+infra/gcp/96-observability-check.sh
+```
+
+The enabled addresses must equal the active Admins (the first 10), four `tahub-` policies are
+listed, and the last line says that no policy sends an outage metric to an Admin channel (TC-136).
+The slots are found by their display names `tahub-admin-01` to `10`, as `tahub-ops` finds them.
+
+Prove on staging:
+
+1. Force a backup failure with a bucket that does not exist. Each active Admin gets the
+   `tahub-stg-backup` mail within a few minutes:
+
+   ```bash
+   gcloud run jobs execute tahub-backup-stg --project $P --region $R --wait \
+     --update-env-vars BACKUP_BUCKET=tahub-stg-no-such-bucket
+   ```
+
+2. Deactivate a test Admin, wait for the refresh job, run the check again: their slot is disabled or
+   holds another Admin's address.
+3. After a day of use, open the dashboard `tahub-stg`: parse, request and backup charts have data.
