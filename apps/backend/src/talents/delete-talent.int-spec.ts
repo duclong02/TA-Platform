@@ -19,6 +19,7 @@ import {
 import { boot, viaWorker, type Booted } from '../testing/boot.js';
 import { createResponseValidator } from '../testing/contract.js';
 import { seedParseItem, seedUser } from '../testing/parse-item-seed.js';
+import { TalentsDeleteService } from './talents-delete.service.js';
 
 const url = process.env.INT_DATABASE_URL as string;
 const contract = createResponseValidator();
@@ -316,18 +317,96 @@ describe('TC-040: permanent delete removes all personal data, files and history 
     } finally {
       storage.delete = real;
     }
+    // What the surviving talent has lost: the files deleted before the failing one, no row.
     expect(await present([failing])).toEqual([failing]);
-    expect(await count(`talents WHERE id = $1`, [p.id])).toBe(1);
-    expect(await count(`parse_items WHERE id = ANY($1::uuid[])`, [p.itemIds])).toBe(2);
-    expect(await count(`cv_files WHERE id = ANY($1::uuid[])`, [p.cvFileIds])).toBe(2);
-    expect(await deletionEntries(p.id)).toEqual([]);
-    // Nothing is queued for later: maintenance must never delete files of a talent that exists.
-    expect(await count('storage_delete_outbox')).toBe(0);
+    await expectRowsIntact(p);
     expect(b.logs.join('\n')).toContain('talent_delete_storage_failed');
 
     expect((await remove(p.id)).status).toBe(204);
     await expectGone(p);
   });
+
+  /** The rows of a talent that was not deleted are all still there. */
+  async function expectRowsIntact(p: Person): Promise<void> {
+    expect(await count(`talents WHERE id = $1`, [p.id])).toBe(1);
+    expect(await count(`talent_contacts WHERE talent_id = $1`, [p.id])).toBeGreaterThan(0);
+    expect(await count(`parse_items WHERE id = ANY($1::uuid[])`, [p.itemIds])).toBe(2);
+    expect(await count(`cv_files WHERE id = ANY($1::uuid[])`, [p.cvFileIds])).toBe(2);
+    expect(await count(`uploads WHERE id = ANY($1::uuid[])`, [p.uploadIds])).toBe(2);
+    expect(await deletionEntries(p.id)).toEqual([]);
+    expect(await count('storage_delete_outbox')).toBe(0);
+  }
+
+  // R1-04: every business write in the app waits on the single db_write_marker row. The delete
+  // must not hold it while it waits for storage.
+  it('other writes go on while storage is being called', async () => {
+    const p = await person();
+    const other = await person();
+    const real = storage.delete.bind(storage);
+    const writes: string[] = [];
+    storage.delete = async (key: string) => {
+      if (writes.length === 0) {
+        const c = new pg.Client({ connectionString: url });
+        await c.connect();
+        try {
+          await c.query(`SET lock_timeout = '1s'`);
+          await c.query(`UPDATE talents SET headline = headline WHERE id = $1`, [other.id]);
+          writes.push('written');
+        } catch (e) {
+          writes.push((e as Error).message);
+        } finally {
+          await c.end();
+        }
+      }
+      return real(key);
+    };
+    try {
+      expect((await remove(p.id)).status).toBe(204);
+    } finally {
+      storage.delete = real;
+    }
+    expect(writes).toEqual(['written']);
+    await expectGone(p);
+  });
+
+  it.each([
+    // The storage calls share one deadline, shorter than the transaction's limit.
+    ['the storage deadline', { storageDeadlineMs: 300, transactionTimeoutMs: 30_000 }],
+    // Whatever makes the transaction run out of time, it is a retry, never a 500 (#41).
+    ['the transaction limit', { storageDeadlineMs: 30_000, transactionTimeoutMs: 700 }],
+  ])(
+    'storage slower than %s is 503; the talent survives and the retry completes',
+    async (_name, limits) => {
+      const p = await person();
+      const service = b.app.get(TalentsDeleteService);
+      const before = {
+        storageDeadlineMs: service.storageDeadlineMs,
+        transactionTimeoutMs: service.transactionTimeoutMs,
+      };
+      Object.assign(service, limits);
+      const real = storage.delete.bind(storage);
+      storage.delete = async (key: string) => {
+        if (key === p.keys[2]) await new Promise((done) => setTimeout(done, 1_500));
+        return real(key);
+      };
+      try {
+        const res = await remove(p.id);
+        expect(res.status).toBe(503);
+        ok('deleteTalent', 503, res.body);
+        expect(res.headers['retry-after']).toBe('60');
+        expect(res.body.details).toEqual({ retryable: true });
+        // The slow call ends after the answer; let it, before looking.
+        await new Promise((done) => setTimeout(done, 1_500));
+        await expectRowsIntact(p);
+      } finally {
+        storage.delete = real;
+        Object.assign(service, before);
+      }
+      expect((await remove(p.id)).status).toBe(204);
+      await expectGone(p);
+    },
+    20_000,
+  );
 
   it('a CV file another talent also uses is kept for that talent', async () => {
     const p = await person();

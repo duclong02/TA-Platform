@@ -1,15 +1,20 @@
 // deleteTalent (T-049; BE-014 AC1, BR-002, BE-003, BE-040; INT-009.1..3). Admin only (x-roles).
 // One transaction, in this order:
-// 1. lock the talent row, then its CV file rows (an application cannot start to use a locked file);
-// 2. delete the uploads and parse items linked to the talent, the talent (contacts, experiences,
+// 1. lock the talent row, then its CV file and parse item rows (an application or a repeated upload
+//    cannot start to use a locked file), and read which objects go: nothing is written yet;
+// 2. delete the objects in storage (INT-009.2), under one deadline;
+// 3. delete the uploads and parse items linked to the talent, the talent (contacts, experiences,
 //    educations, skills, certificates, consents, applications and history with its old/new values
 //    cascade), and the CV files no other talent uses;
-// 3. write the audit entry: action, talent ID, actor and time, nothing else;
-// 4. delete the objects in storage (INT-009.2), last, so a failed statement never costs a file.
-// Any storage failure rolls the rows back and answers 503: a talent is never reported deleted while
-// one of its files remains (TC-040). Deletes are idempotent, so the retry finishes the job. Keys
-// are not queued in storage_delete_outbox here: the talent still exists after a rollback, and
-// maintenance must not delete a living talent's files.
+// 4. write the audit entry: action, talent ID, actor and time, nothing else.
+// Storage comes before the first write because every write statement locks the one row of
+// db_write_marker until commit, and every other business write in the app waits for that row
+// (R1-04). The price: if the database fails after step 2, the talent survives without files.
+// Any storage failure, a slow storage, a transaction timeout or a deadlock is 503 retryable (#41):
+// the rows stay, a talent is never reported deleted while one of its files remains (TC-040), and
+// deletes are idempotent, so the retry finishes the job. Keys are not queued in
+// storage_delete_outbox here: the talent still exists after a rollback, and maintenance must not
+// delete a living talent's files.
 import { Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { AppError } from '../common/errors/app-error.js';
@@ -19,8 +24,11 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { cvFileObjectKeys } from '../storage/storage-cleanup.js';
 import { ObjectStorage, incomingKey, renditionKey } from '../storage/object-storage.js';
 
-/** The storage deletes run inside the transaction; Prisma's default limit is 5 s. */
-const TRANSACTION_TIMEOUT_MS = 30_000;
+/**
+ * Prisma: P2028 the transaction ran out of time (or could not start); P2034 it lost a deadlock or
+ * a write conflict. https://www.prisma.io/docs/orm/reference/error-reference
+ */
+const TRY_AGAIN_CODES = new Set(['P2028', 'P2034']);
 
 interface CvFileRow {
   id: string;
@@ -29,8 +37,21 @@ interface CvFileRow {
   renditionKey: string | null;
 }
 
+/** What one deletion takes with it, read under row locks before anything is changed. */
+interface Doomed {
+  uploadIds: string[];
+  itemIds: string[];
+  fileIds: string[];
+  keys: string[];
+}
+
 @Injectable()
 export class TalentsDeleteService {
+  /** All storage deletes of one talent together; well below the transaction's limit. */
+  storageDeadlineMs = 20_000;
+  /** The storage deletes run inside the transaction; Prisma's default limit is 5 s. */
+  transactionTimeoutMs = 30_000;
+
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(ObjectStorage) private readonly storage: ObjectStorage,
@@ -39,32 +60,44 @@ export class TalentsDeleteService {
   ) {}
 
   async delete(actorId: string, talentId: string): Promise<void> {
-    const objects = await this.db.$transaction(
-      async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM talents WHERE id = ${talentId}::uuid FOR UPDATE`;
-        if (locked.length === 0) throw new AppError('NOT_FOUND');
-        const keys = await this.deleteRows(tx, talentId);
-        await this.audit.record(
-          {
-            action: 'talent.delete',
-            actorId,
-            subjectType: 'talent',
-            subjectId: talentId,
-            idOnly: true,
-          },
-          tx,
-        );
-        await this.deleteObjects(tx, keys);
-        return keys.length;
-      },
-      { timeout: TRANSACTION_TIMEOUT_MS },
-    );
+    let objects: number;
+    try {
+      objects = await this.db.$transaction(
+        async (tx) => {
+          const locked = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM talents WHERE id = ${talentId}::uuid FOR UPDATE`;
+          if (locked.length === 0) throw new AppError('NOT_FOUND');
+          const doomed = await this.lockWhatGoes(tx, talentId);
+          await this.deleteObjects(doomed.keys);
+          await this.deleteRows(tx, talentId, doomed);
+          await this.audit.record(
+            {
+              action: 'talent.delete',
+              actorId,
+              subjectType: 'talent',
+              subjectId: talentId,
+              idOnly: true,
+            },
+            tx,
+          );
+          return doomed.keys.length;
+        },
+        { timeout: this.transactionTimeoutMs },
+      );
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      if (typeof code !== 'string' || !TRY_AGAIN_CODES.has(code)) throw e;
+      this.logger.warn('talent_delete_not_committed', {
+        metric: 'talent_delete_not_committed',
+        code,
+      });
+      throw new AppError('SERVICE_UNAVAILABLE', { retryable: true });
+    }
     this.logger.info('talent_deleted', { metric: 'talent_deleted', objects });
   }
 
-  /** Deletes the database rows and returns the storage keys that must go with them. */
-  private async deleteRows(tx: Prisma.TransactionClient, talentId: string): Promise<string[]> {
+  /** Locks the rows that go with the talent and names their storage objects. Writes nothing. */
+  private async lockWhatGoes(tx: Prisma.TransactionClient, talentId: string): Promise<Doomed> {
     const files = await this.filesOnlyThisTalentUses(tx, talentId);
     const fileIds = files.map((f) => f.id);
     // Locked too: a repeated upload of the same file cannot attach itself to an item on its way out.
@@ -83,20 +116,32 @@ export class TalentsDeleteService {
       },
       select: { id: true, parts: { select: { index: true } } },
     });
-
-    await tx.upload.deleteMany({ where: { id: { in: uploads.map((u) => u.id) } } });
-    await tx.parseItem.deleteMany({ where: { id: { in: itemIds } } });
-    await tx.talent.delete({ where: { id: talentId } });
-    await tx.cvFile.deleteMany({ where: { id: { in: fileIds } } });
-
-    return [
+    return {
+      uploadIds: uploads.map((u) => u.id),
+      itemIds,
+      fileIds,
       // The rendition key is derived from the hash, so one that was stored but never recorded (a
       // parse that died half-way) goes too; deleting a missing object is a no-op.
-      ...new Set([
-        ...files.flatMap((f) => [...cvFileObjectKeys(f), renditionKey(f.sha256)]),
-        ...uploads.flatMap((u) => u.parts.map((p) => incomingKey(u.id, p.index))),
-      ]),
-    ];
+      keys: [
+        ...new Set([
+          ...files.flatMap((f) => [...cvFileObjectKeys(f), renditionKey(f.sha256)]),
+          ...uploads.flatMap((u) => u.parts.map((p) => incomingKey(u.id, p.index))),
+        ]),
+      ],
+    };
+  }
+
+  private async deleteRows(
+    tx: Prisma.TransactionClient,
+    talentId: string,
+    doomed: Doomed,
+  ): Promise<void> {
+    await tx.upload.deleteMany({ where: { id: { in: doomed.uploadIds } } });
+    await tx.parseItem.deleteMany({ where: { id: { in: doomed.itemIds } } });
+    await tx.talent.delete({ where: { id: talentId } });
+    await tx.cvFile.deleteMany({ where: { id: { in: doomed.fileIds } } });
+    // An older queued retry for one of these objects has nothing left to do.
+    await tx.storageDeleteOutbox.deleteMany({ where: { storageKey: { in: doomed.keys } } });
   }
 
   /** The talent's CV files, locked, without those another talent also uses (contract). */
@@ -124,15 +169,19 @@ export class TalentsDeleteService {
     return files.filter((f) => !shared.has(f.id));
   }
 
-  private async deleteObjects(tx: Prisma.TransactionClient, keys: string[]): Promise<void> {
+  /** One at a time and stop at the first failure: the fewer files a surviving talent loses. */
+  private async deleteObjects(keys: string[]): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('storage deadline')), this.storageDeadlineMs);
+    });
     try {
-      // One at a time and stop at the first failure: the fewer files a surviving talent loses.
-      for (const key of keys) await this.storage.delete(key);
+      for (const key of keys) await Promise.race([this.storage.delete(key), deadline]);
     } catch {
       this.logger.warn('talent_delete_storage_failed', { metric: 'talent_delete_storage_failed' });
       throw new AppError('SERVICE_UNAVAILABLE', { retryable: true });
+    } finally {
+      clearTimeout(timer);
     }
-    // An older queued retry for one of these objects has nothing left to do.
-    await tx.storageDeleteOutbox.deleteMany({ where: { storageKey: { in: keys } } });
   }
 }
