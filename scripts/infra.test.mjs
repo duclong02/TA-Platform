@@ -319,6 +319,38 @@ describe('--dry-run', () => {
     }
   });
 
+  it('gives the backup and restore-test jobs their entry, one account and no retries (T-053)', () => {
+    for (const [job, entry, memory] of [
+      ['tahub-backup-stg', 'dist/jobs/backup/main.js', '1Gi'],
+      ['tahub-restore-test-stg', 'dist/jobs/restore-test/main.js', '2Gi'],
+    ]) {
+      const l = line('gcp/70-run.sh', new RegExp(`jobs deploy ${job} `));
+      has(
+        l,
+        `--command node,${entry}`,
+        `--memory ${memory}`,
+        '--max-retries 0',
+        'tahub-backup-stg@',
+        '/secrets/backup.json=tahub-backup-stg:latest',
+        'backup.yaml',
+      );
+    }
+    const env = lines('gcp/70-run.sh', /./, fresh);
+    assert.ok(!env.some((l) => /BACKUP_DATE_OVERRIDE|ENABLE_TEST_HOOKS/.test(l)));
+    for (const setting of [
+      'APP_ENV=staging',
+      'SECRETS_FILE=/secrets/backup.json',
+      'BACKUP_BUCKET=tahub-stg-backups',
+      'OPS_BUCKET=tahub-stg-ops',
+    ])
+      assert.ok(
+        fresh['gcp/70-run.sh'].out.includes(`env tahub-backup-stg ${setting}`),
+        `missing ${setting}`,
+      );
+    assert.match(fresh['gcp/70-run.sh'].out, /env tahub-backup-stg EMAIL_FROM=/);
+    assert.match(fresh['gcp/70-run.sh'].out, /env tahub-backup-stg R2_ACCOUNT_ID=/);
+  });
+
   it('creates one probe job per runtime under that runtime, on staging only', () => {
     for (const r of ['api', 'worker', 'ops', 'backup'])
       has(

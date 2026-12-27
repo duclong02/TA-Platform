@@ -4,9 +4,10 @@
 #
 #   IMAGE_TAG=<git sha pushed by main.yml> infra/gcp/70-run.sh
 #
-# The jobs ops, ops-refresh (T-070), backup and restore-test (T-053) are created now, so that the
-# invoker rights can be granted; their entry points arrive with those tasks and until then an
-# execution fails. Their Scheduler jobs stay paused (85-scheduler.sh).
+# The jobs ops and ops-refresh (T-070) are created now, so that the invoker rights can be granted;
+# their entry point arrives with that task and until then an execution fails. backup and
+# restore-test are T-053's. All their Scheduler jobs stay paused until listed in ENABLED_SCHEDULES
+# (85-scheduler.sh); for backup and restore-test, after they were proven on staging.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 init "$@"
@@ -110,8 +111,26 @@ for pair in ops=hourly ops-refresh=refresh; do
   job "tahub-${pair%=*}-$ENV_NAME" ops "$(job_env ops)" --cpu 1 --memory 512Mi --task-timeout 120s \
     --command node,dist/jobs/ops/main.js --args="--mode=${pair#*=}"
 done
-job "tahub-backup-$ENV_NAME" backup "$(job_env backup)" --command node,dist/jobs/backup/main.js
-job "tahub-restore-test-$ENV_NAME" backup "$(job_env backup)" --command node,dist/jobs/restore-test/main.js
+# Backup and restore test (T-053) share the `backup` account and secret. A job's file system is
+# memory, so the dump, and for the restore test the whole restored database, count against --memory:
+# https://docs.cloud.google.com/run/docs/configuring/jobs/memory-limits
+# No retries: a failed backup is retried the next night, not by another pg_dump (Neon egress) and
+# another alert mail.
+env_file "$WORK_DIR/backup.yaml" "tahub-backup-$ENV_NAME" "APP_ENV=$APP_ENV" \
+  SECRETS_FILE=/secrets/backup.json "R2_ACCOUNT_ID=$CF_ACCOUNT_ID" \
+  "BACKUP_BUCKET=$R2_BUCKET_BACKUPS" "OPS_BUCKET=$R2_BUCKET_OPS" "EMAIL_FROM=$EMAIL_FROM"
+# backup_job NAME ENTRY FLAGS...
+backup_job() {
+  local name=$1 entry=$2
+  shift 2
+  run_gc run jobs deploy "$name" --image "$IMAGE" --region "$REGION" \
+    --service-account "$(sa_email backup)" \
+    --set-secrets "/secrets/backup.json=tahub-backup-$ENV_NAME:latest" \
+    --env-vars-file "$WORK_DIR/backup.yaml" --command "node,$entry" --max-retries 0 "$@"
+}
+backup_job "tahub-backup-$ENV_NAME" dist/jobs/backup/main.js --cpu 1 --memory 1Gi --task-timeout 30m
+backup_job "tahub-restore-test-$ENV_NAME" dist/jobs/restore-test/main.js \
+  --cpu 1 --memory 2Gi --task-timeout 60m
 
 # --- staging only: identity probes (TEST_PLAN section 11.3 item 11; TC-148, TC-149) ---
 if [[ $ENV_NAME == stg ]]; then

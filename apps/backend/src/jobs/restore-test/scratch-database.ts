@@ -94,9 +94,15 @@ export async function scratchInContainer(): Promise<ScratchDatabase> {
         '-w',
         '-t',
         '120',
-        // Durability is pointless for a database that is deleted in a few minutes.
+        // Durability is pointless for a database that is deleted in a few minutes, and the job's
+        // file system is memory: keep the write-ahead log small.
         '-o',
-        `-c listen_addresses='' -c unix_socket_directories=${dir} -c fsync=off -c full_page_writes=off`,
+        [
+          "-c listen_addresses=''",
+          `-c unix_socket_directories=${dir}`,
+          '-c fsync=off -c full_page_writes=off',
+          '-c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=256MB',
+        ].join(' '),
         'start',
       ],
       'pg_ctl start',
