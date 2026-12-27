@@ -49,9 +49,6 @@ export default async function globalSetup() {
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
   await admin.query(`CREATE DATABASE "${name}"`);
-  // Every session of the test database uses UTC, as on Neon and in CI. A local cluster set to
-  // another zone (e.g. Asia/Ho_Chi_Minh) otherwise shifts timestamps by the offset.
-  await admin.query(`ALTER DATABASE "${name}" SET timezone TO 'UTC'`);
   await admin.end();
   const url = testDatabaseUrl(name);
 

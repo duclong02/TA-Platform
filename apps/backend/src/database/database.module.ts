@@ -37,6 +37,11 @@ export function poolConfig(
   return {
     connectionString: url,
     application_name: applicationName,
+    // Sessions in UTC: @prisma/adapter-pg shifts every instant by the session's offset otherwise.
+    // Also the default of the runtime roles (migration 0011). Neon's pooler (PgBouncer >= 1.20)
+    // takes TimeZone, which it tracks, from `options`:
+    // https://www.pgbouncer.org/config.html#track_extra_parameters
+    options: '-c TimeZone=UTC',
     min: pool.min,
     idleTimeoutMillis: pool.idleTimeoutMillis,
   };
