@@ -134,6 +134,10 @@ export const MAIL_DIR = resolve(str('E2E_MAIL_DIR', join(RESULTS_DIR, 'e2e', 'ma
 export const STORAGE_DIR = join(RESULTS_DIR, 'e2e', 'storage');
 
 export const LOCK_DIR = join(RESULTS_DIR, 'e2e', 'locks');
+/** Backend and Worker output of the run (serve.ts), scanned for personal data (TC-113). */
+export const SERVER_LOG_DIR = join(RESULTS_DIR, 'e2e', 'server-logs');
+/** Values the security specs planted or saw (TC-113); read by `pnpm security:log-scan`. */
+export const CANARY_FILE = join(RESULTS_DIR, 'e2e', 'security', 'canaries.jsonl');
 
 /**
  * Backend limits for the E2E run. The real limits (5 links per email and 20 per IP per hour,

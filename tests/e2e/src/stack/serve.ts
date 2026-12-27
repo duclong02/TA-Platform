@@ -8,7 +8,7 @@
 // its mounted secret file (ADR-0012 round 3), and the Worker reads an --env-file, so the proxy
 // secret is never on a command line or in the repository.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -23,6 +23,7 @@ import {
   MAIL_DIR,
   MAIL_SOURCE,
   MAILPIT_SMTP_URL,
+  SERVER_LOG_DIR,
   WORKER_PORT,
   databaseUrl,
   gitSha,
@@ -57,7 +58,23 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/** Forwards the child's output and keeps a copy in SERVER_LOG_DIR/<what>.log (TC-113 scan). */
+function capture(what: string, child: ChildProcess): void {
+  mkdirSync(SERVER_LOG_DIR, { recursive: true });
+  const file = join(SERVER_LOG_DIR, `${what}.log`);
+  writeFileSync(file, '');
+  child.stdout?.on('data', (chunk: Buffer) => {
+    appendFileSync(file, chunk);
+    process.stdout.write(chunk);
+  });
+  child.stderr?.on('data', (chunk: Buffer) => {
+    appendFileSync(file, chunk);
+    process.stderr.write(chunk);
+  });
+}
+
 function run(what: string, child: ChildProcess, cleanup: () => void): void {
+  capture(what, child);
   let stopping = false;
   const stop = (signal: NodeJS.Signals): void => {
     stopping = true;
@@ -87,7 +104,7 @@ function backend(): void {
     storageTls.listen(STORAGE_TLS_PORT, '127.0.0.1');
   }
   const child = spawn(process.execPath, [BACKEND_MAIN], {
-    stdio: 'inherit',
+    stdio: ['inherit', 'pipe', 'pipe'],
     env: {
       PATH: process.env.PATH,
       APP_ENV: 'ci',
@@ -109,7 +126,8 @@ function backend(): void {
       // Signed upload and preview URLs: the TLS terminator above, when the pages are HTTPS.
       STORAGE_PUBLIC_ORIGIN,
       ...optionalBackendEnv(process.env),
-      LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'warn',
+      // The most verbose level, so the TC-113 scan of the captured log sees every line.
+      LOG_LEVEL: process.env.E2E_BACKEND_LOG_LEVEL ?? 'debug',
     },
   });
   run('backend', child, () => rmSync(dir, { recursive: true, force: true }));
@@ -151,7 +169,7 @@ function worker(): void {
   ];
   const child = spawn('pnpm', args, {
     cwd: FRONTEND_DIR,
-    stdio: 'inherit',
+    stdio: ['inherit', 'pipe', 'pipe'],
     detached: true, // own process group, so stop() reaches workerd as well
     env: {
       ...process.env,
