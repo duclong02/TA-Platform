@@ -52,7 +52,7 @@ export const WORKERS_ALERT_REQUESTS = 80_000;
 /** Database and file storage (BE-044: warning at 80%), and full. */
 const STORAGE_LEVELS = [80, 100];
 /** The log-based metrics of the 503 answers (error.filter.ts; defined with T-054). */
-const OUTAGE_METRICS = ['db_quota_suspended', 'db_unavailable'] as const;
+export const OUTAGE_METRICS = ['db_quota_suspended', 'db_unavailable'] as const;
 /** The run is hourly; two hours also cover the ingestion delay of a log-based metric. */
 const OUTAGE_LOOKBACK_MS = 2 * HOUR;
 /** An outage with no 503 for this long is over. */

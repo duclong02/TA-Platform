@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { EmailSendError, EmailSender } from '../../email/email-sender.js';
+import { capturingLogger, counted } from '../../testing/log-metrics.js';
 import { connect, createJobContext, type JobContext } from '../job-context.js';
 import { runBackup } from './run-backup.js';
 
@@ -101,8 +102,18 @@ afterAll(async () => {
 
 describe('TC-098 backup job on Postgres', () => {
   it(`TC-098 dumps and copies ${asBackupRole ? 'with the rights of tahub_backup only' : '(runtime roles absent: as the owner)'}`, async () => {
-    expect(await night(1, 1)).toBe(0);
-    expect(await night(2, 1)).toBe(0);
+    const { logger, lines } = capturingLogger();
+    const log = (ctx: JobContext) => {
+      ctx.log = logger;
+    };
+    expect(await night(1, 1, undefined, log)).toBe(0);
+    expect(await night(2, 1, undefined, log)).toBe(0);
+    // T-054: what the backup_run metric counts.
+    expect(counted('backup_run', lines)).toEqual([
+      expect.objectContaining({ kind: 'dump', result: 'ok' }),
+      expect.objectContaining({ kind: 'copy_unchanged', result: 'ok' }),
+    ]);
+    expect(counted('backup_problem', lines)).toEqual([]);
     const [dump, copy] = await runs();
     expect(dump).toMatchObject({ kind: 'dump', result: 'ok' });
     expect(dump.raw).toBeGreaterThan(0);
@@ -127,7 +138,16 @@ describe('TC-138 an urgent alert that could not be sent', () => {
 
   it('TC-138 is recorded as a failed run and sent by the next run, once', async () => {
     await pgc.query(`UPDATE users SET display_name = display_name`); // a write, so not a copy
-    expect(await night(3, 99, new Down())).toBe(1);
+    const { logger, lines } = capturingLogger();
+    expect(
+      await night(3, 99, new Down(), (ctx) => {
+        ctx.log = logger;
+      }),
+    ).toBe(1);
+    // T-054: a skipped backup is a problem for the alert policy.
+    expect(counted('backup_problem', lines)).toEqual([
+      expect.objectContaining({ msg: 'backup_skipped_quota' }),
+    ]);
     expect((await runs()).at(-1)).toMatchObject({ kind: 'skipped_quota', result: 'failed' });
 
     expect(await night(3, 99)).toBe(0);

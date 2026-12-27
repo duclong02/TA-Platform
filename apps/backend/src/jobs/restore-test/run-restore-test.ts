@@ -99,7 +99,7 @@ export async function runRestoreTest(ctx: JobContext): Promise<number> {
 
   const result = reason === undefined ? 'ok' : 'failed';
   const durationMs = Math.round(performance.now() - started);
-  ctx.log.info('restore test', {
+  ctx.log.info('restore_test', {
     metric: 'restore_test',
     runDate,
     dump: restored ? dumpKey(restored.date) : null,

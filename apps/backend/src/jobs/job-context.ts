@@ -6,7 +6,7 @@ import { loadSecrets, type AppSecrets } from '../config/secrets.js';
 import { SystemClock, TestClock, type Clock } from '../clock/clock.js';
 import { JsonLogger } from '../common/logging/json-logger.js';
 import { CaptureEmailSender } from '../email/capture-email-sender.js';
-import type { EmailSender, RenderedEmail } from '../email/email-sender.js';
+import { EmailSendError, type EmailSender, type RenderedEmail } from '../email/email-sender.js';
 import { ResendEmailSender } from '../email/resend-email-sender.js';
 import { LocalBackupStore, R2BackupStore, type BackupStore } from './backup-store.js';
 import {
@@ -107,9 +107,10 @@ export async function sendAlert(
       });
     } catch (e) {
       sent = false;
-      ctx.log.error('alert mail failed', {
+      ctx.log.error('email_send_failed', {
         metric: 'email_send_failed',
         kind: 'system_alert',
+        reason: e instanceof EmailSendError ? e.reason : 'PROVIDER_ERROR',
         err: e,
       });
     }

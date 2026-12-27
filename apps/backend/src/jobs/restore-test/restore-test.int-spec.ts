@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
+import { capturingLogger, counted } from '../../testing/log-metrics.js';
 import { runBackup } from '../backup/run-backup.js';
 import { connect, createJobContext, type JobContext } from '../job-context.js';
 import { pgServerBinDir } from '../pg-tools.js';
@@ -71,7 +72,12 @@ afterAll(async () => {
 
 describe('TC-099 restore test', () => {
   it('TC-099 passes on an existing scratch server', async () => {
-    expect(await runRestoreTest(context('2027-03-02T20:00:00Z', url))).toBe(0);
+    const { logger, lines } = capturingLogger();
+    const ctx = context('2027-03-02T20:00:00Z', url);
+    ctx.log = logger;
+    expect(await runRestoreTest(ctx)).toBe(0);
+    // T-054: what the restore_test metric counts.
+    expect(counted('restore_test', lines)).toEqual([expect.objectContaining({ result: 'ok' })]);
     expect(await last()).toMatchObject({ kind: 'restore_test', result: 'ok' });
   });
 

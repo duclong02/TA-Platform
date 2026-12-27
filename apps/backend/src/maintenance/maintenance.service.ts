@@ -105,6 +105,7 @@ export class MaintenanceService {
       this.db,
       now,
       this.config.parseStuckTimeoutMs,
+      this.logger,
     );
     await this.db.upload.updateMany({
       where: { status: 'PENDING', expiresAt: { lt: now } },

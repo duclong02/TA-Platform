@@ -193,7 +193,7 @@ class BackupRun {
       durationMs,
       neonTransferBytesBefore: this.transferBefore,
     });
-    this.ctx.log.info('backup run', {
+    this.ctx.log.info('backup_run', {
       metric: 'backup_run',
       runDate: this.runDate,
       kind: run.kind,
@@ -218,7 +218,7 @@ class BackupRun {
   }
 
   private async skip(figures: TransferFigures): Promise<number> {
-    this.ctx.log.warn('backup skipped: Neon egress limit', {
+    this.ctx.log.warn('backup_skipped_quota', {
       metric: 'backup_skipped_quota',
       runDate: this.runDate,
       pending: this.pending,
@@ -333,7 +333,7 @@ class BackupRun {
   private async failed(e: unknown): Promise<void> {
     if (this.stored) {
       // The backup itself succeeded; the next run takes no second dump and deletes what is left.
-      this.ctx.log.error('backup cleanup failed', {
+      this.ctx.log.error('backup_cleanup_failed', {
         metric: 'backup_cleanup_failed',
         runDate: this.runDate,
         pending: this.pending,
@@ -341,7 +341,7 @@ class BackupRun {
       });
       return;
     }
-    this.ctx.log.error('backup failed', {
+    this.ctx.log.error('backup_failed', {
       metric: 'backup_run',
       runDate: this.runDate,
       kind: this.attempt.kind,

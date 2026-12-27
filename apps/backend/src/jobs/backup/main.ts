@@ -10,7 +10,7 @@ runJobMain('backup', async () => {
     db = await connect(ctx.databaseUrl, 'tahub-backup');
   } catch (err) {
     // Suspended or unreachable database: nothing is touched, the log is the record.
-    ctx.log.error('backup failed', {
+    ctx.log.error('backup_failed', {
       metric: 'backup_run',
       result: 'failed',
       reason: 'database_unavailable',
