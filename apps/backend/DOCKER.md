@@ -47,6 +47,12 @@ apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table 
 `smoke` and `test` need a Postgres on `127.0.0.1:5432` (or `INT_DATABASE_ADMIN_URL`); they use
 the host network, so they work on Linux.
 
+## Ops jobs (T-070)
+
+The same image runs `node dist/jobs/ops/main.js --mode=hourly` (job `tahub-ops`) and
+`--mode=refresh` (job `tahub-ops-refresh`). The mode is part of the job definition; without a known
+mode the process exits 2 and does nothing. Exit 1 = a step failed, so the next run does it again.
+
 ## Backup and restore-test jobs (T-053)
 
 The same image runs the Cloud Run jobs `tahub-backup` (`node dist/jobs/backup/main.js`) and

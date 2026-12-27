@@ -136,8 +136,8 @@ infra/gcp/90-budget.sh      # as billing administrator
 infra/cloudflare/worker.sh  # first deploy of tahub-stg and its proxy secret
 ```
 
-The `tahub-ops*`, `tahub-backup` and `tahub-restore-test` jobs exist so that rights can be granted;
-running an ops job fails until T-070 adds its code. For backup and restore test see
+The schedules of the `tahub-ops`, `tahub-backup` and `tahub-restore-test` jobs stay paused until
+the jobs were proven on staging: ops under "Ops jobs" below, backup and restore test in
 `database-backup.md`.
 
 ## 8. Turn on automatic deploys (USER for the token)
@@ -197,7 +197,7 @@ what it read, without values or addresses; `--from-file <file>` checks such a re
 |---|---|
 | Before running a probe job after later deploys (`main.yml` updates only the two services and the ops jobs) | run `70-run.sh` without `IMAGE_TAG`: every job gets the image the api runs now |
 | T-068: Neon **project-scoped** key (Settings, API keys, Project-scoped, `tahub-stg`) | `put neon_project_api_key`, run `50-secrets.sh` |
-| T-070: Cloudflare token **Account Analytics: Read** | `put cf_analytics_token`, run `50-secrets.sh`; add `ops-hourly` to `ENABLED_SCHEDULES`, run `70-run.sh` and `85-scheduler.sh` |
+| T-070: the ops jobs are built | prove them as under "Ops jobs" below |
 | T-053: backup and restore test built | prove both jobs on staging first (`database-backup.md`), then add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES` and run `85-scheduler.sh` |
 
 ### Rotating the proxy secret (ADR-0008: the api accepts both values before the Worker changes)
@@ -217,3 +217,28 @@ pnpm --filter @tahub/frontend exec wrangler secret put PROXY_AUTH_SECRET --name 
 mv $S/proxy_next $S/proxy_current
 infra/gcp/50-secrets.sh && new_api_revision
 ```
+
+## Ops jobs (T-070)
+
+`tahub-ops` runs hourly (usage and outage alerts); the api starts `tahub-ops-refresh` after a user
+change. Both keep the notification channels `tahub-admin-01` to `10` on the active Admins: **from
+the first run on, the addresses given to `90-budget.sh` are replaced by the Admins in the database.**
+
+1. After T-068: `put neon_project_api_key` (Neon **project-scoped** key). Create the Cloudflare
+   token **Account Analytics: Read** and `put cf_analytics_token`; without it the Workers request
+   count is not checked. Run `infra/gcp/50-secrets.sh`, then `infra/gcp/70-run.sh`.
+2. Run both jobs by hand, then the boundary probe (TC-150):
+
+   ```bash
+   gcloud run jobs execute tahub-ops-refresh-stg --project $P --region $R --wait
+   gcloud run jobs execute tahub-ops-stg --project $P --region $R --wait
+   gcloud run jobs execute tahub-probe-ops-stg --project $P --region $R --wait
+   ```
+
+   The bucket `tahub-stg-ops` then holds `ops/neon-usage.json` and `ops/alert-recipients.json`.
+   Compare the two figures of the first with the Neon console (T-068).
+3. Add `ops-hourly` to `ENABLED_SCHEDULES`, run `infra/gcp/70-run.sh` (the api now starts the
+   refresh job) and `infra/gcp/85-scheduler.sh`.
+
+The outage mail counts the log lines `db_quota_suspended` and `db_unavailable` through log-based
+metrics of the same names, which T-054 creates; until then no outage mail is sent.

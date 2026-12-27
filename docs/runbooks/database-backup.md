@@ -99,8 +99,8 @@ failed in the job log only. Suspension is not a rollback case, and no dump is de
      -H 'Content-Type: application/json' -d '{"scope":"full"}'
    ```
 
-4. Run `tahub-ops-<env>` and `tahub-ops-refresh-<env>` (once T-070 has added their code), then
-   `tahub-backup-<env>`, with `gcloud run jobs execute`.
+4. Run `tahub-ops-<env>` and `tahub-ops-refresh-<env>`, then `tahub-backup-<env>`, with
+   `gcloud run jobs execute`.
 5. Confirm a new `ok` row in `backup_runs`.
 
 ## When an alert mail arrives
@@ -110,6 +110,11 @@ failed in the job log only. Suspension is not a rollback case, and no dump is de
 | "backup skipped, upgrade Neon now" | Tonight's dump would pass 90% of the monthly Neon transfer; older dumps are kept. If it mentions deleted data, a permanent deletion is still in them | Upgrade Neon; then run the backup job |
 | "Neon transfer above 90%" | A dump was taken anyway because of a permanent deletion | Upgrade Neon before 100% |
 | "backup failed" | A permanent deletion is still in the kept dumps and the run failed; nothing was deleted | Read the job log (`reason`), fix, run the backup job |
+| "... 70% reached" (also 80, 90, 100) | Neon transfer or compute hours, database or file storage at that share of the free limit; one mail per level and period | Upgrade before 100% (Neon), or free space (R2) |
+| "the system is down because of the database" | The API answered 503 for the database; one mail per outage | "Recover from Neon suspension" above, or check the Neon console |
+| "Neon / Cloudflare / Cloud Monitoring cannot be read" | The named check is not running; repeated daily while it lasts | Read the `tahub-ops` job log (`code`): `no_key` = secret missing, `HTTP_401` = key revoked |
+| "Cloudflare Workers close to the daily limit" | 80,000 of 100,000 requests of the UTC day | Watch the count; the limit resets at 00:00 UTC |
+| "More alert channel slots are needed" | Over 10 active Admins | Add slots in `infra/gcp/90-budget.sh` and re-run it |
 
 A failed run without a pending deletion sends no mail from the job; the platform alert on job
 failures (T-054) is what reports it.
