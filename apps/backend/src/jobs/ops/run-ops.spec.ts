@@ -259,12 +259,25 @@ describe('tahub-ops --mode=refresh (TC-140, TC-150 h)', () => {
     expect(await w.ctx.store.read('neon-usage.json')).toBeNull();
   });
 
-  it('fails when the database cannot be read, and keeps the cache', async () => {
+  // Decision #49: as in the hourly run, the outage has its own mail and does not fail the job.
+  it.each([
+    ['ECONNREFUSED', 'db_unavailable'],
+    ['53000', 'db_quota_suspended'],
+  ])('a database answering %s is logged as %s; the cache stays', async (code, msg) => {
     await runRefresh(w.ctx);
-    w.db.down = true;
-    w.db.emails = [];
-    await expect(runRefresh(w.ctx)).rejects.toThrow();
+    const updates = w.updates.length;
+    w.ctx.openDatabase = () => Promise.reject(Object.assign(new Error('canary'), { code }));
+    expect(await runRefresh(w.ctx)).toBe(0);
+    expect(w.logs.filter((l) => l.includes(`"msg":"${msg}"`))).toHaveLength(1);
+    expect(w.logs.join()).not.toContain('canary');
     expect((await stored('alert-recipients.json')).emails).toEqual(ADMINS);
+    expect(w.updates).toHaveLength(updates);
+  });
+
+  it('any other database error still fails the refresh', async () => {
+    w.ctx.openDatabase = () =>
+      Promise.reject(Object.assign(new Error('denied'), { code: '42501' }));
+    await expect(runRefresh(w.ctx)).rejects.toThrow('denied');
   });
 
   it('slots follow the file as stored, not an older read of this run', async () => {

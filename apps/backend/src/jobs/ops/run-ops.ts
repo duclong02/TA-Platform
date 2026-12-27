@@ -137,9 +137,23 @@ async function readAdmins(
   return storeRecipients(ctx.store, { readAt, emails });
 }
 
+/** The line the outage logic counts; its one mail is how the Admins learn of it (#47, #49). */
+function logOutage(ctx: OpsContext, { reason }: DatabaseOutage): void {
+  const msg = reason === 'DATABASE_QUOTA' ? 'db_quota_suspended' : 'db_unavailable';
+  ctx.log.warn(msg, { metric: msg, reason });
+}
+
 /** `--mode=refresh`: after a user change. No Neon read, no mail, no alert state. */
 export async function runRefresh(ctx: OpsContext): Promise<number> {
-  const stored = await readAdmins(ctx);
+  let stored: Recipients;
+  try {
+    stored = await readAdmins(ctx);
+  } catch (e) {
+    if (!(e instanceof DatabaseOutage)) throw e;
+    // The next daily window of the hourly run reads the Admins again.
+    logOutage(ctx, e);
+    return 0;
+  }
   await followCache(ctx, stored);
   ctx.log.info('alert recipients refreshed', {
     metric: 'ops_refresh',
@@ -222,10 +236,8 @@ class HourlyRun {
         });
       } catch (e) {
         if (!(e instanceof DatabaseOutage)) throw e;
-        // The line the outage logic counts; its one mail is how the Admins learn of it. The date is
-        // not remembered, so the next run tries again.
-        const msg = e.reason === 'DATABASE_QUOTA' ? 'db_quota_suspended' : 'db_unavailable';
-        this.ctx.log.warn(msg, { metric: msg, reason: e.reason });
+        // The date is not remembered, so the next run tries again.
+        logOutage(this.ctx, e);
         return;
       }
       this.state.lastRecipientRefreshDate = today;
