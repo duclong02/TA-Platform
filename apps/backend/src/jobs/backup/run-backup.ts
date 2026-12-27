@@ -53,6 +53,8 @@ class BackupRun {
     forced: false,
   };
   private transferBefore: number | undefined;
+  /** Tonight's file is stored and recorded: what fails from here on is the cleanup only. */
+  private stored = false;
 
   constructor(
     private readonly ctx: JobContext,
@@ -178,6 +180,7 @@ class BackupRun {
       keptBytes,
       ...extra,
     });
+    this.stored = true;
     await this.remove(remove);
   }
 
@@ -328,6 +331,16 @@ class BackupRun {
   }
 
   private async failed(e: unknown): Promise<void> {
+    if (this.stored) {
+      // The backup itself succeeded; the next run takes no second dump and deletes what is left.
+      this.ctx.log.error('backup cleanup failed', {
+        metric: 'backup_cleanup_failed',
+        runDate: this.runDate,
+        pending: this.pending,
+        err: e,
+      });
+      return;
+    }
     this.ctx.log.error('backup failed', {
       metric: 'backup_run',
       runDate: this.runDate,

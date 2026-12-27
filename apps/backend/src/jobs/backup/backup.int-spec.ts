@@ -25,7 +25,12 @@ const jobUrl = (): string => {
   return u.toString().replaceAll('+', '%20');
 };
 
-async function night(day: number, egressPercent: number, email?: EmailSender): Promise<number> {
+async function night(
+  day: number,
+  egressPercent: number,
+  email?: EmailSender,
+  prepare?: (ctx: JobContext) => void,
+): Promise<number> {
   const now = `2027-03-${String(day).padStart(2, '0')}T19:05:00Z`;
   await mkdir(join(dir, 'int-ops', 'ops'), { recursive: true });
   writeFileSync(
@@ -50,6 +55,7 @@ async function night(day: number, egressPercent: number, email?: EmailSender): P
     NEON_EGRESS_LIMIT_BYTES: String(LIMIT),
   });
   if (email) ctx.email = email;
+  prepare?.(ctx);
   const db = await connect(ctx.databaseUrl, 'backup-int');
   try {
     return await runBackup(ctx, db);
@@ -131,5 +137,26 @@ describe('TC-138 an urgent alert that could not be sent', () => {
 
     expect(await night(3, 99)).toBe(0);
     expect(mails()).toHaveLength(sent);
+  });
+});
+
+describe('TC-098 a cleanup that fails after the dump is recorded', () => {
+  it('TC-098 fails the run without calling the backup failed, and the next run finishes it', async () => {
+    const daily = join(dir, 'int-backups', 'daily');
+    const dates = () => readdirSync(daily).filter((f) => f.endsWith('.dump'));
+    for (let d = 1; d <= 7; d++) writeFileSync(join(daily, `2027-02-0${d}.dump`), 'older dump');
+    await pgc.query(`UPDATE users SET display_name = display_name`);
+    const before = dates().length;
+
+    const code = await night(10, 1, undefined, (ctx) => {
+      ctx.store.deleteDump = () => Promise.reject(new Error('synthetic storage failure'));
+    });
+    expect(code).toBe(1);
+    expect((await runs()).at(-1)).toMatchObject({ kind: 'dump', result: 'ok' });
+    expect(dates()).toHaveLength(before + 1);
+
+    expect(await night(10, 1)).toBe(0);
+    expect(dates()).toHaveLength(7);
+    expect((await runs()).filter((r) => r.kind === 'dump' && r.result === 'failed')).toEqual([]);
   });
 });
