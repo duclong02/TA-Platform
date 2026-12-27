@@ -4,10 +4,12 @@
 // The adapter-level cases are storage.int-spec.ts (TC-092/TC-108); here the URLs are the ones the
 // API really issues.
 import { uniquePdf } from '@tahub/synthdata';
-import { API, write } from '../../src/api.ts';
+import { API, ensureUser, signInWithLink, write } from '../../src/api.ts';
 import { attemptId } from '../../src/attempt.ts';
+import { APP_ORIGIN, IGNORE_TLS_ERRORS } from '../../src/env.ts';
 import { expect, test } from '../../src/fixtures.ts';
 import { committed } from '../../src/uploads.ts';
+import { BOOTSTRAP_ADMIN, uniqueUser } from '../../src/users.ts';
 
 /** P-09: a signed download link lives at most 5 minutes. */
 const MAX_DOWNLOAD_TTL_S = 300;
@@ -28,11 +30,20 @@ test.describe('TC-108 signed URLs', { tag: ['@security', '@clock', '@M1.6'] }, (
   test('TC-108 TC-049 upload and download links: scope, no extension, expiry', async ({
     page,
     signIn,
-    newUser,
+    mail,
+    playwright,
     clock,
-  }) => {
-    const user = await newUser('sec-urls'); // before the clock moves
-    await signIn(user.email);
+  }, testInfo) => {
+    // An Admin session of this test's own: an earlier clock spec runs maintenance with the clock
+    // ahead, which purges the worker's cached Admin session.
+    const admin = await playwright.request.newContext({
+      baseURL: APP_ORIGIN,
+      ignoreHTTPSErrors: IGNORE_TLS_ERRORS,
+    });
+    await signInWithLink(admin, mail, BOOTSTRAP_ADMIN.email);
+    const user = await ensureUser(admin, uniqueUser('sec-urls', testInfo.project.name));
+    await admin.dispose();
+    await signIn(user.email); // before the clock moves
     const file = uniquePdf(committed('cv-0000.pdf'), `urls-${attemptId()}`);
     const newUpload = async () => {
       const res = await write(page.request, 'post', '/cv-uploads', {
