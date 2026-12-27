@@ -191,6 +191,7 @@ what it read, without values or addresses; `--from-file <file>` checks such a re
 
 | Event | What to do |
 |---|---|
+| Before running a probe job after later deploys (`main.yml` updates only the two services and the ops jobs) | run `70-run.sh` without `IMAGE_TAG`: every job gets the image the api runs now |
 | T-068: Neon **project-scoped** key (Settings, API keys, Project-scoped, `tahub-stg`) | `put neon_project_api_key`, run `50-secrets.sh` |
 | T-070: Cloudflare token **Account Analytics: Read** | `put cf_analytics_token`, run `50-secrets.sh`; add `ops-hourly` to `ENABLED_SCHEDULES`, run `70-run.sh` and `85-scheduler.sh` |
 | T-053: backup and restore test built | add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES`, run `85-scheduler.sh` |
