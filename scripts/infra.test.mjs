@@ -811,6 +811,18 @@ exit 0`,
       else has(stdin, SECRET_VALUES.db_migration_url, SECRET_VALUES.cf_deploy_token);
     }
   });
+
+  it('github/settings leaves the Worker token out until it exists (it needs the Worker)', () => {
+    const w = world();
+    rmSync(join(w.secrets, 'cf_deploy_token'));
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    const rec = recorder(dir, { gcloud: `echo 123456789012` });
+    const r = runScript('github/settings.sh', { args: ['--env-file', w.env], path: rec.path });
+    assert.equal(r.code, 0, r.all);
+    has(rec.argv(), 'gh secret set MIGRATION_DATABASE_URL', 'gh variable set GCP_WIF_PROVIDER');
+    assert.ok(!rec.argv().includes('CLOUDFLARE_API_TOKEN'));
+    has(r.out, 'CLOUDFLARE_API_TOKEN not set yet');
+  });
 });
 
 // --- gcloud flags -------------------------------------------------------------------------------

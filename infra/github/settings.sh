@@ -10,7 +10,6 @@ require PROJECT_ID REGION AR_REPOSITORY GITHUB_REPO CF_ACCOUNT_ID CF_WORKERS_SUB
 need_tools gh gcloud
 [[ $ENV_NAME == stg ]] || die "staging only (production has its own workflow, T-059)"
 require_secret_file db_migration_url
-require_secret_file cf_deploy_token
 
 number=$(lookup '<PROJECT_NUMBER>' gcloud projects describe "$PROJECT_ID" --format 'value(projectNumber)')
 variable() { run gh variable set "$1" --repo "$GITHUB_REPO" --body "$2"; }
@@ -33,4 +32,10 @@ secret() {
   fi
 }
 secret MIGRATION_DATABASE_URL db_migration_url
-secret CLOUDFLARE_API_TOKEN cf_deploy_token
+# A token limited to the Worker can only be made once the Worker exists (cloudflare/worker.sh), and
+# this script must run before that (the first image needs the variables): run it again afterwards.
+if ((DRY_RUN)) || [[ -s $(secret_path cf_deploy_token) ]]; then
+  secret CLOUDFLARE_API_TOKEN cf_deploy_token
+else
+  note "CLOUDFLARE_API_TOKEN not set yet ($(secret_path cf_deploy_token) is missing): add it and re-run"
+fi
