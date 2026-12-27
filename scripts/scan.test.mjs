@@ -207,3 +207,29 @@ test('a dependency advisory with no patched version still blocks (unfixed rule i
   const findings = [{ ids: ['GHSA-x'], pkg: 'a@1', severity: 'high', patched: '' }];
   assert.equal(evaluate(findings, [], 'deps').failures.length, 1);
 });
+
+test('scan:image blocks on an embedded secret found by Trivy, with no fixed version (TC-111)', () => {
+  const trivy = {
+    Results: [
+      {
+        Target: '/app/apps/backend/.env',
+        Class: 'secret',
+        Secrets: [
+          {
+            RuleID: 'aws-access-key-id',
+            Category: 'AWS',
+            Severity: 'LOW',
+            Title: 'AWS Access Key ID',
+            StartLine: 3,
+          },
+        ],
+      },
+    ],
+  };
+  const f = join(dir, 'trivy-secret.json');
+  writeFileSync(f, JSON.stringify(trivy));
+  const r = run('scan-image.mjs', ['--trivy-file', f, '--exceptions', join(dir, 'none.json')]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stdout, /1 blocking/);
+  assert.match(r.stdout, /secret:aws-access-key-id/);
+});
