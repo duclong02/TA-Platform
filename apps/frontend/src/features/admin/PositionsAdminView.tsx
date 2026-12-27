@@ -3,11 +3,12 @@
 // free-title position without a department code (BE-020 AC2). The list is the app-session position
 // catalogue (INT-010.1, shared with the pickers); a save (`upsertPosition`) updates it in place, so
 // every picker shows the change without another call.
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
 import { loadWithOneRetry, type Sleep } from '@/shell/api/useApiQuery';
+import { TableScroll } from '@/shell/TableScroll';
 import { QueryStateView, ServiceUnavailableBanner } from '@/states';
 import {
   positionsCache,
@@ -37,6 +38,17 @@ function PositionsAdmin({ sleep }: { sleep?: Sleep }) {
   const { state, retry } = usePositions();
   const [editing, setEditing] = useState<Editing>();
   const [notice, setNotice] = useState<string>();
+  /** The button that opened the form ("Add" or a row's "Edit"), to return to. */
+  const opener = useRef<HTMLElement | null>(null);
+  const open = (next: Editing, from: HTMLElement) => {
+    opener.current = from;
+    setNotice(undefined);
+    setEditing(next);
+  };
+  const close = () => {
+    setEditing(undefined);
+    opener.current?.focus();
+  };
 
   return (
     <>
@@ -46,10 +58,7 @@ function PositionsAdmin({ sleep }: { sleep?: Sleep }) {
           type="button"
           className="button-primary"
           data-testid="position-add"
-          onClick={() => {
-            setNotice(undefined);
-            setEditing({ mode: 'new' });
-          }}
+          onClick={(e) => open({ mode: 'new' }, e.currentTarget)}
         >
           {t('add')}
         </button>
@@ -70,19 +79,16 @@ function PositionsAdmin({ sleep }: { sleep?: Sleep }) {
                 catalogue={catalogue}
                 editing={editing}
                 sleep={sleep}
-                onCancel={() => setEditing(undefined)}
+                onCancel={close}
                 onSaved={(p) => {
-                  setEditing(undefined);
+                  close();
                   setNotice(t('saved', { title: p.title }));
                 }}
               />
             )}
             <PositionTable
               catalogue={catalogue}
-              onEdit={(position) => {
-                setNotice(undefined);
-                setEditing({ mode: 'edit', position });
-              }}
+              onEdit={(position, from) => open({ mode: 'edit', position }, from)}
             />
           </>
         )}
@@ -96,16 +102,16 @@ function PositionTable({
   onEdit,
 }: {
   catalogue: PositionCatalogue;
-  onEdit: (p: Position) => void;
+  onEdit: (p: Position, from: HTMLElement) => void;
 }) {
   const t = useTranslations('adminPositions');
   const meaning = (list: PositionCatalogue['levels'], code: string | null | undefined) =>
     code ? (list.find((c) => c.code === code)?.meaning ?? '') : '';
   const rows = [...catalogue.items].sort((a, b) => a.title.localeCompare(b.title, 'vi'));
   return (
-    <div className="table-scroll">
+    <TableScroll label={t('tableCaption')}>
       <table className="data-table" data-testid="positions-table">
-        <caption className="visually-hidden">{t('title')}</caption>
+        <caption className="visually-hidden">{t('tableCaption')}</caption>
         <thead>
           <tr>
             <th scope="col">{t('positionTitle')}</th>
@@ -138,7 +144,7 @@ function PositionTable({
                   type="button"
                   data-testid="position-edit"
                   aria-label={t('editFor', { title: p.title })}
-                  onClick={() => onEdit(p)}
+                  onClick={(e) => onEdit(p, e.currentTarget)}
                 >
                   {t('edit')}
                 </button>
@@ -147,7 +153,7 @@ function PositionTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -211,6 +217,8 @@ function PositionForm({
   }
 
   const conflict = failure?.kind === 'http' && failure.body?.code === 'VERSION_CONFLICT';
+  const first = useRef<HTMLSelectElement>(null);
+  useEffect(() => first.current?.focus(), []);
   return (
     <form
       className="admin-form"
@@ -225,6 +233,7 @@ function PositionForm({
         <div className="field">
           <label htmlFor={ids.level}>{t('level')}</label>
           <select
+            ref={first}
             id={ids.level}
             data-testid="position-level"
             required

@@ -1,7 +1,8 @@
 'use client';
 // FE-011 AC2: a repeating group (contacts, experience, education, skills, certificates/awards,
 // applications) with add, edit and remove.
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslations } from '@/i18n';
 import { newKey, type Keyed } from './model';
 
@@ -30,6 +31,7 @@ export function RepeatingGroup<T extends object>({
   maxItems?: number;
 }) {
   const t = useTranslations('talentProfile');
+  const add = useRef<HTMLButtonElement>(null);
   const update = (key: string) => (changes: Partial<T>) =>
     onChange(items.map((it) => (it._key === key ? { ...it, ...changes } : it)));
   return (
@@ -50,7 +52,11 @@ export function RepeatingGroup<T extends object>({
                 type="button"
                 className="button-remove"
                 data-testid="group-remove"
-                onClick={() => onChange(items.filter((it) => it._key !== item._key))}
+                onClick={() => {
+                  // "Add" is there at once, or again after this removal (`maxItems`).
+                  flushSync(() => onChange(items.filter((it) => it._key !== item._key)));
+                  add.current?.focus();
+                }}
               >
                 {t('remove', { item: itemLabel(index + 1) })}
               </button>
@@ -60,6 +66,7 @@ export function RepeatingGroup<T extends object>({
       </ol>
       {(maxItems === undefined || items.length < maxItems) && (
         <button
+          ref={add}
           type="button"
           data-testid="group-add"
           disabled={disabled}

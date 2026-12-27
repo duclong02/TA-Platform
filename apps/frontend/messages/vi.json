@@ -311,7 +311,8 @@
     "saving": "Đang lưu…",
     "saved": "Đã lưu: {title}.",
     "cancel": "Hủy",
-    "reload": "Tải lại danh sách vị trí"
+    "reload": "Tải lại danh sách vị trí",
+    "tableCaption": "Bảng vị trí"
   },
   "adminLists": {
     "title": "Danh mục trạng thái và kênh",
@@ -454,7 +455,9 @@
       "FAILED": "Mục này đang ở danh sách CV lỗi.",
       "APPROVED": "Bản nháp này đã được duyệt.",
       "RESOLVED_MANUALLY": "Mục này đã được nhập tay."
-    }
+    },
+    "reviewTable": "Bảng bản nháp chờ duyệt",
+    "failedTable": "Bảng CV không đọc được"
   },
   "talentDelete": {
     "open": "Xóa vĩnh viễn",

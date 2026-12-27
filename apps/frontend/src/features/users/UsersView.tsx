@@ -12,6 +12,7 @@ import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
 import { loadWithOneRetry, useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
 import { useSession } from '@/shell/session/session';
+import { TableScroll } from '@/shell/TableScroll';
 import { PermissionDenied, QueryStateView, ServiceUnavailableBanner } from '@/states';
 import { FailureAlert } from './FailureAlert';
 import { InviteUserDialog, ROLES } from './InviteUserDialog';
@@ -65,7 +66,6 @@ function UserList({
   const [failure, setFailure] = useState<ApiFailure>();
   const [notice, setNotice] = useState<Notice>();
   const [inviting, setInviting] = useState(false);
-  const inviteButton = useRef<HTMLButtonElement>(null);
 
   function reload() {
     setSaved({});
@@ -103,10 +103,8 @@ function UserList({
     }
   }
 
-  function closeInvite() {
-    setInviting(false);
-    inviteButton.current?.focus();
-  }
+  const inviteButton = useRef<HTMLButtonElement>(null);
+  const closeInvite = () => setInviting(false);
 
   return (
     <>
@@ -158,7 +156,7 @@ function UserList({
           const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
           return (
             <>
-              <div className="table-scroll">
+              <TableScroll label={t('tableCaption')}>
                 <table className="data-table" data-testid="users-table">
                   <caption className="visually-hidden">{t('tableCaption')}</caption>
                   <thead>
@@ -182,7 +180,7 @@ function UserList({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
               {pages > 1 && (
                 <nav aria-label={t('pagination')} className="pager">
                   <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
@@ -200,6 +198,7 @@ function UserList({
       </QueryStateView>
       {inviting && (
         <InviteUserDialog
+          returnTo={inviteButton}
           onClose={closeInvite}
           onAddedWithoutEmail={() => {
             closeInvite();

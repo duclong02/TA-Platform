@@ -1,5 +1,4 @@
 'use client';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -26,6 +25,7 @@ import {
   routeAccess,
 } from './routes';
 import type { ApiFailure } from './api/failure';
+import { AppLink } from './AppLink';
 import { runOnce } from './api/useApiQuery';
 import { announceReselect } from './nav-reselect';
 import { SessionProvider, useSession, type SessionState } from './session/session';
@@ -60,6 +60,15 @@ const NAV_ITEMS: readonly NavItem[] = [
 ];
 
 /**
+ * A protected page whose session is not known yet. Nothing that could move is drawn then: the menu
+ * would grow from nothing to ten items and push the page down under the reader (CLS, P-06).
+ */
+function useWaitingForSession(): boolean {
+  const { state, access } = useSession();
+  return access === 'protected' && ['unchecked', 'checking', 'signedOut'].includes(state.status);
+}
+
+/**
  * Without a session only the pages that need none are offered (INT-012.1x). Admin-only pages are
  * offered to Admins only (FE-003 AC2); the page itself and the backend check the role as well.
  */
@@ -68,7 +77,10 @@ export function Nav() {
   const terms = useTerms();
   const pathname = usePathname();
   const { state } = useSession();
+  // The empty <nav> stays, so the side column of a wide screen keeps its width.
+  const waiting = useWaitingForSession();
   const items = NAV_ITEMS.filter((item) => {
+    if (waiting) return false;
     if (state.status !== 'signedIn') return routeAccess(item.href) !== 'protected';
     return !item.adminOnly || state.session.user.role === 'ADMIN';
   });
@@ -77,7 +89,7 @@ export function Nav() {
       <ul>
         {items.map((item) => (
           <li key={item.href}>
-            <Link
+            <AppLink
               href={item.href}
               aria-current={pathname === item.href ? 'page' : undefined}
               onClick={() => {
@@ -85,7 +97,7 @@ export function Nav() {
               }}
             >
               {item.key === 'talents' ? t('talents', terms) : t(item.key)}
-            </Link>
+            </AppLink>
           </li>
         ))}
       </ul>
@@ -143,9 +155,9 @@ export function Header() {
   const { state } = useSession();
   return (
     <header className="app-header">
-      <Link href={HOME_PATH} className="app-name">
+      <AppLink href={HOME_PATH} className="app-name">
         {t('name')}
-      </Link>
+      </AppLink>
       <div className="app-header-actions">
         <LanguageSwitch />
         {state.status === 'signedIn' && <SignOutButton />}
@@ -191,20 +203,28 @@ export function SessionGate({ children }: { children: ReactNode }) {
     case 'error':
       return <SessionCheckFailed failure={state.failure} onRetry={retry} />;
     default:
-      // unchecked / checking / signedOut (the move to sign-in is under way)
-      return <Loading />;
+      // unchecked / checking / signedOut (the move to sign-in is under way). Out of the flow: the
+      // indicator must not move when the menu appears above the content.
+      return (
+        <div className="session-loading">
+          <Loading />
+        </div>
+      );
   }
 }
 
 /** Skip link, header, navigation and main landmark; needs a LocaleProvider above it. */
 export function ShellFrame({ children }: { children: ReactNode }) {
+  const waiting = useWaitingForSession();
   return (
     <>
       <SkipLink />
       <Header />
       <div className="app-body">
         <Nav />
-        <main id="main" className="app-main">
+        {/* A new element once the session is known: the page starts below the menu, it does not
+            slide there. */}
+        <main key={waiting ? 'waiting' : 'page'} id="main" className="app-main" tabIndex={-1}>
           <SessionGate>{children}</SessionGate>
         </main>
       </div>

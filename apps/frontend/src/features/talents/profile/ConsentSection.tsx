@@ -2,7 +2,7 @@
 // FE-011 AC6 / BR-012 / BE-010 AC4: the talent's consent records and the withdrawal form (date +
 // note). Saving sends `updateTalent {version, consentWithdrawal}`; the talent then shows the
 // "consent withdrawn" banner. Nothing is deleted (deletion stays an Admin decision, BE-014).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { components } from '@tahub/contracts';
 import { useFormatter, useTranslations } from '@/i18n';
 import { TextArea, TextField } from './Fields';
@@ -51,12 +51,30 @@ export function ConsentSection({
   const [open, setOpen] = useState(false);
   const [withdrawnDate, setWithdrawnDate] = useState(todayInVietnam());
   const [note, setNote] = useState('');
+  // The form takes the place of its button (and the button goes for good after a withdrawal), so
+  // the focus is moved along: the date field, the button again, or the group's heading.
+  const section = useRef<HTMLElement>(null);
+  const moveTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!moveTo.current) return;
+    const target = section.current?.querySelector<HTMLElement>(moveTo.current);
+    if (!target) return;
+    moveTo.current = null;
+    target.focus();
+  });
+  function show(next: boolean) {
+    moveTo.current = next
+      ? '[data-testid="consent-withdrawn-date"]'
+      : '[data-testid="consent-withdraw"]';
+    setOpen(next);
+  }
 
   // Not a <form>: this group sits inside the profile's form (forms cannot nest).
   async function submit() {
     if (!withdrawnDate) return;
     const ok = await onWithdraw({ withdrawnDate, note: note.trim() || null });
     if (ok) {
+      moveTo.current = 'h2';
       setOpen(false);
       setNote('');
     }
@@ -64,11 +82,14 @@ export function ConsentSection({
 
   return (
     <section
+      ref={section}
       aria-labelledby="consent-title"
       className="profile-group"
       data-testid="section-consent"
     >
-      <h2 id="consent-title">{t('consent')}</h2>
+      <h2 id="consent-title" tabIndex={-1}>
+        {t('consent')}
+      </h2>
       <p>
         {t('consentStatusLabel')}{' '}
         <strong data-testid="consent-status" data-consent-status={talent.consentStatus}>
@@ -114,7 +135,7 @@ export function ConsentSection({
               onChange={setNote}
             />
             <div className="form-actions">
-              <button type="button" onClick={() => setOpen(false)} disabled={busy}>
+              <button type="button" onClick={() => show(false)} disabled={busy}>
                 {t('cancel')}
               </button>
               <button
@@ -133,7 +154,7 @@ export function ConsentSection({
             type="button"
             data-testid="consent-withdraw"
             disabled={busy}
-            onClick={() => setOpen(true)}
+            onClick={() => show(true)}
           >
             {t('withdrawConsent')}
           </button>

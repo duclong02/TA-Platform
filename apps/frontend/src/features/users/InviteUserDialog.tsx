@@ -5,12 +5,13 @@
 // CTO decision #22 (TC-014): a 503 from `inviteUser` means the user WAS added but the email could
 // not be sent (a retry would get 409 EMAIL_ALREADY_EXISTS). So `inviteUser` is never retried
 // automatically (no FE-020 AC7 one-retry here); the caller is told and refreshes the list.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type RefObject } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { isServiceUnavailable, type ApiFailure } from '@/shell/api/failure';
 import { runOnce } from '@/shell/api/useApiQuery';
+import { useModalDialog } from '@/shell/useModalDialog';
 import { FailureAlert } from './FailureAlert';
 
 type User = components['schemas']['User'];
@@ -21,38 +22,26 @@ export const ROLES: readonly Role[] = ['ADMIN', 'RECRUITER'];
 type Phase = { kind: 'idle' } | { kind: 'sending' } | { kind: 'error'; failure: ApiFailure };
 
 export function InviteUserDialog({
+  returnTo,
   onClose,
   onInvited,
   onAddedWithoutEmail,
 }: {
+  /** The button that opens the dialog. */
+  returnTo: RefObject<HTMLElement | null>;
   onClose: () => void;
   onInvited: (user: User) => void;
   /** 503: the user was added, the invitation email was not sent (decision #22). */
   onAddedWithoutEmail: () => void;
 }) {
   const t = useTranslations('users');
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog(returnTo);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   // Least privilege until the Admin picks another role.
   const [role, setRole] = useState<Role>('RECRUITER');
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const busy = phase.kind === 'sending';
-
-  // A modal dialog in the browser (focus kept inside, Escape closes); `open` where showModal is
-  // missing (jsdom).
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === 'function') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      dialog.setAttribute('open', '');
-    }
-    return () => {
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-    };
-  }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

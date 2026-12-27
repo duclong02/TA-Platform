@@ -2,7 +2,7 @@
 // FE-011 AC2 / INT-004.5: reassign the owner. `listUsers` is called only when the picker is opened
 // (TC-133: never on page load, so it is no extra call in INT-004.2); Recruiters may read the list
 // (Q-051, BE-001 AC5). Active users are offered; the current owner always stays visible.
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
@@ -51,6 +51,12 @@ export function OwnerPicker({
     status: 'closed',
   });
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  /** The list goes away with the focus in it: back to the button that opened it. */
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
   const [chosen, setChosen] = useState<UserRef>(owner);
   const current = value && value !== owner.id && chosen.id === value ? chosen : owner;
 
@@ -78,7 +84,7 @@ export function OwnerPicker({
 
   function pick(user: UserRef) {
     setChosen(user);
-    setOpen(false);
+    close();
     onChange(user.id, user);
   }
 
@@ -107,7 +113,7 @@ export function OwnerPicker({
       e.preventDefault();
       items[Math.max(i - 1, 0)]?.focus();
     } else if (e.key === 'Escape') {
-      setOpen(false);
+      close();
     }
   }
 
@@ -119,6 +125,7 @@ export function OwnerPicker({
       <div className="owner-current">
         <span data-testid="talent-owner">{current.displayName}</span>{' '}
         <button
+          ref={button}
           type="button"
           data-testid="owner-picker"
           aria-haspopup="listbox"

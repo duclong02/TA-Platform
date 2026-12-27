@@ -11,6 +11,7 @@ import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
 import { loadWithOneRetry, type Sleep } from '@/shell/api/useApiQuery';
+import { TableScroll } from '@/shell/TableScroll';
 import { QueryStateView, ServiceUnavailableBanner } from '@/states';
 import {
   useValueLists,
@@ -150,7 +151,7 @@ function ListEditor({
       onSubmit={(e) => void submit(e)}
     >
       <h2 id={headingId}>{t(kind)}</h2>
-      <div className="table-scroll">
+      <TableScroll label={t(kind)}>
         <table className="data-table">
           <thead>
             <tr>
@@ -206,15 +207,17 @@ function ListEditor({
                     />
                   </td>
                   <td>
-                    <input
-                      type="checkbox"
-                      data-testid="value-hidden"
-                      aria-label={t('hideFor', { code: r.code || '…' })}
-                      checked={r.hidden}
-                      disabled={isDefault}
-                      aria-describedby={isDefault ? `${headingId}-default` : undefined}
-                      onChange={(e) => update(r._key, { hidden: e.target.checked })}
-                    />
+                    <label className="check-target">
+                      <input
+                        type="checkbox"
+                        data-testid="value-hidden"
+                        aria-label={t('hideFor', { code: r.code || '…' })}
+                        checked={r.hidden}
+                        disabled={isDefault}
+                        aria-describedby={isDefault ? `${headingId}-default` : undefined}
+                        onChange={(e) => update(r._key, { hidden: e.target.checked })}
+                      />
+                    </label>
                   </td>
                   <td>
                     {isDefault ? (
@@ -248,7 +251,7 @@ function ListEditor({
             })}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {invalidCode && <p className="hint">{t('codeRule')}</p>}
       {duplicateCode && <p className="hint">{t('codeDuplicate')}</p>}
       {unavailable && <ServiceUnavailableBanner />}

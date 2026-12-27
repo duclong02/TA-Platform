@@ -5,13 +5,14 @@
 // `POST /talents/search` (`listTalents`), never in a page URL or a query string (TC-126, G2-05).
 // The memory keeps the last search for the Back button (TC-126) and is gone on reload or sign-out
 // (a full-page move). Nothing is written to browser storage.
-import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useLayoutEffect, useState, type FormEvent } from 'react';
 import type { components } from '@tahub/contracts';
 import { useFormatter, useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
+import { AppLink } from '@/shell/AppLink';
 import { TALENT_NEW_PATH, TALENT_VIEW_PATH, buildHref } from '@/shell/routes';
+import { TableScroll } from '@/shell/TableScroll';
 import { Empty, QueryStateView } from '@/states';
 import { useProvinces } from '@/features/pickers/catalogues';
 
@@ -48,6 +49,9 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
   const terms = useTerms();
   const [search, setSearchState] = useState<TalentSearch>(lastSearch);
   const [draft, setDraft] = useState(lastSearch.q);
+  // The number found, kept here: the live region must stay on the page while a new search loads.
+  const [total, setTotal] = useState<number | null>(null);
+  const reportTotal = useCallback((n: number | null) => setTotal(n), []);
 
   function setSearch(next: TalentSearch) {
     lastSearch = next;
@@ -63,13 +67,13 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
     <section aria-labelledby="talents-title" className="talents">
       <div className="users-toolbar">
         <h1 id="talents-title">{t('title', terms)}</h1>
-        <Link
+        <AppLink
           href={TALENT_NEW_PATH}
           className="button-link button-primary"
           data-testid="create-talent"
         >
           {t('create', terms)}
-        </Link>
+        </AppLink>
       </div>
       <form
         role="search"
@@ -119,11 +123,16 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
           {t('searchButton')}
         </button>
       </form>
+      {/* With nothing found the empty state says it in words; the number is for screen readers. */}
+      <p className={total === 0 ? 'visually-hidden' : 'result-count'} aria-live="polite">
+        {total === null ? '' : t('total', { ...terms, total })}
+      </p>
       <TalentResults
         key={JSON.stringify(search)}
         search={search}
         sleep={sleep}
         onPage={(page) => setSearch({ ...search, page })}
+        onTotal={reportTotal}
       />
     </section>
   );
@@ -132,10 +141,12 @@ export function TalentListView({ sleep }: { sleep?: Sleep } = {}) {
 function TalentResults({
   search,
   onPage,
+  onTotal,
   sleep,
 }: {
   search: TalentSearch;
   onPage: (page: number) => void;
+  onTotal: (total: number | null) => void;
   sleep?: Sleep;
 }) {
   const t = useTranslations('talentList');
@@ -144,6 +155,9 @@ function TalentResults({
     () => apiClient().POST('/talents/search', { body: searchBody(search) }),
     { sleep },
   );
+  const total = state.status === 'success' ? state.data.total : null;
+  // Before the paint, so the number and the rows appear together.
+  useLayoutEffect(() => onTotal(total), [onTotal, total]);
   const filtered = search.q.trim() !== '' || search.reviewStatus !== null;
   return (
     <QueryStateView state={state} onRetry={retry}>
@@ -159,9 +173,6 @@ function TalentResults({
         const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
         return (
           <>
-            <p className="result-count" aria-live="polite">
-              {t('total', { ...terms, total: data.total })}
-            </p>
             <TalentTable items={data.items} />
             {pages > 1 && (
               <nav aria-label={t('pagination', terms)} className="pager">
@@ -201,7 +212,7 @@ function TalentTable({ items }: { items: TalentSummary[] }) {
     return provinces.data.find((p) => p.code === code)?.name ?? code;
   };
   return (
-    <div className="table-scroll">
+    <TableScroll label={t('tableCaption', terms)}>
       <table className="data-table" data-testid="talents-table">
         <caption className="visually-hidden">{t('tableCaption', terms)}</caption>
         <thead>
@@ -220,7 +231,9 @@ function TalentTable({ items }: { items: TalentSummary[] }) {
           {items.map((talent) => (
             <tr key={talent.id} data-testid="talent-row" data-talent-id={talent.id}>
               <th scope="row" data-testid="talent-name">
-                <Link href={buildHref(TALENT_VIEW_PATH, { id: talent.id })}>{talent.fullName}</Link>
+                <AppLink href={buildHref(TALENT_VIEW_PATH, { id: talent.id })}>
+                  {talent.fullName}
+                </AppLink>
               </th>
               <td data-testid="talent-headline" className="cell-wrap">
                 {talent.headline ?? ''}
@@ -250,6 +263,6 @@ function TalentTable({ items }: { items: TalentSummary[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

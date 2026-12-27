@@ -3,12 +3,13 @@
 // the failed list (FAILED items with their reasons in the user's language). Both newest first
 // (the backend's order, Q-015), one `listParseItems` call per opening (pressing the menu item of
 // the open list counts as an opening); the page never reloads the list by itself.
-import Link from 'next/link';
 import { useState } from 'react';
 import { useFormatter, useLocale, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
+import { AppLink } from '@/shell/AppLink';
 import { useNavReselect } from '@/shell/nav-reselect';
+import { TableScroll } from '@/shell/TableScroll';
 import {
   FAILED_ITEM_PATH,
   FAILED_PATH,
@@ -52,9 +53,9 @@ function Rows({ kind, items }: { kind: Kind; items: ParseItemSummary[] }) {
       {items.map((item) => (
         <tr key={item.id} data-testid={`${kind}-row`} data-item-id={item.id}>
           <td data-testid={`${kind}-name`}>
-            <Link href={buildHref(path, { id: item.id })}>
+            <AppLink href={buildHref(path, { id: item.id })}>
               {item.draftFullName?.trim() || t('noName')}
-            </Link>
+            </AppLink>
           </td>
           {kind === 'failed' && (
             <td>
@@ -84,18 +85,20 @@ function ParseItemTable({ kind, items }: { kind: Kind; items: ParseItemSummary[]
   const t = useTranslations('parseItems');
   return (
     <>
-      <table className="data-table" data-testid={`${kind}-table`}>
-        <thead>
-          <tr>
-            <th scope="col">{t('name')}</th>
-            {kind === 'failed' && <th scope="col">{t('reasons')}</th>}
-            <th scope="col">{t('uploadedAt')}</th>
-            <th scope="col">{t('uploadedBy')}</th>
-            {kind === 'review' && <th scope="col">{t('duplicates')}</th>}
-          </tr>
-        </thead>
-        <Rows kind={kind} items={items} />
-      </table>
+      <TableScroll label={kind === 'review' ? t('reviewTable') : t('failedTable')}>
+        <table className="data-table" data-testid={`${kind}-table`}>
+          <thead>
+            <tr>
+              <th scope="col">{t('name')}</th>
+              {kind === 'failed' && <th scope="col">{t('reasons')}</th>}
+              <th scope="col">{t('uploadedAt')}</th>
+              <th scope="col">{t('uploadedBy')}</th>
+              {kind === 'review' && <th scope="col">{t('duplicates')}</th>}
+            </tr>
+          </thead>
+          <Rows kind={kind} items={items} />
+        </table>
+      </TableScroll>
       {items.length === 0 && (
         <p className="state state-empty" data-testid={`${kind}-empty`}>
           {kind === 'review' ? t('reviewEmpty') : t('failedEmpty')}
