@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { sqlStateRunner } from '../probes/cli.js';
+import { opsDatabaseChecks } from '../probes/ops-boundary.js';
 import { databaseChecks } from '../probes/worker-boundary.js';
 
 const url = process.env.INT_DATABASE_URL as string;
@@ -132,6 +133,22 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
     const left = await client.query(`SELECT to_regclass('public.probe_tc149') AS t`);
     expect(left.rows[0].t).toBeNull();
     expect((await client.query(`SELECT count(*)::int AS n FROM talents`)).rows[0].n).toBe(0);
+  });
+
+  it('passes the database part of the ops probe as tahub_ops_ro, and fails it as tahub_app (TC-150 e)', async () => {
+    const probeAs = async (role: string) => {
+      const c = new pg.Client({ connectionString: url, options: `-c role=${role}` });
+      await c.connect();
+      try {
+        return await opsDatabaseChecks({ sqlState: sqlStateRunner(c) });
+      } finally {
+        await c.end();
+      }
+    };
+    expect((await probeAs('tahub_ops_ro')).filter((r) => !r.pass)).toEqual([]);
+    expect((await probeAs('tahub_app')).filter((r) => !r.pass).map((r) => r.id)).toEqual(
+      expect.arrayContaining(['e.select-talents', 'e.insert', 'e.delete']),
+    );
   });
 
   it('tahub_ops_ro reads users and usage_counters only', async () => {

@@ -1,4 +1,4 @@
-// T-010: the probe entry point of the image (`node dist/probes/main.js --probe=worker`).
+// T-010: the probe entry point of the image (`node dist/probes/main.js --probe=worker|ops`).
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,9 +21,11 @@ const env = {
 async function cli(args: string[], over: Record<string, string | undefined> = {}, pass = true) {
   const out: string[] = [];
   const inputs: unknown[] = [];
+  const probes: string[] = [];
   const io: CliIo = {
     print: (l) => out.push(l),
-    run: async (input) => {
+    run: async (probe, input) => {
+      probes.push(probe);
       inputs.push(input);
       const r: CheckResult = {
         id: 'b.channels-list',
@@ -36,7 +38,7 @@ async function cli(args: string[], over: Record<string, string | undefined> = {}
     },
   };
   const code = await runProbeCli(args, { ...env, ...over }, io);
-  return { code, out, inputs };
+  return { code, out, inputs, probes };
 }
 
 describe('probe entry point', () => {
@@ -54,13 +56,20 @@ describe('probe entry point', () => {
     });
   });
 
+  it('runs the ops probe under its own test case id (TC-150)', async () => {
+    const { code, out, probes } = await cli(['--probe=ops']);
+    expect(code).toBe(0);
+    expect(probes).toEqual(['ops']);
+    expect(out.map((l) => (JSON.parse(l) as { probe: string }).probe)).toEqual(['tc150', 'tc150']);
+  });
+
   it('exits 1 when a check fails', async () => {
     expect((await cli(['--probe=worker'], {}, false)).code).toBe(1);
   });
 
   it.each([
     ['no probe name', [], {}],
-    ['a probe that does not exist yet', ['--probe=ops'], {}],
+    ['a probe that does not exist yet', ['--probe=api'], {}],
     ['production', ['--probe=worker'], { APP_ENV: 'production' }],
     ['a missing setting', ['--probe=worker'], { PROBE_BILLING_ACCOUNT: undefined }],
   ])('exits 2 and runs nothing for %s', async (_name, args, over) => {

@@ -44,16 +44,16 @@ export interface CheckResult {
 }
 
 /** An id of the right shape that no resource has. */
-const NO_CHANNEL = '1000000000000000000';
-const NO_BUDGET = '00000000-0000-0000-0000-000000000000';
+export const NO_CHANNEL = '1000000000000000000';
+export const NO_BUDGET = '00000000-0000-0000-0000-000000000000';
 
-interface Outcome {
+export interface Outcome {
   status: number | 'error';
   /** True when a 403 only says the API is off in this project, which proves nothing. */
   disabled: boolean;
 }
 
-async function send(deps: ProbeDeps, url: string, init: RequestInit): Promise<Outcome> {
+export async function send(deps: ProbeDeps, url: string, init: RequestInit): Promise<Outcome> {
   try {
     const res = await deps.fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
     const text = await res.text();
@@ -66,7 +66,7 @@ async function send(deps: ProbeDeps, url: string, init: RequestInit): Promise<Ou
   }
 }
 
-function result(area: Area, name: string, o: Outcome, allowed: number[]): CheckResult {
+export function result(area: Area, name: string, o: Outcome, allowed: number[]): CheckResult {
   return {
     id: `${area}.${name}`,
     area,
@@ -185,7 +185,7 @@ async function googleChecks(input: ProbeInput, deps: ProbeDeps): Promise<CheckRe
   return out;
 }
 
-async function r2(
+export async function r2(
   deps: ProbeDeps,
   credentials: Credentials,
   method: string,
