@@ -7,6 +7,11 @@
 # Secrets are read from files in SECRETS_DIR and passed on stdin or through files with mode 600:
 # never as command arguments, never printed.
 
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3))); then
+  echo "error: bash 4.3 or newer is needed (macOS ships 3.2: brew install bash)" >&2
+  exit 1
+fi
+
 set -euo pipefail
 set +x # never trace: a value read from a secret file must not reach a log
 umask 077

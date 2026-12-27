@@ -218,6 +218,16 @@ describe('--dry-run', () => {
     );
   });
 
+  it('lets GitHub push the first image before any service exists', () => {
+    // main.yml pushes the image that 70-run.sh deploys; 80-iam.sh can only run after that.
+    has(
+      line('gcp/40-wif.sh', /artifacts repositories add-iam-policy-binding tahub /),
+      'serviceAccount:tahub-deploy-stg@',
+      'roles/artifactregistry.writer',
+    );
+    assert.equal(lines('gcp/80-iam.sh', /artifacts repositories/).length, 0);
+  });
+
   it('makes one secret per runtime in Singapore, read by that runtime only, fed on stdin', () => {
     const s = 'gcp/50-secrets.sh';
     for (const name of ['api', 'worker', 'ops', 'backup']) {

@@ -5,7 +5,7 @@
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 init "$@"
-require PROJECT_ID GITHUB_REPO
+require PROJECT_ID REGION AR_REPOSITORY GITHUB_REPO
 need_tools gcloud
 [[ $GITHUB_REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "GITHUB_REPO must be owner/name"
 
@@ -32,5 +32,9 @@ number=$(lookup '<PROJECT_NUMBER>' gcloud projects describe "$PROJECT_ID" --form
 run_gc iam service-accounts add-iam-policy-binding "$(sa_email deploy)" \
   --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$number/locations/global/workloadIdentityPools/$POOL/attribute.repository/$GITHUB_REPO"
+
+# Here and not in 80-iam.sh: main.yml must push the first image before the services can be created.
+run_gc artifacts repositories add-iam-policy-binding "$AR_REPOSITORY" --location "$REGION" \
+  --member "serviceAccount:$(sa_email deploy)" --role roles/artifactregistry.writer
 
 note "GitHub variable GCP_WIF_PROVIDER=projects/$number/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER"
