@@ -14,7 +14,7 @@ if (mode === null) {
   process.exitCode = 2;
 } else {
   runJobMain(`ops ${mode}`, () => {
-    const ctx = createOpsContext();
+    const ctx = createOpsContext(mode);
     return mode === 'hourly' ? runHourly(ctx) : runRefresh(ctx);
   });
 }

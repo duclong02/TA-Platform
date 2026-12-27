@@ -100,7 +100,8 @@ function job(now: string, databaseUrl = jobUrl()): { ctx: OpsContext; opened: ()
     join(dir, 'secrets.json'),
     JSON.stringify({ databaseUrl, neonApiKey: 'n'.repeat(24), cloudflareApiToken: 'c'.repeat(12) }),
   );
-  const ctx = createOpsContext({
+  // The mode only decides which secrets are required, and ci requires the same for both.
+  const ctx = createOpsContext('hourly', {
     APP_ENV: 'ci',
     ENABLE_TEST_HOOKS: 'true',
     TEST_NOW: now,

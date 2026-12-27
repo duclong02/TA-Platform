@@ -8,14 +8,15 @@ import { emailSender } from '../job-context.js';
 import { CloudMonitoring } from './cloud-monitoring.js';
 import { workersRequests } from './cloudflare.js';
 import { readNeonUsage } from './neon.js';
+import type { OpsMode } from './mode.js';
 import { openOpsDatabase } from './ops-database.js';
 import { LocalOpsStore, R2OpsStore } from './ops-store.js';
 import type { OpsContext } from './run-ops.js';
 
-export function createOpsContext(env = process.env): OpsContext {
+export function createOpsContext(mode: OpsMode, env = process.env): OpsContext {
   const config = loadOpsConfig(env);
   const secrets = loadSecrets(config.secretsFile);
-  checkOpsSecrets(config, secrets);
+  checkOpsSecrets(config, secrets, mode);
   const { cloudflareApiToken } = secrets;
   const { cloudflareAccountId } = config;
   return {

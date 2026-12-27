@@ -17,6 +17,7 @@ import {
   type StorageAdapter,
 } from '../config/config.js';
 import type { AppSecrets } from '../config/secrets.js';
+import type { OpsMode } from './ops/mode.js';
 
 /** What every job reads. */
 export interface BaseJobConfig {
@@ -281,11 +282,21 @@ export function checkJobSecrets(config: JobConfig, secrets: AppSecrets): void {
 }
 
 /**
- * The ops secret: the R2 pair is that of the ops bucket. The Neon key and the Cloudflare token are
- * not required here: without them the refresh still works and the hourly run reports the source.
+ * The ops secret: the R2 pair is that of the ops bucket. The Neon key is not required here: without
+ * it the hourly run mails that the source cannot be read. The hourly run of staging and production
+ * needs the Cloudflare token and account, or the Workers check would be off without a word (R1-06);
+ * the failed execution is mailed by the alert policy tahub-<env>-ops-failed.
  */
-export function checkOpsSecrets(config: OpsConfig, secrets: AppSecrets): void {
+export function checkOpsSecrets(config: OpsConfig, secrets: AppSecrets, mode: OpsMode): void {
   const need: (keyof AppSecrets)[] = ['databaseUrl'];
+  if (mode === 'hourly' && (config.appEnv === 'staging' || config.appEnv === 'production')) {
+    need.push('cloudflareApiToken');
+    if (config.cloudflareAccountId === undefined)
+      throw new ConfigError(
+        'CLOUDFLARE_ACCOUNT_ID',
+        `is required when APP_ENV is ${config.appEnv}`,
+      );
+  }
   if (config.emailAdapter === 'resend') need.push('resendApiKey');
   if (config.storageAdapter === 'r2') need.push('r2AccessKeyId', 'r2SecretAccessKey');
   for (const key of need) {

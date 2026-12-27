@@ -226,8 +226,10 @@ change. Both keep the notification channels `tahub-admin-01` to `10` on the acti
 the first run on, the addresses given to `90-budget.sh` are replaced by the Admins in the database.**
 
 1. After T-068: `put neon_project_api_key` (Neon **project-scoped** key). Create the Cloudflare
-   token **Account Analytics: Read** and `put cf_analytics_token`; without it the Workers request
-   count is not checked. Run `infra/gcp/50-secrets.sh`, then `infra/gcp/70-run.sh`.
+   token **Account Analytics: Read** and `put cf_analytics_token`. It is required on staging and
+   production: without it `tahub-ops` refuses to start (the log line names `secret
+   cloudflareApiToken`), and the `ops-failed` policy below mails it. Run
+   `infra/gcp/50-secrets.sh`, then `infra/gcp/70-run.sh`.
 2. Run both jobs by hand, then the boundary probe (TC-150):
 
    ```bash

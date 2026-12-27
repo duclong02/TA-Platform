@@ -152,7 +152,7 @@ describe('ops job configuration', () => {
     expect(() => loadOpsConfig({ ...ops, APP_ENV: 'ci', [key]: value })).not.toThrow();
   });
 
-  it('needs the database, mail and ops-bucket secrets; Neon and Cloudflare keys may be absent', () => {
+  it('needs the database, mail and ops-bucket secrets; the Neon key may be absent', () => {
     const config = loadOpsConfig(ops);
     const secrets = {
       proxyAuthKeys: [],
@@ -161,8 +161,35 @@ describe('ops job configuration', () => {
       r2AccessKeyId: 'a'.repeat(32),
       r2SecretAccessKey: 's'.repeat(32),
     };
-    expect(() => checkOpsSecrets(config, secrets)).not.toThrow();
+    expect(() => checkOpsSecrets(config, secrets, 'refresh')).not.toThrow();
     for (const key of ['databaseUrl', 'resendApiKey', 'r2AccessKeyId', 'r2SecretAccessKey'])
-      expect(() => checkOpsSecrets(config, { ...secrets, [key]: undefined })).toThrow(key);
+      expect(() => checkOpsSecrets(config, { ...secrets, [key]: undefined }, 'refresh')).toThrow(
+        key,
+      );
+  });
+
+  // R1-06: a check that is silently off is worse than a job that fails (the failure is mailed).
+  it('the hourly run of staging and production needs the Cloudflare token and account', () => {
+    const secrets = {
+      proxyAuthKeys: [],
+      databaseUrl: 'postgresql://u@db.example.test/x',
+      resendApiKey: 'r'.repeat(32),
+      r2AccessKeyId: 'a'.repeat(32),
+      r2SecretAccessKey: 's'.repeat(32),
+    };
+    const withToken = { ...secrets, cloudflareApiToken: 't'.repeat(32) };
+    for (const APP_ENV of ['staging', 'production']) {
+      const config = loadOpsConfig({ ...ops, APP_ENV });
+      expect(() => checkOpsSecrets(config, secrets, 'hourly')).toThrow('cloudflareApiToken');
+      expect(() => checkOpsSecrets(config, withToken, 'hourly')).not.toThrow();
+      expect(() =>
+        checkOpsSecrets({ ...config, cloudflareAccountId: undefined }, withToken, 'hourly'),
+      ).toThrow('CLOUDFLARE_ACCOUNT_ID');
+      // The refresh after a user change does not count Workers requests.
+      expect(() => checkOpsSecrets(config, secrets, 'refresh')).not.toThrow();
+    }
+    expect(() =>
+      checkOpsSecrets(loadOpsConfig({ ...ops, APP_ENV: 'ci' }), secrets, 'hourly'),
+    ).not.toThrow();
   });
 });
