@@ -84,15 +84,12 @@ sql() {
 ALTER ROLE tahub_app LOGIN PASSWORD '$1';
 ALTER ROLE tahub_ops_ro LOGIN PASSWORD '$2';
 ALTER ROLE tahub_backup LOGIN PASSWORD '$3';
-SELECT CASE WHEN has_table_privilege('tahub_app', 'public.talents', 'INSERT')
-  AND has_table_privilege('tahub_ops_ro', 'public.users', 'SELECT')
-  AND has_table_privilege('tahub_backup', 'public.talents', 'SELECT')
-  THEN 'grants ok' ELSE (1/0)::text END;
 SQL
+  cat "$INFRA_DIR/neon/check-grants.sql"
 }
 
 if ((DRY_RUN)); then
-  show psql -v ON_ERROR_STOP=1 --no-psqlrc -q -At -f -
+  show psql -v ON_ERROR_STOP=1 -v VERBOSITY=terse --no-psqlrc -q -At -f -
   sql '***' '***' '***' | sed 's/^/#   /'
 else
   # postgresql://user:password@host[:port]/database?...  -> libpq environment, not arguments.
@@ -104,7 +101,7 @@ else
   sql "$(<"$(secret_path db_app_password)")" "$(<"$(secret_path db_ops_password)")" \
     "$(<"$(secret_path db_backup_password)")" |
     PGHOST=$host PGPORT=$port PGUSER=$owner PGPASSWORD=$owner_password PGDATABASE=$database \
-      PGSSLMODE=require psql -v ON_ERROR_STOP=1 --no-psqlrc -q -At -f -
+      PGSSLMODE=require psql -v ON_ERROR_STOP=1 -v VERBOSITY=terse --no-psqlrc -q -At -f -
 fi
 
 # 5. Connection strings. The api and the worker use the pooled host (ADR-0004).

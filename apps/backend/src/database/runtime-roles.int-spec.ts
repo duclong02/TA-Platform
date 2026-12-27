@@ -2,6 +2,8 @@
 // Covers: TC-148 (e) (what each role may and may not do) and the database part of TC-149 (f).
 // Roles are cluster-wide and need CREATEROLE to create. CI and docker compose run as a superuser.
 // A local role without CREATEROLE skips this file (global-setup says which); CI never skips it.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import pg from 'pg';
 import { sqlStateRunner } from '../probes/cli.js';
 import { databaseChecks } from '../probes/worker-boundary.js';
@@ -169,6 +171,22 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
       expect(await as('tahub_app', 'INSERT INTO later_table DEFAULT VALUES')).toBeUndefined();
     } finally {
       await client.query('DROP TABLE later_table');
+    }
+  });
+
+  it('passes the grant check that infra/neon/setup.sh runs, and only with the grants in place', async () => {
+    // The very text the setup sends to Neon after giving the roles their passwords.
+    const check = readFileSync(
+      join(process.cwd(), '..', '..', 'infra', 'neon', 'check-grants.sql'),
+      'utf8',
+    );
+    await expect(client.query(check)).resolves.toBeDefined();
+    await client.query('BEGIN');
+    try {
+      await client.query('REVOKE SELECT ON TABLE users FROM tahub_ops_ro');
+      await expect(client.query(check)).rejects.toThrow(/grant check failed/);
+    } finally {
+      await client.query('ROLLBACK');
     }
   });
 });
