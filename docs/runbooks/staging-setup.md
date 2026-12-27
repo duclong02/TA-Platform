@@ -63,7 +63,7 @@ put() { local v; read -rsp "$1: " v; echo; (umask 077; printf '%s' "$v" >~/.tahu
 
 | File (`put <name>`) | What to create, with the smallest scope | When |
 |---|---|---|
-| `admin_bootstrap_email` | The first Admin's email address (Q-067: a secret value, never in the repository) | step 6 |
+| `admin_bootstrap_email` | The first Admin's email address (Q-067: a secret value, never in the repository) | step 7 |
 | `neon_api_key` | Neon, your organisation, Settings, API keys: an **organisation** key. Temporary: **revoke it after step 5** (a project cannot be created with a narrower key) | step 5 |
 | `resend_api_key` | Resend, API keys: permission **Sending access** only | step 6 |
 | `r2_admin_access_key_id`, `r2_admin_secret_access_key` | R2 token **Admin Read & Write**. Temporary: **delete it after step 5** | step 5 |
@@ -180,8 +180,8 @@ aws s3api get-bucket-lifecycle-configuration --bucket tahub-stg-backups --endpoi
     (.[0].Filter.Prefix // .[0].Prefix) == "daily/" and .[0].Expiration.Days == 45'
 ```
 
-Last, open `$WEB` on a phone: the app shell loads through one address, and the first Admin can
-request a sign-in link.
+Last, open `$WEB/health` on a phone: the app shell loads through one address and shows the backend
+as ok with its version. Then check that the first Admin can request a sign-in link.
 
 `iam:check` needs `infra/env/stg.env`, `gcloud` logged in as someone who can read IAM, the billing
 account's policy and the secrets (it keeps key names only, never values). `--record <file>` saves
