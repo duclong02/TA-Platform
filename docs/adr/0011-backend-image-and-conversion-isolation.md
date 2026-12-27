@@ -1,6 +1,6 @@
 # ADR-0011 Backend container image with Tesseract + LibreOffice; two Cloud Run services; isolated conversion and isolated photo combine
 
-Status: **Accepted** (2026-12-12, Q-046: "Approve all", D-04). Proposed 2026-12-11; round 2 adds the API-side isolation required by Q-050 (G2-06), the PDF page cap of Q-052 (G2-15) and the time-budget changes of G2-14; round 3 (G2 review 2) adds scrubbed child environments and per-service secrets (R2-04), the memory-limit measurement and fallback (R2-07) and the photo index in combine errors (R2-10), and records Q-055/Q-056.
+Status: **Accepted** (2026-12-12, Q-046: "Approve all", D-04). Proposed 2026-12-11; round 2 adds the API-side isolation required by Q-050 (G2-06), the PDF page cap of Q-052 (G2-15) and the time-budget changes of G2-14; round 3 (G2 review 2) adds scrubbed child environments and per-service secrets (R2-04), the memory-limit measurement and fallback (R2-07) and the photo index in combine errors (R2-10), and records Q-055/Q-056. Round 4 (2026-12-27, G3M M1.5 review 1 R1-09 (a)) records what was decided and built since: the Debian 13 trixie base (CTO decision #32), PostgreSQL 17 client and server in the same image (for the backup and restore-test jobs of ADR-0012), the per-child memory limits with the vips RSS watchdog and `VIPS_BLOCK_UNTRUSTED` (#33) and the image-scan rule (Q-068); marked "Round 4".
 Requirements: BE-030 (AC1, AC4), BE-031, BE-032 (AC4), BE-043 (AC1), BE-042, NFR-006 (60 s p95, 1 s p95 list/search), ADR-0007.
 
 ## Context
@@ -17,7 +17,7 @@ Round 2: the user chose to keep combining photos into one PDF **in the main back
 | D | Separate conversion/combine service (e.g. Gotenberg, or a third Cloud Run service for photos) | Rejected for M1: a third service and more cold starts. The per-instance combine slot (below) gives the "low-concurrency path" inside the API without a new service; revisit if TC-073/TC-123 or production metrics show API impact |
 
 ## Decision (A)
-- Base `node:24-bookworm-slim`; apt: `tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng libreoffice-writer-nogui` (or `libreoffice-core` + writer filters), `poppler-utils`, `libvips-tools`, `libheif-examples` (with `libde265` for HEVC-coded HEIC), `fonts-noto-core` (Vietnamese glyphs), `util-linux` (`prlimit`), `tini`. Multi-stage build; prod `node_modules` only; non-root user. Expected size ≈ 0.9–1.3 GB (measured in T-036; recorded in the plan).
+- Base `node:24-trixie-slim` (round 4, CTO decision #32; was `node:24-bookworm-slim`); apt: `tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng libreoffice-writer-nogui` (or `libreoffice-core` + writer filters), `poppler-utils`, `libvips-tools`, `libheif-examples` (with `libde265` for HEVC-coded HEIC), `fonts-noto-core` (Vietnamese glyphs), `util-linux` (`prlimit`), `tini`. Multi-stage build; prod `node_modules` only; non-root user. Expected size ≈ 0.9–1.3 GB (measured in T-036; recorded in the plan).
 - Image size does **not** drive cold start: Cloud Run streams images, "the size of your container image does not affect container startup times" ([Cloud Run tips](https://docs.cloud.google.com/run/docs/tips/general)); cold start is driven by initialisation, so Nest modules for the parser are lazy-loaded and LibreOffice is started per conversion, not at boot. Enable **startup CPU boost** on both services.
 - Same image, entrypoint switch `ROLE=api|worker` (worker mounts only `/internal/*` routes; API never mounts them).
 
@@ -53,8 +53,34 @@ Secrets reach each service as a **mounted secret volume** (one file per service,
 3. **Fallback:** run the `vips` CLI directly instead of a Node child for the combine (no V8 reservations); `MALLOC_ARENA_MAX=2` for every child; replace `--as` by an **RSS watchdog** in the parent that polls the group's `VmRSS` every 100 ms and kills the process group with `SIGKILL` above the same limit (outcome as a memory-limit hit). `--cpu`, `--nofile`, `--fsize` and the wall-clock timeout stay in all cases.
 4. TC-073/TC-123 (hostile inputs still stopped) and TC-053/TC-128 (valid 40 MP photos and 10-photo captures accepted) must pass with whichever variant is chosen.
 
+### Round 4 — as built (G3M M1.5 R1-09 (a), 2026-12-27)
+Source of each point: the CTO decision or user answer named, and `apps/backend/Dockerfile`, `apps/backend/src/parsing/isolation/*`, `apps/backend/src/uploads/combine/photo-tools.ts`, `scripts/lib/scan.mjs`.
+
+**Base image (CTO decision #32).** `node:24-trixie-slim` (Debian 13, current stable), not bookworm: on bookworm 7 of the 8 Critical CVEs in the image had no fix. The tag is not yet pinned by digest; the CI step "Backend image - tools as non-root" prints the tag's current digest for pinning. What the runtime stage adds beyond the list above: `apt-get upgrade` at build time (security fixes newer than the base image, TC-112), `ca-certificates` (libpq `sslrootcert=system` for `pg_dump` against Neon), `fonts-liberation`, `libheif-plugin-libde265` (the trixie package for HEVC-coded HEIC), and PostgreSQL 17 (next point). npm, npx, corepack and yarn are removed from the runtime stage; application files are owned by root and the process runs as uid 1000; `tini` is PID 1. The build context is the repository root: `docker build -f apps/backend/Dockerfile -t tahub-backend:local .`.
+
+**PostgreSQL 17 in the shared image.** The backup and restore-test jobs of ADR-0012 run from this image (one build and one version, option C not taken), so it holds Debian's `postgresql-client-17` (`pg_dump`/`pg_restore`, the major version of Neon) and `postgresql-17`, the server that the restore test starts inside its own job container for a throw-away restore (private socket, no TCP listener, removed afterwards). trixie ships PostgreSQL 17 itself, so there is no extra apt repository; `create_main_cluster = false` is set before the install, so no cluster exists in the image. The API and the worker, which handle untrusted input, therefore carry a PostgreSQL server binary that they never start. No decision so far accepts this extra surface or moves the jobs to their own image (option C); it is listed as open for the CTO.
+
+**Memory limit per child (CTO decision #33; the round-3 rule, R2-07).**
+
+| Child | Memory limit as built | Why |
+|---|---|---|
+| `vips` (photo combine, the `vips` CLI directly, round-3 fallback step 3) | RSS watchdog 768 MiB, process-group `SIGKILL` | a valid 40 MP HEIC peaked at 79% of `prlimit --as=768M` on bookworm, above the 70% rule (#33) |
+| header child (`node header-child.js`, reads width × height only) | RSS watchdog 128 MiB | a Node child reserves far more address space than it uses (R2-07) |
+| `soffice` | `prlimit --as=1.2G` | ADR value |
+| `pdftoppm`, `tesseract` | `prlimit --as=1G` each | T-037 defaults sized from measured peaks (code comment in `limits.ts`) |
+| `pdfinfo`/`pdftotext`/`pdfimages` | `prlimit --as=512M` | T-037 default |
+
+`--cpu`, `--nofile`, `--fsize` and the wall-clock timeouts stay on every child. The memory table is produced by `apps/backend/scripts/image-check.sh measure <dir>` (`measure-children.json`, uploaded as a CI artifact when the image or the child code changes). Only the bookworm figure above (79%) is written down in the repository; the trixie table is not recorded in a document (open for the CTO).
+
+**`VIPS_BLOCK_UNTRUSTED=1` (CTO decision #33).** On trixie, ImageMagick (and Python) are hard dependencies of `libvips-tools`. `spawnIsolated()` sets `VIPS_BLOCK_UNTRUSTED=1` in the allow-listed environment of every isolated child (it only affects libvips), so the loaders libvips marks untrusted (ImageMagick, OpenEXR, PDF, SVG, …) cannot be reached from an upload; uploads are only JPEG, PNG or HEIC, whose loaders stay. `image-check.sh tools` proves that a HEIC still decodes with the loaders blocked. The allow-list of round 3 gains this one key.
+
+**Image vulnerability scan (user answer Q-068, T-065).** `pnpm scan:image` (Trivy) blocks on any High or Critical finding that has a fixed version. OS findings with no fix yet are listed as `UNFIXED` in every scan report and do not block; the nightly scan re-checks them, and a finding blocks as soon as the distribution ships a fix. npm dependency advisories (`pnpm scan:deps`) block either way. Exceptions live in `security/scan-exceptions.json`, each with owner, reason and expiry date. In the nightly, the image scan runs after the E2E run and the benchmark upload, so a finding no longer stops the benchmark (CTO decision #34); the job still fails.
+
+**Not recorded yet (T-036 staging part, waits for T-010):** the image size, the cold-start times of api and worker, and the results of the round-3 spikes (`unshare --net` and a separate child uid on Cloud Run gen2).
+
 ## Consequences
 - Build time is longer (LibreOffice layer); cached in CI by layer order; the image is built only when `apps/backend/**` changes (ADR-0017).
+- Round 4: one image also serves the backup and restore-test jobs (ADR-0012), so every runtime carries the PostgreSQL 17 client and server; see "Round 4 — as built".
 - Cold start for the API is a few seconds after idle (acceptable for a TA tool; perf test reports cold and warm separately). min-instances stays 0 on the free tier.
 - Photo captures make `completeCvUpload` take seconds (one child process per capture); captures from several users at once queue on each instance's combine slot. Measured in T-073 (TC-068 smoke) and TC-123.
 - The limits (40 MP per photo and per rasterised page, DOCX 50 MB / ratio 100 / 2,000 entries, 20 PDF pages) are configuration values with these defaults. The 20-page cap is the user's (Q-052); the pixel and DOCX limits were in this ADR when Q-046 approved it (TEST_PLAN TC-123 also treats them as confirmed by Q-053). Round 2 items settled by the user: the photo cap stays 40 MP (Q-055); a limit hit ends `FILE_UNREADABLE` without retry, and OCR that runs out of its time budget drafts from the pages read (Q-056; the pages read are returned as `ParseItem.pagesRead` / `totalPages`, FE-021 AC4).
