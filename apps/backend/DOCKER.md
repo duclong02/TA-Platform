@@ -37,7 +37,7 @@ docker compose -f infra/docker-compose.yml --profile app down
 ```bash
 export TAHUB_BACKEND_IMAGE=tahub-backend:local
 apps/backend/scripts/image-check.sh tools                  # tools, as the non-root user
-apps/backend/scripts/image-check.sh smoke                  # both roles start and reach Postgres
+apps/backend/scripts/image-check.sh smoke                  # both roles start; backup + restore test run
 pnpm --filter @tahub/backend prisma:generate
 apps/backend/scripts/image-check.sh test                   # real-tool suites inside the image
 apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table (about 6 minutes;
@@ -46,6 +46,15 @@ apps/backend/scripts/image-check.sh measure /tmp/measure   # child memory table 
 
 `smoke` and `test` need a Postgres on `127.0.0.1:5432` (or `INT_DATABASE_ADMIN_URL`); they use
 the host network, so they work on Linux.
+
+## Backup and restore-test jobs (T-053)
+
+The same image runs the Cloud Run jobs `tahub-backup` (`node dist/jobs/backup/main.js`) and
+`tahub-restore-test` (`node dist/jobs/restore-test/main.js`). It therefore holds PostgreSQL 17 from
+Debian: the client for `pg_dump`/`pg_restore`, and the server, which the restore test starts inside
+its own container (no TCP port, private socket, removed afterwards). No cluster exists in the image.
+A job's file system is memory on Cloud Run, so the dump and the restored database count against its
+memory limit (`infra/gcp/70-run.sh`).
 
 ## Deploying (T-010)
 

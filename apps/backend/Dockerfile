@@ -1,5 +1,7 @@
 # TA Talent Hub backend image (T-036, ADR-0011): ONE image for both Cloud Run services. The
 # process reads ROLE=api|worker at start (src/config/config.ts) and mounts only that role's routes.
+# The Cloud Run jobs use it too, with their own command (infra/gcp/70-run.sh; T-053:
+# dist/jobs/backup/main.js and dist/jobs/restore-test/main.js).
 #
 #   docker build -f apps/backend/Dockerfile -t tahub-backend:local .     (context: repository root)
 #
@@ -44,6 +46,12 @@ FROM ${NODE_IMAGE} AS runtime
 #   poppler-utils           pdfinfo/toppm    libvips-tools             photo combine
 #   libheif + de265 plugin  HEIC decoding    util-linux                prlimit
 #   fonts-noto-core         Vietnamese       fonts-liberation          Arial/Times metrics
+#   postgresql-client-17    pg_dump of the backup job; the major version of Neon (ADR-0012)
+#   postgresql-17           the throw-away server of the restore test, started inside the job
+#   ca-certificates         libpq sslrootcert=system (pg_dump against Neon with verify-full)
+# Debian trixie ships PostgreSQL 17 itself, so no extra apt repository
+# (https://tracker.debian.org/pkg/postgresql-17). No database cluster is created at build time
+# (create_main_cluster, https://dyn.manpages.debian.org/trixie/postgresql-common/pg_createcluster.1).
 # `upgrade` takes the distribution's security fixes that are newer than the base image (TC-112).
 # Never remove packages with --force-depends: later layers must be able to apt-get (image-check.sh
 # tools runs `apt-get check`). Python and ImageMagick are hard dependencies of libvips here; the
@@ -51,7 +59,12 @@ FROM ${NODE_IMAGE} AS runtime
 # hadolint ignore=DL3005,DL3008
 RUN apt-get update \
   && apt-get upgrade -y \
+  && apt-get install -y --no-install-recommends postgresql-common \
+  && echo "create_main_cluster = false" >>/etc/postgresql-common/createcluster.conf \
   && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    postgresql-17 \
+    postgresql-client-17 \
     tini \
     util-linux \
     poppler-utils \
