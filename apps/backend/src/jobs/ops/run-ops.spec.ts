@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { TestClock } from '../../clock/clock.js';
 import { JsonLogger } from '../../common/logging/json-logger.js';
 import { CaptureEmailSender, type CapturedEmail } from '../../email/capture-email-sender.js';
+import { parseNeonUsage } from '../backup/policy.js';
 import { loadOpsConfig } from '../job-config.js';
 import type { Channel, ChannelChange } from './cloud-monitoring.js';
 import type { NeonReading } from './neon.js';
@@ -253,6 +254,12 @@ describe('TC-124 quota alerts', () => {
       computeTimeSeconds: 25_200,
       periodStart: '2026-12-01T00:00:00Z',
       periodEnd: '2027-01-01T00:00:00Z',
+    });
+    // The backup job's 90% guard reads this very file (backup/policy.ts).
+    expect(parseNeonUsage((await w.ctx.store.read('neon-usage.json'))?.text ?? null)).toEqual({
+      readAt: at(10, 9),
+      dataTransferBytes: 42 * GIB,
+      periodEnd: new Date('2027-01-01T00:00:00Z'),
     });
   });
 
