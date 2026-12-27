@@ -1,6 +1,7 @@
 // The database side of the backup and restore-test jobs (T-053). They connect as `tahub_backup`
 // (migration 0010/0012): SELECT on the business tables, INSERT on backup_runs, nothing else.
 import type pg from 'pg';
+import { activeAdminEmails } from './admins.js';
 
 export type BackupKind = 'dump' | 'copy_unchanged' | 'skipped_quota' | 'restore_test';
 
@@ -131,10 +132,7 @@ export class BackupRuns {
     return counts;
   }
 
-  async adminEmails(): Promise<string[]> {
-    const rows = await this.rows<{ email: string }>(
-      `SELECT email FROM users WHERE role = 'ADMIN' AND status = 'active' ORDER BY email`,
-    );
-    return rows.map((r) => r.email);
+  adminEmails(): Promise<string[]> {
+    return activeAdminEmails(this.db);
   }
 }

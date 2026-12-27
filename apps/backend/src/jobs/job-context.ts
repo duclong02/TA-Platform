@@ -1,4 +1,4 @@
-// What both backup jobs start with (T-053): settings, the mounted secret file, the clock, the
+// What the jobs start with (T-053, T-070). For the backup jobs: settings, the mounted secret file, the clock, the
 // database connection as `tahub_backup` (direct URL), the two buckets, mail and the logger.
 import pg from 'pg';
 import { ConfigError } from '../config/config.js';
@@ -9,7 +9,12 @@ import { CaptureEmailSender } from '../email/capture-email-sender.js';
 import type { EmailSender, RenderedEmail } from '../email/email-sender.js';
 import { ResendEmailSender } from '../email/resend-email-sender.js';
 import { LocalBackupStore, R2BackupStore, type BackupStore } from './backup-store.js';
-import { checkJobSecrets, loadJobConfig, type JobConfig } from './job-config.js';
+import {
+  checkJobSecrets,
+  loadJobConfig,
+  type BaseJobConfig,
+  type JobConfig,
+} from './job-config.js';
 
 export interface JobContext {
   config: JobConfig;
@@ -39,6 +44,19 @@ function storeFor(config: JobConfig, secrets: AppSecrets): BackupStore {
   });
 }
 
+export function emailSender(config: BaseJobConfig, secrets: AppSecrets): EmailSender {
+  return config.emailAdapter === 'capture'
+    ? new CaptureEmailSender({
+        from: config.emailFrom,
+        ...(config.emailCaptureDir === undefined ? {} : { dir: config.emailCaptureDir }),
+      })
+    : new ResendEmailSender({
+        baseUrl: config.resendBaseUrl,
+        apiKey: secrets.resendApiKey as string,
+        from: config.emailFrom,
+      });
+}
+
 export function createJobContext(env = process.env): JobContext {
   const config = loadJobConfig(env);
   const secrets = loadSecrets(config.secretsFile);
@@ -49,17 +67,7 @@ export function createJobContext(env = process.env): JobContext {
     clock: config.testNow ? new TestClock(config.testNow) : new SystemClock(),
     log: new JsonLogger(config.logLevel),
     store: storeFor(config, secrets),
-    email:
-      config.emailAdapter === 'capture'
-        ? new CaptureEmailSender({
-            from: config.emailFrom,
-            ...(config.emailCaptureDir === undefined ? {} : { dir: config.emailCaptureDir }),
-          })
-        : new ResendEmailSender({
-            baseUrl: config.resendBaseUrl,
-            apiKey: secrets.resendApiKey as string,
-            from: config.emailFrom,
-          }),
+    email: emailSender(config, secrets),
   };
 }
 
