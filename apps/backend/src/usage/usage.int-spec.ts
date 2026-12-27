@@ -233,6 +233,29 @@ describe('TC-046: the sizes come from our own records (BE-044, BE-045)', () => {
     expect(res.body.lastBackupAt).toBe(at.toISOString());
   });
 
+  it('reads backup_runs: the bytes kept after the newest successful dump or copy, and its time', async () => {
+    const run = (kind: string, result: string, kept: number | null, at: string) =>
+      pgc.query(
+        `INSERT INTO backup_runs (run_date, kind, result, bytes, kept_bytes, started_at, duration_ms)
+         VALUES ($4::timestamptz::date, $1, $2, 40, $3, $4, 1)`,
+        [kind, result, kept, at],
+      );
+    await run('dump', 'ok', 700, '2026-12-17T19:00:00Z');
+    await run('copy_unchanged', 'ok', 740, '2026-12-18T19:00:00Z');
+    // Later runs that are no successful backup change neither number.
+    await run('dump', 'failed', null, '2026-12-19T19:00:00Z');
+    await run('skipped_quota', 'ok', null, '2026-12-19T19:30:00Z');
+    await run('restore_test', 'ok', null, '2026-12-19T20:00:00Z');
+    try {
+      const res = await usage(await app());
+      ok(200, res.body);
+      expect(res.body.storage.breakdown.backupsBytes).toBe(740);
+      expect(res.body.lastBackupAt).toBe('2026-12-18T19:00:00.000Z');
+    } finally {
+      await pgc.query('DELETE FROM backup_runs');
+    }
+  });
+
   it('the daily maintenance records the same storage sum and logs the drift from the CV bucket', async () => {
     const b = await app({ ROLE: 'worker' }, backups(1000, null));
     const storage = b.app.get(ObjectStorage);
