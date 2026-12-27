@@ -1,11 +1,12 @@
 // T-048 (written red, before T-053): the nightly backup job (ADR-0012 rounds 2 and 3).
-// TC-098 (BE-045 AC1), TC-137 (unchanged days), TC-138 a-i (egress, Q-057, Q-058, AC3),
+// TC-098 (BE-045 AC1), TC-137 (unchanged days), TC-138 a-k (egress, Q-057, Q-058, AC3; j and k are
+// in the TC-151 block),
 // TC-151 a-i and TC-042 (AC4, BE-014 AC1).
 // The job's interface is integration/job-contract.ts. Nights are injected with TEST_NOW; the dumps
 // are real pg_dump files of a scratch database, scanned with pg_restore for the deleted talent.
-// NOT covered here: the exact "projected 100.0%" boundary of TC-138 g (it depends on how the job
-// estimates the next dump's size: unit test of the decision in T-053), and everything that needs
-// the real staging bucket (TC-138 l/m, TC-151 j/k: tests/smoke, with T-053).
+// NOT covered here: the exact 90.0% and 100.0% boundaries of TC-138 b and g (they depend on how the
+// job estimates the next dump's size: apps/backend/src/jobs/backup/policy.spec.ts), and everything
+// that needs the real staging bucket (TC-138 l/m, TC-151 j/k: TEST_PLAN 5.2.1, no script yet).
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import {
@@ -185,7 +186,7 @@ describe('TC-138 egress fail-safe (Q-057) and deletion wins (Q-058, BE-045 AC3)'
     assert.equal(w.pgDumpCalls(), calls + 1);
   });
 
-  it('TC-138 after a deletion a night at 95% still dumps (AC3), once per deletion', async () => {
+  it('TC-138 after a deletion a night at 95% still takes a forced dump (AC3)', async () => {
     const id = await w.addTalent(CANARY);
     await dumpNights(range(1, 7));
     await w.deleteTalent(id, at(7, 14));
@@ -215,6 +216,36 @@ describe('TC-138 egress fail-safe (Q-057) and deletion wins (Q-058, BE-045 AC3)'
     await ok(9, { egress: 99.9 });
     assert.deepEqual([(await lastRun())?.kind, (await lastRun())?.forced], ['dump', true]);
   });
+
+  it('TC-138 two deletions on one day force one dump; a deletion after that night forces the next', async () => {
+    const names = [CANARY, 'Trần Văn Cá Kiếm', 'Ngô Thị Hạt Dẻ'] as const;
+    const first = await w.addTalent(names[0]);
+    const second = await w.addTalent(names[1]);
+    const third = await w.addTalent(names[2]);
+    // Only two old dumps, so the forced dump leaves none that predates the two deletions.
+    await dumpNights(range(1, 2));
+    await w.deleteTalent(first, at(10, 10));
+    await w.deleteTalent(second, at(10, 14));
+    const calls = w.pgDumpCalls();
+    await ok(11, { egress: 95 });
+    assert.equal(w.pgDumpCalls(), calls + 1, 'one dump for both deletions');
+    assert.deepEqual([(await lastRun())?.kind, (await lastRun())?.forced], ['dump', true]);
+    assert.deepEqual(w.dumpKeys(), keys([11]));
+    assert.deepEqual(w.dumpsHolding(names[0]), []);
+    assert.deepEqual(w.dumpsHolding(names[1]), []);
+
+    // Neither deletion still owes a dump.
+    await w.write();
+    await ok(12, { egress: 95 });
+    assert.equal((await lastRun())?.kind, 'skipped_quota');
+    assert.equal(w.pgDumpCalls(), calls + 1);
+
+    await w.deleteTalent(third, at(12, 14));
+    await ok(13, { egress: 95 });
+    assert.equal(w.pgDumpCalls(), calls + 2);
+    assert.deepEqual([(await lastRun())?.kind, (await lastRun())?.forced], ['dump', true]);
+    assert.ok(!w.restoreSql(dumpKey(13)).includes(names[2]));
+  });
 });
 
 describe('TC-151 after a successful post-deletion dump every dump 7 days old or older is deleted (BE-045 AC4)', () => {
@@ -234,6 +265,14 @@ describe('TC-151 after a successful post-deletion dump every dump 7 days old or 
     assert.deepEqual(w.dumpKeys(), keys([19]), 'every dump 7 days old or older is deleted');
     assert.deepEqual(w.dumpsHolding(CANARY), []);
     assert.deepEqual(recipients(w.newMail()), ONE_EACH);
+    // (g) A second run of that night: no second dump, record or alert.
+    const forcedNight = { dumps: w.dumps(), calls: w.pgDumpCalls(), runs: await w.runs() };
+    await ok(19, { egress: 95 });
+    assert.deepEqual(
+      { dumps: w.dumps(), calls: w.pgDumpCalls(), runs: await w.runs() },
+      forcedNight,
+    );
+    assert.deepEqual(w.newMail(), []);
     // From now on the deletion is no longer pending: the 90% rule applies again.
     for (const n of range(20, 26)) {
       await w.write();
@@ -306,6 +345,13 @@ describe('TC-151 after a successful post-deletion dump every dump 7 days old or 
     await ok(10);
     assert.deepEqual(w.dumpKeys(), keys([10]));
     assert.equal(w.pgDumpCalls(), calls);
+
+    // The same leftover when the next run is the following night's (nothing written: a copy).
+    w.put(BACKUP_BUCKET, dumpKey(1), old);
+    await ok(11);
+    assert.deepEqual(w.dumpKeys(), keys([10, 11]));
+    assert.equal(w.pgDumpCalls(), calls);
+    assert.deepEqual(w.dumpsHolding(CANARY), []);
   });
 
   it('TC-151 a deletion older than the oldest kept dump is not pending: no dump is deleted by age', async () => {
