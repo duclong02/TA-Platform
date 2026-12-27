@@ -91,6 +91,17 @@ describe('secrets file', () => {
     ).not.toThrow();
   });
 
+  it('T-053: reads the ops bucket token of the backup jobs, only as a pair', () => {
+    const pair = {
+      opsR2AccessKeyId: 'OPSKEYID0123456789',
+      opsR2SecretAccessKey: 'ops-secret-value-0123456789',
+    };
+    expect(parseSecrets(JSON.stringify(pair))).toMatchObject(pair);
+    expect(() => parseSecrets(JSON.stringify({ opsR2AccessKeyId: pair.opsR2AccessKeyId }))).toThrow(
+      /opsR2AccessKeyId/,
+    );
+  });
+
   it('an unreadable file is a ConfigError without the path contents', () => {
     expect(() => loadSecrets(join(dir, 'missing.json'))).toThrow(ConfigError);
   });

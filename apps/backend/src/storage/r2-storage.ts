@@ -47,7 +47,7 @@ export interface R2Options {
 const REGION = { region: 'auto', service: 's3' };
 const PREFIXES = /^(?:incoming\/|cv\/|incoming\/[0-9a-f-]{36}\/)$/;
 
-function xmlText(xml: string, tag: string): string | undefined {
+export function xmlText(xml: string, tag: string): string | undefined {
   const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml);
   return m ? decodeXml(m[1] as string) : undefined;
 }
