@@ -26,3 +26,4 @@ User answers in the same period are in `docs/requirements/answers-log.md` (Q-065
 | 49 | The ops refresh mode handles a database outage like the hourly mode (#47) | G3M R2-02 | T-070 |
 | 50 | No manual `cv_files` edit to silence the drift alert; a lost CV file is uploaded again from the talent | a faked size would make the record lie | `docs/runbooks/database-backup.md` |
 | 51 | M1.5 is DONE locally; its staging-only evidence becomes staging exit items (TC-099 on staging, TC-132, TC-148/TC-149/TC-150 live, TC-138 (l)(m), TC-151 (j)(k), TC-047, T-054 fault injection, T-059 rollback rehearsal). The T-053 forced-dump failure cases are proven by the local/CI job specs, not on staging | staging hooks are refused there by design (G3M R1-03) | plan §M1.5, STATE.md |
+| 52 | TC-125 (budget test notification) and the staging part of TC-140 join the #51 staging exit list | neither can run locally | TEST_PLAN 5.2.1 |
