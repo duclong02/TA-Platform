@@ -78,10 +78,9 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
   it('tahub_app has exactly DML on every business table and nothing on the migration table', async () => {
     expect(tables.length).toBeGreaterThan(20);
     for (const t of tables) {
-      expect([t, await privileges('tahub_app', t)]).toEqual([
-        t,
-        ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
-      ]);
+      // backup_runs is the jobs' record (migration 0012): the api reads it, nothing more.
+      const expected = t === 'backup_runs' ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+      expect([t, await privileges('tahub_app', t)]).toEqual([t, expected]);
     }
     expect(await privileges('tahub_app', '_prisma_migrations')).toEqual([]);
   });
@@ -146,10 +145,20 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
     expect(await as('tahub_ops_ro', 'CREATE TABLE probe_tc150 (x int)')).toBe('42501');
   });
 
-  it('tahub_backup reads everything pg_dump dumps and writes nothing', async () => {
+  it('tahub_backup reads everything pg_dump dumps and only adds rows to backup_runs', async () => {
     for (const t of [...tables, '_prisma_migrations']) {
-      expect([t, await privileges('tahub_backup', t)]).toEqual([t, ['SELECT']]);
+      const expected = t === 'backup_runs' ? ['SELECT', 'INSERT'] : ['SELECT'];
+      expect([t, await privileges('tahub_backup', t)]).toEqual([t, expected]);
     }
+    expect(
+      await as(
+        'tahub_backup',
+        `INSERT INTO backup_runs (run_date, kind, result, started_at, duration_ms)
+         VALUES ('2026-12-01', 'dump', 'ok', now(), 1)`,
+      ),
+    ).toBeUndefined();
+    expect(await as('tahub_backup', `UPDATE backup_runs SET result = 'ok'`)).toBe('42501');
+    expect(await as('tahub_backup', 'DELETE FROM backup_runs')).toBe('42501');
     const seq = await client.query(
       `SELECT count(*)::int AS n FROM pg_sequences
         WHERE schemaname = 'public' AND NOT has_sequence_privilege('tahub_backup', 'public.' || quote_ident(sequencename), 'SELECT')`,
