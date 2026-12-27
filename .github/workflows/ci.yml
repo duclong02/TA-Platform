@@ -213,6 +213,12 @@ jobs:
         if: env.BACKEND_CHANGED == 'true'
         run: pnpm --filter @tahub/backend test:int
 
+      - name: Backup, restore-test and ops job specs (black box, TC-098/099/124/136/137/138/140/151)
+        if: env.BACKEND_CHANGED == 'true'
+        run: |
+          pnpm --filter @tahub/backend build
+          pnpm --filter @tahub/e2e test:jobs
+
       - name: Frontend static export build
         run: |
           pnpm --filter @tahub/frontend build
