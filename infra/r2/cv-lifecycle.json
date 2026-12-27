@@ -1,0 +1,16 @@
+{
+  "Rules": [
+    {
+      "ID": "incoming-2-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "incoming/" },
+      "Expiration": { "Days": 2 }
+    },
+    {
+      "ID": "abort-multipart-7-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}

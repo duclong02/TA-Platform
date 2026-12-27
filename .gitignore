@@ -20,3 +20,6 @@ reports/
 
 # Prisma client, generated from apps/backend/prisma/schema.prisma by `prisma generate` (T-006)
 apps/backend/src/generated/
+
+# Filled-in provisioning settings (T-010). Only *.env.example is committed.
+infra/env/*.env
