@@ -49,6 +49,9 @@ the host network, so they work on Linux.
 
 ## Deploying (T-010)
 
+The cloud resources, their rights and the deploy settings come from the scripts in `infra/`, in the order of
+`docs/runbooks/staging-setup.md`; `pnpm iam:check -- --env stg` verifies the rights. What they set:
+
 - Deploy the same image tag to both services; set `ROLE=worker` on the worker (the default is `api`).
 - Set `GIT_SHA` on the services (returned by `getHealth`); the image default is `dev`.
 - Set `SECRETS_FILE` to the mounted secret volume. `PORT` is set by Cloud Run.
