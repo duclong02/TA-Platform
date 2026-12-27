@@ -285,3 +285,17 @@ Chosen option: Mới ứng tuyển, Chưa quyết định, Không phù hợp, Ph
 
 ## Q-064 Vietnamese term for "Talent"   (batch 12, asked 2026-12-16)
 Answer: "Ứng viên"
+
+## Q-065 Continue past M1.2 locally   (asked 2026-12-16)
+Answer: "you can continue" (CTO note: verbatim chat text of the question batch was lost in the 2026-12-22 workspace reset; recorded from STATE/LOG)
+Chosen option: build M1.3 and M1.4 locally before the cloud accounts exist
+
+## Q-066 How many agents at once   (asked 2026-12-19)
+Answer: one agent at a time (weekly usage limit) (CTO note: recorded from STATE/LOG, see Q-065)
+
+## Q-067 First Admin   (chat, 2026-12-24)
+Answer: "I wanted to be admin with my email" (address omitted: real personal data stays out of the repo; it is set as ADMIN_BOOTSTRAP_EMAIL in the staging and production secrets)
+
+## Q-068 Image scan: High/Critical with no fix yet   (asked 2026-12-25)
+Answer: "Block only fixable (Recommended)"
+Chosen option: the image scan blocks on any High/Critical that has a fixed version; OS findings with no fix are listed as UNFIXED in every scan report and re-checked by the nightly scan; npm dependency advisories still block either way

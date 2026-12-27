@@ -1,10 +1,12 @@
 // Minimal PDF writer for tests (synthetic content only): pages with an optional line of text in a
 // standard font, an optional image XObject of any declared size (its data need not match: only the
-// header matters for the bomb checks), and any MediaBox. Not part of the build.
+// header matters for the bomb checks), lines at given places, and any MediaBox. Not part of the build.
 export interface TestPage {
   width?: number;
   height?: number;
   text?: string;
+  /** Lines at (x, y from the top) in points. */
+  lines?: [x: number, y: number, text: string][];
   image?: { width: number; height: number };
 }
 
@@ -33,6 +35,8 @@ export function buildPdf(pages: TestPage[], opts: { userPassword?: never } = {})
     }
     if (p.text)
       content += `BT /F1 12 Tf 72 ${h - 72} Td (${p.text.replace(/[()\\]/g, '')}) Tj ET\n`;
+    for (const [x, y, text] of p.lines ?? [])
+      content += `BT /F1 10 Tf ${x} ${h - y} Td (${text.replace(/[()\\]/g, '')}) Tj ET\n`;
     const stream = add(`<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`);
     kids.push(
       add(

@@ -2,7 +2,9 @@
 # since the last nightly that ran:
 #   full E2E on desktop + iPhone-like + Pixel-like projects, synthetic parser benchmark (TC-060),
 #   integration suite incl. security specs, dependency and image scans (TC-112), gitleaks over
-#   history (TC-111), workflow graph in status mode (artifact for G3M/G4).
+#   history (TC-111), workflow graph in status mode (artifact for G3M/G4). The backend image is
+#   checked as built (tools as non-root, both roles start); a manual run also measures the memory of
+#   its child processes (R2-07). The real-tool suites run inside the image on pull requests (ci.yml).
 # The backend image comes from the GitHub Actions layer cache (never from Artifact Registry, R2-08).
 #
 # Skip rule: when main's head is the commit of the last nightly that ran (success or failure), the
@@ -59,7 +61,7 @@ jobs:
     name: nightly full
     needs: changed
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:17
@@ -122,15 +124,22 @@ jobs:
           load: true
           push: false
           cache-from: type=gha,scope=backend
-      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+      - name: Backend image - tools as non-root, both roles start
         if: hashFiles('apps/backend/Dockerfile') != ''
+        run: |
+          apps/backend/scripts/image-check.sh tools
+          apps/backend/scripts/image-check.sh smoke
+      - name: Child-process memory table (R2-07, manual runs)
+        if: github.event_name == 'workflow_dispatch' && hashFiles('apps/backend/Dockerfile') != ''
+        run: apps/backend/scripts/image-check.sh measure test-results/image
+      - name: Upload memory table
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          version: v0.77.0 # see main.yml
-          cache: true
-      - name: Image vulnerability scan (Trivy, TC-112)
-        if: hashFiles('apps/backend/Dockerfile') != ''
-        run: pnpm scan:image -- "$TAHUB_BACKEND_IMAGE"
-
+          name: measure-children
+          path: test-results/image/measure-children.json
+          if-no-files-found: warn
+          retention-days: 90
       - name: Install Playwright browsers
         if: hashFiles('tests/e2e/playwright.config.*') != ''
         run: pnpm --filter @tahub/e2e exec playwright install --with-deps chromium webkit
@@ -150,7 +159,11 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           E2E_DB_NAME: tahub_bench
-        run: pnpm benchmark:synthetic
+        # Builds what it benchmarks: it must not depend on the E2E step having run.
+        run: |
+          pnpm --filter @tahub/backend prisma:generate
+          pnpm --filter @tahub/backend build
+          pnpm benchmark:synthetic
       - name: Upload benchmark report (aggregates only)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -160,6 +173,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # After E2E and the benchmark, so that a finding does not skip them. The job still fails.
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: ${{ !cancelled() && hashFiles('apps/backend/Dockerfile') != '' }}
+        with:
+          version: v0.77.0 # see main.yml
+          cache: true
+      - name: Image vulnerability scan (Trivy, TC-112)
+        if: ${{ !cancelled() && hashFiles('apps/backend/Dockerfile') != '' }}
+        run: pnpm scan:image -- "$TAHUB_BACKEND_IMAGE"
       - name: Workflow graph (status mode)
         if: ${{ !cancelled() }}
         run: pnpm workflow-graph -- --run "$GRAPH_RUN" --mode status --out "reports/workflow-graph/$GRAPH_RUN"

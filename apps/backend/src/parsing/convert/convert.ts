@@ -29,6 +29,32 @@ export interface ConvertOptions {
   zip?: ZipLimits;
 }
 
+/** A fresh LibreOffice profile in `dir` with macros locked down; returns its path. */
+export async function writeLockedProfile(dir: string): Promise<string> {
+  const profile = join(dir, 'lo');
+  await mkdir(join(profile, 'user'), { recursive: true });
+  await writeFile(join(profile, 'user', 'registrymodifications.xcu'), MACRO_LOCKDOWN_XCU);
+  return profile;
+}
+
+/** `soffice <args>`: convert `input` to PDF in `outDir` with the given profile. */
+export function sofficeArgs(profile: string, outDir: string, input: string): string[] {
+  return [
+    '--headless',
+    '--invisible',
+    '--norestore',
+    '--nolockcheck',
+    '--nodefault',
+    '--nologo',
+    `-env:UserInstallation=file://${profile}`,
+    '--convert-to',
+    'pdf',
+    '--outdir',
+    outDir,
+    input,
+  ];
+}
+
 export async function convertToPdf(
   input: Buffer,
   ext: 'doc' | 'docx',
@@ -44,27 +70,12 @@ export async function convertToPdf(
   }
   const tool = o.tool ?? SOFFICE;
   return withPrivateDir(async (dir) => {
-    const profile = join(dir, 'lo');
-    await mkdir(join(profile, 'user'), { recursive: true });
-    await writeFile(join(profile, 'user', 'registrymodifications.xcu'), MACRO_LOCKDOWN_XCU);
+    const profile = await writeLockedProfile(dir);
     const name = `in.${ext}`;
     await writeFile(join(dir, name), input);
     const r = await spawnIsolated(
       'soffice',
-      [
-        '--headless',
-        '--invisible',
-        '--norestore',
-        '--nolockcheck',
-        '--nodefault',
-        '--nologo',
-        `-env:UserInstallation=file://${profile}`,
-        '--convert-to',
-        'pdf',
-        '--outdir',
-        join(dir, 'out'),
-        join(dir, name),
-      ],
+      sofficeArgs(profile, join(dir, 'out'), join(dir, name)),
       { dir, timeoutMs: tool.timeoutMs, limits: tool.limits, maxOutputBytes: 64 * 1024 },
     );
     const kind = failureKind(r);

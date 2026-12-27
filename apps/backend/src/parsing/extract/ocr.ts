@@ -55,6 +55,11 @@ export function parseTsv(tsv: string): PageOcrResult {
   return { text: text.normalize('NFC'), confidences };
 }
 
+/** `tesseract <args>`: Vietnamese + English, TSV (words with confidence) on stdout. */
+export function tesseractArgs(image: string): string[] {
+  return [image, 'stdout', '-l', 'vie+eng', '--psm', '3', 'tsv'];
+}
+
 export class TesseractOcr implements PageOcr {
   async ocrPage(
     dir: string,
@@ -66,16 +71,12 @@ export class TesseractOcr implements PageOcr {
     const png = await renderPage(dir, pdf, page, dpi, timeoutMs);
     if (typeof png !== 'string') return png;
     const limit = Math.min(TESSERACT.timeoutMs, timeoutMs);
-    const r = await spawnIsolated(
-      'tesseract',
-      [png, 'stdout', '-l', 'vie+eng', '--psm', '3', 'tsv'],
-      {
-        dir,
-        limits: TESSERACT.limits,
-        timeoutMs: limit,
-        maxOutputBytes: 8 * 1024 * 1024,
-      },
-    );
+    const r = await spawnIsolated('tesseract', tesseractArgs(png), {
+      dir,
+      limits: TESSERACT.limits,
+      timeoutMs: limit,
+      maxOutputBytes: 8 * 1024 * 1024,
+    });
     if (r.timedOut && limit < TESSERACT.timeoutMs) return { stoppedBy: 'timeout' };
     const k = failureKind(r);
     if (k === 'limit_time' || k === 'limit_memory') throw new FileUnreadableError(k);

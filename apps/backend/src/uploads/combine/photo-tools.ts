@@ -11,31 +11,34 @@ import {
 } from '../../parsing/isolation/spawn-isolated.js';
 
 const MIB = 1024 * 1024;
-/** ADR-0011: prlimit --as=768M --cpu=20 --nofile=64 --fsize=64M for the decode. */
-export const COMBINE_LIMITS: ChildLimits = {
-  asBytes: 768 * MIB,
-  cpuSeconds: 20,
-  nofile: 64,
-  fsizeBytes: 64 * MIB,
-};
+/** ADR-0011: --cpu=20 --nofile=64 --fsize=64M for the decode. */
+export const COMBINE_LIMITS: ChildLimits = { cpuSeconds: 20, nofile: 64, fsizeBytes: 64 * MIB };
+// ADR-0011 round 3 fallback (R2-07): a valid 40 MP HEIC peaked at 79% of the former
+// `prlimit --as=768M` inside the image, so memory is limited by the RSS watchdog instead.
+export const COMBINE_RSS_BYTES = 768 * MIB;
 /** ADR-0011: header read in a child with a 5 s timeout. */
 export const HEADER_TIMEOUT_MS = 5_000;
 // A Node child reserves far more address space than it uses (R2-07), so the header child gets an
 // RSS watchdog instead of `prlimit --as`; CPU, files and file size stay limited.
-const HEADER_LIMITS: ChildLimits = { cpuSeconds: 5, nofile: 32, fsizeBytes: MIB };
-const HEADER_RSS_BYTES = 128 * MIB;
+export const HEADER_LIMITS: ChildLimits = { cpuSeconds: 5, nofile: 32, fsizeBytes: MIB };
+export const HEADER_RSS_BYTES = 128 * MIB;
 
 /** header-child.ts next to this module (.ts when run from src in tests, .js in dist). */
 const HEADER_CHILD = fileURLToPath(
   new URL(`./header-child${import.meta.url.endsWith('.ts') ? '.ts' : '.js'}`, import.meta.url),
 );
 
+/** `node <args>` of the header child. */
+export function headerArgs(file: string): string[] {
+  return [HEADER_CHILD, file];
+}
+
 /** Width and height from the header only, in an isolated child; never decodes the image. */
 export async function readHeader(
   dir: string,
   file: string,
 ): Promise<{ width: number; height: number }> {
-  const r = await spawnIsolated(process.execPath, [HEADER_CHILD, file], {
+  const r = await spawnIsolated(process.execPath, headerArgs(file), {
     dir,
     timeoutMs: HEADER_TIMEOUT_MS,
     limits: HEADER_LIMITS,
@@ -81,8 +84,22 @@ function check(r: Awaited<ReturnType<typeof spawnIsolated>>): void {
   if (k === 'failed') throw new PhotoToolError('unreadable');
 }
 
+/** vips thumbnail applies EXIF orientation and shrinks on load; [strip] drops all metadata. */
+export function vipsThumbnailArgs(input: string, output: string, o: ThumbnailOptions): string[] {
+  return [
+    'thumbnail',
+    input,
+    `${output}[Q=${o.quality},strip,optimize_coding]`,
+    String(o.longSide),
+    '--size',
+    'down',
+  ];
+}
+
 export class VipsCliTools implements PhotoTools {
   readonly name = 'vips';
+  /** `run` is replaced only by the test that reads the limits. */
+  constructor(private readonly run: typeof spawnIsolated = spawnIsolated) {}
   header(dir: string, file: string): Promise<{ width: number; height: number }> {
     return readHeader(dir, file);
   }
@@ -93,19 +110,12 @@ export class VipsCliTools implements PhotoTools {
     o: ThumbnailOptions,
     timeoutMs: number,
   ): Promise<void> {
-    // vips thumbnail applies EXIF orientation and shrinks on load; [strip] drops all metadata.
-    const r = await spawnIsolated(
-      'vips',
-      [
-        'thumbnail',
-        input,
-        `${output}[Q=${o.quality},strip,optimize_coding]`,
-        String(o.longSide),
-        '--size',
-        'down',
-      ],
-      { dir, timeoutMs, limits: COMBINE_LIMITS },
-    );
+    const r = await this.run('vips', vipsThumbnailArgs(input, output, o), {
+      dir,
+      timeoutMs,
+      limits: COMBINE_LIMITS,
+      rssLimitBytes: COMBINE_RSS_BYTES,
+    });
     check(r);
   }
 }
@@ -147,14 +157,13 @@ export class ImageMagickTools implements PhotoTools {
         'jpeg:dct-method=integer',
         `jpeg:${output}`,
       ],
-      // ADR-0011 round 3 fallback: ImageMagick's pixel cache needs far more address space than
-      // it keeps resident (a 40 MP PNG fails under --as=768M) and spills to a disk cache, so: RSS
-      // watchdog instead of --as, and --fsize 512M (stand-in only; vips keeps the ADR values).
+      // ImageMagick's pixel cache spills to a disk cache, so: --fsize 512M (stand-in only; vips
+      // keeps the ADR value). Memory is limited by the same RSS watchdog.
       {
         dir,
         timeoutMs,
-        limits: { ...COMBINE_LIMITS, asBytes: undefined, fsizeBytes: 512 * MIB },
-        rssLimitBytes: 768 * MIB,
+        limits: { ...COMBINE_LIMITS, fsizeBytes: 512 * MIB },
+        rssLimitBytes: COMBINE_RSS_BYTES,
       },
     );
     check(r);
