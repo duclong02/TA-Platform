@@ -16,6 +16,7 @@ import type { AppConfig } from '../config/config.js';
 import { DATABASE, type Database } from '../database/database.module.js';
 import { sweepStuckItems } from '../parsing/parse-sweep.js';
 import { INCOMING_PREFIX, ObjectStorage, isValidKey } from '../storage/object-storage.js';
+import { UsageSizes } from '../usage/usage-sizes.js';
 
 export type MaintenanceScope = 'auto' | 'storage' | 'full';
 
@@ -27,6 +28,7 @@ export interface MaintenanceSummary {
   storageDeletesRetried?: number;
 }
 
+const CV_PREFIX = 'cv/';
 /** BE-002: rate limits look back one hour; older events are kept a day for diagnosis, then purged. */
 const RATE_EVENT_KEEP_MS = 24 * 3_600_000;
 const OUTBOX_MAX_ATTEMPTS = 20;
@@ -50,6 +52,7 @@ export class MaintenanceService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(ObjectStorage) private readonly storage: ObjectStorage,
     @Inject(JsonLogger) private readonly logger: JsonLogger,
+    @Inject(UsageSizes) private readonly sizes: UsageSizes,
   ) {}
 
   async run(scope: MaintenanceScope): Promise<MaintenanceSummary> {
@@ -76,6 +79,25 @@ export class MaintenanceService {
       } else incomingBytes += o.size;
     }
     return { deleted, incomingBytes };
+  }
+
+  /**
+   * The daily cross-check of the CV bucket against our records (T-051): a metric only, so a failed
+   * listing does not fail the run. The worker has no access to the backups bucket (ADR-0012).
+   */
+  private async logStorageDrift(recordedBytes: number): Promise<void> {
+    try {
+      const listed = await this.storage.list(CV_PREFIX);
+      const listedBytes = listed.reduce((sum, o) => sum + o.size, 0);
+      this.logger.info('storage_drift', {
+        metric: 'storage_drift',
+        listedBytes,
+        recordedBytes,
+        driftBytes: listedBytes - recordedBytes,
+      });
+    } catch {
+      this.logger.warn('storage_drift_unknown', { metric: 'storage_drift_unknown' });
+    }
   }
 
   private async databasePart(now: Date, incomingBytes: number) {
@@ -113,24 +135,16 @@ export class MaintenanceService {
       }
     }
 
-    const size = await this.db.$queryRaw<{ db_bytes: bigint }[]>`
-      SELECT pg_database_size(current_database()) AS db_bytes`;
-    const db_bytes = size[0]?.db_bytes ?? 0n;
-    // Originals plus their PDF renditions (decision #28).
-    const files = await this.db.cvFile.aggregate({
-      _sum: { sizeBytes: true, renditionSizeBytes: true },
-    });
+    const cvFilesBytes = await this.sizes.cvFilesBytes();
     await this.db.usageCounter.create({
       data: {
         measuredAt: now,
-        dbBytes: db_bytes,
-        storageBytes:
-          BigInt(files._sum.sizeBytes ?? 0) +
-          BigInt(files._sum.renditionSizeBytes ?? 0) +
-          BigInt(incomingBytes),
+        dbBytes: BigInt(await this.sizes.databaseBytes()),
+        storageBytes: BigInt(cvFilesBytes + incomingBytes + (await this.sizes.backupsBytes())),
         incomingBytes: BigInt(incomingBytes),
       },
     });
+    await this.logStorageDrift(cvFilesBytes);
     return { staleParseItemsFailed, sessionsPurged: sessions.count, storageDeletesRetried };
   }
 }
