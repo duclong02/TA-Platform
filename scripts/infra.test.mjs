@@ -319,6 +319,27 @@ describe('--dry-run', () => {
     }
   });
 
+  it('gives the ops jobs their settings from one file and no retries (T-070)', () => {
+    for (const job of ['tahub-ops-stg', 'tahub-ops-refresh-stg'])
+      has(
+        line('gcp/70-run.sh', new RegExp(`jobs deploy ${job} `)),
+        '--command node,dist/jobs/ops/main.js',
+        // A retry would be a second database wake-up in the same hour (TC-140).
+        '--max-retries 0',
+        'ops.yaml',
+      );
+    const out = fresh['gcp/70-run.sh'].out;
+    for (const setting of [
+      'APP_ENV=staging',
+      'SECRETS_FILE=/secrets/ops.json',
+      'OPS_BUCKET=tahub-stg-ops',
+    ])
+      assert.ok(out.includes(`env tahub-ops-stg ${setting}`), `missing ${setting}`);
+    for (const key of ['R2_ACCOUNT_ID', 'EMAIL_FROM', 'NEON_PROJECT_ID', 'GCP_PROJECT_ID'])
+      assert.match(out, new RegExp(`env tahub-ops-stg ${key}=.`));
+    assert.doesNotMatch(out, /env tahub-ops-stg (BACKUP_BUCKET|ENABLE_TEST_HOOKS|TEST_NOW)/);
+  });
+
   it('gives the backup and restore-test jobs their entry, one account and no retries (T-053)', () => {
     for (const [job, entry, memory] of [
       ['tahub-backup-stg', 'dist/jobs/backup/main.js', '1Gi'],
