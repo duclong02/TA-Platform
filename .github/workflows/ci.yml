@@ -116,6 +116,8 @@ jobs:
         run: pnpm --filter @tahub/frontend test:edge
       - name: Scanner self-test
         run: pnpm scan:selftest
+      - name: Provisioning scripts (dry run, secret handling, shellcheck)
+        run: pnpm infra:test
       - name: Pre-commit hook self-test
         run: pnpm hooks:selftest
       - name: Secret scan over history (gitleaks, TC-111)

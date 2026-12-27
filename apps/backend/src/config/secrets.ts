@@ -4,7 +4,7 @@
 //
 // File format (default chosen in T-005; no ADR fixes it): one JSON object.
 //   { "proxyAuthKeys": ["<current>", "<next>"], "databaseUrl": "postgresql://..." }
-// Unknown keys are ignored so later tasks can add their own (R2 token, Resend key, pepper, ...).
+// Unknown keys are ignored so later tasks can add their own (R2 token, Resend key, ...).
 import { readFileSync } from 'node:fs';
 import { ConfigError, type AppConfig } from './config.js';
 

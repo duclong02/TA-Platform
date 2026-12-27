@@ -1,0 +1,164 @@
+{
+  "source": "docs/adr/0012 (rights table, review 3) and TEST_PLAN TC-148; written from the ADR, not from the scripts. {env} is stg or prod. Resources: project, billing, secret:, service:, job:, queue:, repository:, account:.",
+  "identities": {
+    "tahub-api": {
+      "member": "serviceAccount:tahub-api-{env}",
+      "grants": [
+        ["secret:tahub-api-{env}", "roles/secretmanager.secretAccessor"],
+        ["queue:parse-cv", "roles/cloudtasks.enqueuer"],
+        ["account:tahub-tasks-{env}", "roles/iam.serviceAccountUser"],
+        ["job:tahub-ops-refresh-{env}", "roles/run.invoker"]
+      ]
+    },
+    "tahub-worker": {
+      "member": "serviceAccount:tahub-worker-{env}",
+      "grants": [
+        ["secret:tahub-worker-{env}", "roles/secretmanager.secretAccessor"],
+        ["project", "roles/logging.logWriter"],
+        ["project", "roles/monitoring.metricWriter"]
+      ]
+    },
+    "tahub-ops": {
+      "member": "serviceAccount:tahub-ops-{env}",
+      "grants": [
+        ["secret:tahub-ops-{env}", "roles/secretmanager.secretAccessor"],
+        ["project", "roles/monitoring.notificationChannelEditor"],
+        ["project", "roles/monitoring.viewer"]
+      ]
+    },
+    "tahub-backup": {
+      "member": "serviceAccount:tahub-backup-{env}",
+      "grants": [["secret:tahub-backup-{env}", "roles/secretmanager.secretAccessor"]]
+    },
+    "tahub-scheduler": {
+      "member": "serviceAccount:tahub-scheduler-{env}",
+      "grants": [
+        ["service:tahub-worker-{env}", "roles/run.invoker"],
+        ["job:tahub-ops-{env}", "roles/run.invoker"],
+        ["job:tahub-backup-{env}", "roles/run.invoker"],
+        ["job:tahub-restore-test-{env}", "roles/run.invoker"]
+      ]
+    },
+    "tahub-tasks": {
+      "member": "serviceAccount:tahub-tasks-{env}",
+      "grants": [["service:tahub-worker-{env}", "roles/run.invoker"]]
+    },
+    "tahub-deploy (GitHub Actions, ADR-0017)": {
+      "member": "serviceAccount:tahub-deploy-{env}",
+      "grants": [
+        ["repository:tahub", "roles/artifactregistry.writer"],
+        ["service:tahub-api-{env}", "roles/run.developer"],
+        ["service:tahub-worker-{env}", "roles/run.developer"],
+        ["job:tahub-ops-{env}", "roles/run.developer"],
+        ["job:tahub-ops-refresh-{env}", "roles/run.developer"],
+        ["account:tahub-api-{env}", "roles/iam.serviceAccountUser"],
+        ["account:tahub-worker-{env}", "roles/iam.serviceAccountUser"],
+        ["account:tahub-ops-{env}", "roles/iam.serviceAccountUser"],
+        ["secret:tahub-smoke-{env}", "roles/secretmanager.secretAccessor"]
+      ]
+    },
+    "github main branch": {
+      "member": "principalSet:github-repository",
+      "grants": [["account:tahub-deploy-{env}", "roles/iam.workloadIdentityUser"]]
+    },
+    "deployer": {
+      "member": "deployer",
+      "grants": [
+        ["account:tahub-scheduler-{env}", "roles/iam.serviceAccountUser"],
+        ["account:tahub-tasks-{env}", "roles/iam.serviceAccountUser"]
+      ]
+    },
+    "CTO staging identity": {
+      "member": "cto-staging",
+      "only": "stg",
+      "grants": [
+        ["account:tahub-api-{env}", "roles/iam.serviceAccountTokenCreator"],
+        ["account:tahub-worker-{env}", "roles/iam.serviceAccountTokenCreator"],
+        ["account:tahub-ops-{env}", "roles/iam.serviceAccountTokenCreator"],
+        ["account:tahub-backup-{env}", "roles/iam.serviceAccountTokenCreator"]
+      ]
+    },
+    "public (ADR-0002)": {
+      "member": "allUsers",
+      "grants": [["service:tahub-api-{env}", "roles/run.invoker"]]
+    }
+  },
+  "overrides": {
+    "why": "TC-148 (f): no runtime or invoker account may start a job with overrides (only the CTO's staging identity). These roles allow it, on a job or on the project.",
+    "roles": [
+      "roles/owner",
+      "roles/editor",
+      "roles/run.admin",
+      "roles/run.developer",
+      "roles/run.jobsExecutorWithOverrides"
+    ],
+    "exceptions": [
+      {
+        "member": "serviceAccount:tahub-deploy-{env}",
+        "role": "roles/run.developer",
+        "on": ["job:tahub-ops-{env}", "job:tahub-ops-refresh-{env}"],
+        "decision": "CTO #35: CI must update the image of these two jobs (main.yml)"
+      }
+    ]
+  },
+  "secrets": {
+    "tahub-api-{env}": {
+      "keys": [
+        "databaseUrl",
+        "proxyAuthKeys",
+        "r2AccessKeyId",
+        "r2SecretAccessKey",
+        "resendApiKey"
+      ],
+      "dbUser": "tahub_app"
+    },
+    "tahub-worker-{env}": {
+      "keys": ["databaseUrl", "r2AccessKeyId", "r2SecretAccessKey"],
+      "dbUser": "tahub_app"
+    },
+    "tahub-ops-{env}": {
+      "keys": ["databaseUrl", "r2AccessKeyId", "r2SecretAccessKey", "resendApiKey"],
+      "later": ["cloudflareApiToken", "neonApiKey"],
+      "dbUser": "tahub_ops_ro"
+    },
+    "tahub-backup-{env}": {
+      "keys": [
+        "databaseUrl",
+        "opsR2AccessKeyId",
+        "opsR2SecretAccessKey",
+        "r2AccessKeyId",
+        "r2SecretAccessKey",
+        "resendApiKey"
+      ],
+      "dbUser": "tahub_backup"
+    },
+    "tahub-smoke-{env}": { "plain": true }
+  },
+  "services": {
+    "tahub-api-{env}": { "runtime": "api" },
+    "tahub-worker-{env}": { "runtime": "worker" }
+  },
+  "jobs": {
+    "tahub-ops-{env}": { "runtime": "ops", "args": ["--mode=hourly"] },
+    "tahub-ops-refresh-{env}": { "runtime": "ops", "args": ["--mode=refresh"] },
+    "tahub-backup-{env}": { "runtime": "backup" },
+    "tahub-restore-test-{env}": { "runtime": "backup" },
+    "tahub-probe-api-{env}": { "runtime": "api", "args": ["--probe=api"], "only": "stg" },
+    "tahub-probe-worker-{env}": { "runtime": "worker", "args": ["--probe=worker"], "only": "stg" },
+    "tahub-probe-ops-{env}": { "runtime": "ops", "args": ["--probe=ops"], "only": "stg" },
+    "tahub-probe-backup-{env}": { "runtime": "backup", "args": ["--probe=backup"], "only": "stg" }
+  },
+  "scheduler": {
+    "maintenance-hourly-{env}": "/internal/maintenance",
+    "ops-hourly-{env}": "/jobs/tahub-ops-{env}:run",
+    "backup-daily-{env}": "/jobs/tahub-backup-{env}:run",
+    "restore-test-monthly-{env}": "/jobs/tahub-restore-test-{env}:run"
+  },
+  "r2": {
+    "api": { "cv": "read+write", "backups": "none", "ops": "none" },
+    "worker": { "cv": "read+write", "backups": "none", "ops": "none" },
+    "ops": { "cv": "none", "backups": "none", "ops": "read+write" },
+    "backup": { "cv": "none", "backups": "read+write", "ops": "none" },
+    "backup (ops reader)": { "cv": "none", "backups": "none", "ops": "read" }
+  }
+}

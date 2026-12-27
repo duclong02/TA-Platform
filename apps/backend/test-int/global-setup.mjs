@@ -63,6 +63,16 @@ export default async function globalSetup() {
   process.env.INT_DATABASE_NAME = name;
   process.env.INT_DATABASE_URL = url;
   process.env.INT_MIGRATOR_USED = migrator;
+  // Migration 0010 creates the runtime roles only if the migrating role may (see the migration).
+  const check = new pg.Client({ connectionString: url });
+  await check.connect();
+  const roles = await check.query(
+    `SELECT count(*)::int AS n FROM pg_roles WHERE rolname IN ('tahub_app', 'tahub_ops_ro', 'tahub_backup')`,
+  );
+  await check.end();
+  process.env.INT_RUNTIME_ROLES = String(roles.rows[0].n === 3);
+  if (roles.rows[0].n !== 3)
+    console.warn('[int] runtime roles absent (no CREATEROLE): runtime-roles.int-spec is skipped');
 }
 
 async function migrate(migrator, url) {

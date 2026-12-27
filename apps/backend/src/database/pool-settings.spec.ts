@@ -29,6 +29,7 @@ describe('database pool settings (decision #24)', () => {
     expect(poolConfig(URL, 'tahub-api', { min: 0, idleTimeoutMillis: 7000 })).toEqual({
       connectionString: URL,
       application_name: 'tahub-api',
+      options: '-c TimeZone=UTC',
       min: 0,
       idleTimeoutMillis: 7000,
     });

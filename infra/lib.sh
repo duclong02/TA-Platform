@@ -1,0 +1,195 @@
+# shellcheck shell=bash
+# Common helpers of the provisioning scripts (T-010). Sourced, never run.
+#
+# Every script takes:  [--dry-run] [--env-file FILE]
+#   --dry-run  prints the commands ("+ ...") and settings ("# ...") and runs nothing. It needs no
+#              cloud tool, account or secret file. DRY_RUN_EXISTS=1 shows the re-run (update) path.
+# Secrets are read from files in SECRETS_DIR and passed on stdin or through files with mode 600:
+# never as command arguments, never printed.
+
+if ((BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3))); then
+  echo "error: bash 4.3 or newer is needed (macOS ships 3.2: brew install bash)" >&2
+  exit 1
+fi
+
+set -euo pipefail
+set +x # never trace: a value read from a secret file must not reach a log
+umask 077
+
+INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(dirname "$INFRA_DIR")"
+DRY_RUN=0
+ENV_FILE="$INFRA_DIR/env/stg.env"
+WORK_DIR=""
+
+# Only these keys are accepted, so a typo is an error and the file cannot set PATH or the like.
+ENV_KEYS="ENV_NAME APP_ENV PROJECT_ID REGION BILLING_ACCOUNT AR_REPOSITORY DEPLOYER_MEMBER
+CTO_STAGING_MEMBER NOTIFY_EMAIL_01 NOTIFY_EMAIL_02 NOTIFY_EMAIL_03 NOTIFY_EMAIL_04 NOTIFY_EMAIL_05
+GITHUB_REPO CF_ACCOUNT_NAME CF_ACCOUNT_ID CF_WORKERS_SUBDOMAIN CF_ZONE_NAME WORKER_NAME R2_BUCKET_CV
+R2_BUCKET_BACKUPS R2_BUCKET_OPS NEON_ORG_ID NEON_PROJECT_NAME NEON_REGION_ID NEON_PROJECT_ID
+EMAIL_FROM ADMIN_BOOTSTRAP_NAME IMAGE_TAG ENABLED_SCHEDULES SECRETS_DIR"
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+note() { printf '# %s\n' "$*"; }
+
+cleanup() {
+  if [[ -n $WORK_DIR ]]; then rm -rf "$WORK_DIR"; fi
+}
+trap cleanup EXIT
+
+# init "$@": arguments, env file, temporary directory.
+init() {
+  while (($#)); do
+    case $1 in
+      --dry-run) DRY_RUN=1 ;;
+      --env-file)
+        [[ $# -ge 2 ]] || die "--env-file needs a path"
+        ENV_FILE=$2
+        shift
+        ;;
+      *) die "unknown argument: $1 (use [--dry-run] [--env-file FILE])" ;;
+    esac
+    shift
+  done
+  load_env
+  WORK_DIR="$(mktemp -d)"
+}
+
+load_env() {
+  [[ -f $ENV_FILE ]] || die "no env file $ENV_FILE (copy infra/env/stg.env.example)"
+  local line key image_tag=${IMAGE_TAG:-}
+  for key in $ENV_KEYS; do printf -v "$key" '%s' ''; done
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ $line =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]] || die "$ENV_FILE: every line must be KEY=value"
+    key=${BASH_REMATCH[1]}
+    [[ " ${ENV_KEYS//$'\n'/ } " == *" $key "* ]] || die "$ENV_FILE: unknown key $key"
+    printf -v "$key" '%s' "${BASH_REMATCH[2]}"
+  done <"$ENV_FILE"
+  # IMAGE_TAG=<sha> infra/gcp/70-run.sh
+  if [[ -n $image_tag ]]; then IMAGE_TAG=$image_tag; fi
+  ENV_NAME=${ENV_NAME:-stg}
+  [[ $ENV_NAME == stg || $ENV_NAME == prod ]] || die "ENV_NAME must be stg or prod"
+  SECRETS_DIR=${SECRETS_DIR:-$HOME/.tahub-secrets/$ENV_NAME}
+  case "$SECRETS_DIR/" in
+    "$REPO_ROOT"/*) die "SECRETS_DIR must be outside the repository" ;;
+  esac
+}
+
+# require KEY...: fails on an empty setting; a dry run shows <KEY> instead.
+require() {
+  local key
+  for key in "$@"; do
+    if [[ -z ${!key:-} ]]; then
+      ((DRY_RUN)) || die "$key is empty in $ENV_FILE"
+      printf -v "$key" '<%s>' "$key"
+    fi
+  done
+}
+
+need_tools() {
+  ((DRY_RUN)) && return 0
+  local tool
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed"
+  done
+}
+
+# Printable form of one argument. Personal identifiers of IAM members are masked.
+quote_arg() {
+  local a=$1
+  if [[ $a =~ ^(.*(user|group):)[^@]+@.+$ ]]; then a="${BASH_REMATCH[1]}***"; fi
+  if [[ $a =~ ^[A-Za-z0-9_./:=@,+%\<\>\*-]+$ ]]; then
+    printf '%s' "$a"
+  else
+    printf "'%s'" "${a//\'/\'\\\'\'}"
+  fi
+}
+
+show() {
+  local a out="+"
+  for a in "$@"; do out+=" $(quote_arg "$a")"; done
+  printf '%s\n' "$out"
+}
+
+# run CMD...: print, then execute unless this is a dry run. Standard input is passed through.
+run() {
+  show "$@"
+  if ((!DRY_RUN)); then "$@"; fi
+}
+
+# exists CMD...: does the resource exist? (a describe command)
+exists() {
+  if ((DRY_RUN)); then
+    [[ ${DRY_RUN_EXISTS:-0} == 1 ]]
+  else
+    "$@" >/dev/null 2>&1
+  fi
+}
+
+# lookup PLACEHOLDER CMD...: the command's output; a dry run gives the placeholder.
+lookup() {
+  local placeholder=$1
+  shift
+  if ((DRY_RUN)); then
+    printf '%s' "$placeholder"
+  else
+    "$@"
+  fi
+}
+
+gc() { gcloud "$@" --project "$PROJECT_ID" --quiet; }
+
+# run_gc ARGS...: the same, printed first.
+run_gc() { run gcloud "$@" --project "$PROJECT_ID" --quiet; }
+
+sa_email() { printf 'tahub-%s-%s@%s.iam.gserviceaccount.com' "$1" "$ENV_NAME" "$PROJECT_ID"; }
+
+secret_path() { printf '%s/%s' "$SECRETS_DIR" "$1"; }
+
+require_secret_file() {
+  ((DRY_RUN)) && return 0
+  [[ -s $(secret_path "$1") ]] || die "missing $(secret_path "$1") (docs/runbooks/staging-setup.md)"
+}
+
+# generate_secret FILE SUFFIX: a random value, written once and kept.
+generate_secret() {
+  local path
+  path=$(secret_path "$1")
+  if ((DRY_RUN)); then
+    note "generate $path (random, kept if present)"
+    return 0
+  fi
+  mkdir -p "$SECRETS_DIR"
+  [[ -s $path ]] || printf '%s%s' "$(openssl rand -hex 32)" "${2:-}" >"$path"
+}
+
+# write_secret_file NAME VALUE: VALUE stays in this shell (printf is a builtin).
+write_secret_file() {
+  mkdir -p "$SECRETS_DIR"
+  printf '%s' "$2" >"$(secret_path "$1")"
+  chmod 600 "$(secret_path "$1")" # umask does not change the mode of an existing file
+}
+
+# auth_curl TOKEN_FILE_OR_DASH CURL_ARGS...: a bearer token given to curl on stdin (-K -), so it is
+# not in the process list. With "-" the token comes from `gcloud auth print-access-token`.
+auth_curl() {
+  local source=$1 token
+  shift
+  if ((DRY_RUN)); then
+    show curl -sS --fail-with-body -K - "$@"
+    return 0
+  fi
+  show curl -sS --fail-with-body -K - "$@" >&2 # stdout carries the response only
+  if [[ $source == - ]]; then
+    token=$(gcloud auth print-access-token)
+  else
+    token=$(<"$source")
+  fi
+  printf 'header = "Authorization: Bearer %s"\n' "${token//$'\n'/}" | curl -sS --fail-with-body -K - "$@"
+}

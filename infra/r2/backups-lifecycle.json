@@ -1,0 +1,16 @@
+{
+  "Rules": [
+    {
+      "ID": "backstop-daily-45-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "daily/" },
+      "Expiration": { "Days": 45 }
+    },
+    {
+      "ID": "abort-multipart-7-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}

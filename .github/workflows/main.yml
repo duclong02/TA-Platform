@@ -11,7 +11,7 @@
 # Until T-010 provisions staging, the steps that need GCP or Cloudflare skip cleanly:
 #   - no `GCP_WIF_PROVIDER` variable -> the image is built, scanned and cached, but not pushed;
 #   - `STAGING_DEPLOY_ENABLED` is not 'true' -> deploy-staging is skipped.
-# Names of every variable and secret: docs/harness/BRANCH-PROTECTION.md.
+# Names of every variable and secret: docs/harness/BRANCH-PROTECTION.md; infra/github/settings.sh sets them.
 name: Main
 
 on:
@@ -224,8 +224,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          # Name and API address as in infra/cloudflare/worker.sh (wrangler.jsonc has no env
+          # section). The Worker's secret PROXY_AUTH_SECRET is set by that script and stays.
+          api_url="$(gcloud run services describe "$API_SERVICE" --region "$REGION" --format='value(status.url)')"
+          [ -n "$api_url" ] || { echo "::error::no URL for $API_SERVICE"; exit 1; }
           pnpm --filter @tahub/frontend build
-          pnpm --filter @tahub/frontend exec wrangler deploy --env stg
+          pnpm --filter @tahub/frontend exec wrangler deploy --name tahub-stg --var "API_ORIGIN:$api_url"
       - name: Keep the frontend build for production promotion
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
