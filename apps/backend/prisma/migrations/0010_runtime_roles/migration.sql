@@ -1,5 +1,5 @@
 -- 0010 runtime database roles (T-010; ADR-0012 round 3 "Database roles", TC-148 e, TC-149 f).
--- Forward only. Roles are created NOLOGIN and without a password: infra/neon/roles.sh gives each
+-- Forward only. Roles are created NOLOGIN and without a password: infra/neon/setup.sh gives each
 -- one LOGIN and a password outside the repository. They must be created by SQL, not by the Neon
 -- console or API, which would make them members of neon_superuser:
 -- https://neon.com/docs/manage/roles
