@@ -16,6 +16,39 @@ import { expect, test } from '../../src/fixtures.ts';
 import { MB10, committed, generatedEdge } from '../../src/uploads.ts';
 
 const PDF = 'application/pdf';
+
+/** A valid one-page PDF with a JavaScript open action and an embedded file (TC-073). */
+function activePdf(tag: string, embedded: string): Buffer {
+  const words = `SYNTHETIC TEST DATA ${tag} ${'candidate profile experience education '.repeat(10)}`;
+  const text = `BT /F1 9 Tf 20 800 Td 11 TL ${(words.match(/.{1,90}/g) ?? [])
+    .map((l) => `(${l}) '`)
+    .join(' ')} ET`;
+  const stream = (dict: string, data: string): string =>
+    `<<${dict}/Length ${data.length}>>\nstream\n${data}\nendstream`;
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R/OpenAction<</S/JavaScript/JS(app.alert\\(1\\))>>' +
+      '/Names<</EmbeddedFiles<</Names[(note.txt) 4 0 R]>>>>>>',
+    '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]' +
+      '/Resources<</Font<</F1 6 0 R>>>>/Contents 7 0 R>>',
+    '<</Type/Filespec/F(note.txt)/EF<</F 5 0 R>>>>',
+    stream('/Type/EmbeddedFile', embedded),
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    stream('', text),
+  ];
+  let pdf = '%PDF-1.7\n';
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  const entries = offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  pdf +=
+    `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${entries}` +
+    `trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+}
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 interface Target {
@@ -148,6 +181,18 @@ test.describe('TC-073 upload abuse', { tag: ['@security', '@M1.6'] }, () => {
       expect(((await done.json()) as { code: string }).code, what).toBe('UPLOAD_TYPE_NOT_ALLOWED');
       if (LOCAL_STACK) expect(partsOf(created.uploadId), `${what}: parts deleted`).toEqual([]);
     }
+    // The other way round: a real PDF under a .txt name is accepted by its content, as a PDF.
+    const real = await upload(page.request, [
+      { name: 'cv.txt', mimeType: PDF, buffer: uniquePdf(committed('cv-0000.pdf'), `txt ${tag}`) },
+    ]);
+    expect(real.done.status(), 'a real PDF named cv.txt').toBe(202);
+    if (!LOCAL_STACK) return;
+    const { cvFileId } = (await real.done.json()) as Completed;
+    const [row] = await query<{ storage_key: string }>(
+      'SELECT storage_key FROM cv_files WHERE id = $1',
+      [cvFileId],
+    );
+    expect(row?.storage_key).toMatch(/\.pdf$/);
   });
 
   test('TC-073 oversize: refused when declared, and storage refuses more bytes than declared', async ({
@@ -251,6 +296,26 @@ test.describe('TC-073 upload abuse', { tag: ['@security', '@M1.6'] }, () => {
         )
         .not.toContain('PARSER_ERROR');
     }
+    await health(page.request);
+  });
+
+  test('TC-073 a PDF with JavaScript and an embedded file is only read for its page text', async ({
+    page,
+    signIn,
+    newUser,
+  }, testInfo) => {
+    const user = await newUser('sec-active');
+    await signIn(user.email);
+    const tag = `${testInfo.project.name}-${attemptId()}`;
+    const item = await verdict(page.request, {
+      name: 'cv.pdf',
+      mimeType: PDF,
+      buffer: activePdf(tag, 'EMBEDDEDCANARY hidden@example.test'),
+    });
+    // The page text was read (not FILE_UNREADABLE) and the e-mail inside the attachment was not.
+    expect(item.status).toBe('FAILED');
+    expect(item.reasons.map((r) => r.code).sort()).toEqual(['CONTACT_MISSING', 'NAME_MISSING']);
+    expect(JSON.stringify(item)).not.toMatch(/EMBEDDEDCANARY|hidden@example/);
     await health(page.request);
   });
 

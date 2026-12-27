@@ -54,6 +54,7 @@ test.describe('TC-113 logs carry no personal data', { tag: ['@security', '@M1.6'
     const address = plant('text', `Ngõ Canary ${token} phường Mẫu`, list);
     const sentence = plant('text', `Canary summary ${token} không được ghi log`, list);
     const probe = plant('text', `CanaryProbe${token}`, list);
+    const cvSentence = plant('text', `CanaryCvLine${token} không được ghi log`, list);
     const fileName = plant('file', `CV ${cvName}.pdf`, list);
     // Put into URLs on purpose (no real screen does: TC-126).
     const urlEmail = plant('email', `canary.url.${token}@example.test`, list, { sentInUrl: true });
@@ -138,17 +139,30 @@ test.describe('TC-113 logs carry no personal data', { tag: ['@security', '@M1.6'
     }
 
     // Upload and parse: the CV content and the file name; then a CV that fails.
-    const cv = simpleCvPdf({ fullName: cvName, phone: cvPhone, email: cvEmail }, `canary-${token}`);
+    const cv = simpleCvPdf(
+      { fullName: cvName, phone: cvPhone, email: cvEmail, extraLines: [cvSentence] },
+      `canary-${token}`,
+    );
     const file = { name: fileName, mimeType: 'application/pdf', buffer: cv };
     const { parseItemId } = await apiUpload(user, file);
     const item = async (itemId: string) => {
       const res = await user.get(`${API}/parse-items/${itemId}`);
-      return (await res.json()) as { status: string; cvFile: { id: string } };
+      return (await res.json()) as { status: string; version: number; cvFile: { id: string } };
     };
     await expect.poll(async () => (await item(parseItemId)).status).toBe('PARSED');
     await user.get(`${API}/cv-files/${(await item(parseItemId)).cvFile.id}/link`);
     await user.get(`${API}/parse-items?status=PARSED`);
     await apiUpload(user, file); // duplicate
+    const approved = await write(user, 'post', `/parse-items/${parseItemId}/approve`, {
+      version: (await item(parseItemId)).version,
+      talent: {
+        fullName: cvName,
+        summary: cvSentence,
+        contacts: [{ type: 'phone', value: cvPhone }],
+      },
+      consent: { source: 'job_portal' },
+    });
+    expect([200, 201], await approved.text()).toContain(approved.status());
     const failed = await apiUpload(user, {
       name: fileName,
       mimeType: 'application/pdf',

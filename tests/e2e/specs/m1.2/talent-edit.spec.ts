@@ -180,14 +180,21 @@ test.describe('INT-004 talent profile', { tag: ['@M1.2', '@INT-004'] }, () => {
 
     await page.getByTestId('tab-details').click();
     await enterEditMode(t);
-    const active = (await listUsers(admin)).filter((u) => u.status === 'active');
+    const all = await listUsers(admin);
+    const active = all.filter((u) => u.status === 'active');
+    let pageSize = 0;
     await flowStep('INT-004.5', async () => {
       const res = page.waitForResponse(isResponse('GET', PATH.users));
       await t.ownerPicker.click();
       expect((await res).status(), 'Q-051: a Recruiter can read the user list').toBe(200);
+      pageSize = Number(new URL((await res).url()).searchParams.get('pageSize'));
       for (const u of active) await expect(t.ownerOption(u.id)).toBeVisible();
     });
-    expect(userCalls.count(), 'listUsers once, when the picker opens').toBe(1);
+    // The list is paginated: once per page, when the picker opens (more than one page as soon as
+    // other specs have created over a page of users).
+    expect(userCalls.count(), 'listUsers once per page, when the picker opens').toBe(
+      Math.ceil(all.length / pageSize),
+    );
   });
 
   test('TC-038 every group shown; add, edit and remove in each repeating group; consent withdrawal banner persists', async ({

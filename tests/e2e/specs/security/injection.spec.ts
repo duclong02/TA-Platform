@@ -4,13 +4,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { makeE2eTalents } from '@tahub/synthdata';
-import { API, write } from '../../src/api.ts';
+import { API, PATH, isResponse, write } from '../../src/api.ts';
 import { attemptId } from '../../src/attempt.ts';
 import { SYNTH_SEED } from '../../src/env.ts';
 import { expect, test } from '../../src/fixtures.ts';
+import { openDraft, openQueue, uniqueCv } from '../../src/review-flows.ts';
+import { reviewUi, seedParseItem } from '../../src/review.ts';
 import { openTalentFromList, openTalentList, searchTalents } from '../../src/talent-flows.ts';
-import { createTalent, getTalent } from '../../src/talents.ts';
-import { PATHS, talentUi } from '../../src/ui.ts';
+import { createTalent, getTalent, patchTalent } from '../../src/talents.ts';
+import { PATHS, talentUi, ui } from '../../src/ui.ts';
 
 const SQL = `'; DROP TABLE talents;--`;
 const SCRIPT = '<script>window.__xss=1</script>';
@@ -151,6 +153,8 @@ test.describe('TC-110 injection', { tag: ['@security', '@M1.6'] }, () => {
     const tag = `Ui${letters(testInfo.project.name + attemptId())}`;
     const fixture = hostileTalent(tag);
     const talent = await createTalent(admin, fixture);
+    // A change, so that history shows hostile text as old and new values.
+    await patchTalent(admin, talent.id, { headline: `${IMG} ${TEMPLATE}` });
     const user = await newUser('inject-ui');
     await signIn(user.email);
     const check = await pageProblems(page);
@@ -164,8 +168,48 @@ test.describe('TC-110 injection', { tag: ['@security', '@M1.6'] }, () => {
     await openTalentFromList(page, flowStep, t, talent.id);
     const main = page.locator('main');
     await expect(main).toContainText(IMG);
-    await expect(main).toContainText(SCRIPT);
     await expect(main).toContainText(TEMPLATE);
+    await expect(main).toContainText(SQL);
+    await check();
+    // The first headline (with the script tag) is now the old value in history.
+    await flowStep('INT-004.4', async () => {
+      const res = page.waitForResponse(isResponse('GET', `${PATH.talents}/${talent.id}/history`));
+      await t.historyTab.click();
+      expect((await res).status()).toBe(200);
+      await expect(t.historyEntries.filter({ hasText: SCRIPT }).first()).toContainText(SQL);
+    });
+    await check();
+  });
+
+  test('TC-110 hostile text inside a CV is shown as text on the review screen', async ({
+    page,
+    openApp,
+    flowStep,
+    signIn,
+    newUser,
+  }, testInfo) => {
+    const user = await newUser('inject-cv');
+    await signIn(user.email);
+    const check = await pageProblems(page);
+    const u = { ...ui(page), ...reviewUi(page) };
+    // In the shape the rules parser reads as an experience: "title - company", dates, bullets.
+    const { file } = uniqueCv('inject', testInfo.project.name, {
+      extraLines: [`${SCRIPT} - Công ty Mẫu`, '01/2019 - 12/2020', `- ${IMG}`, `- ${TEMPLATE}`],
+    });
+    const item = await seedParseItem(page.request, [file]);
+    expect(item.status).toBe('PARSED');
+    expect(JSON.stringify(item.draft), 'the parser kept the hostile text').toContain('<script>');
+
+    await openApp(PATHS.home);
+    await openQueue(page, flowStep, u);
+    await check();
+    await openDraft(page, flowStep, u, item.id);
+    const values = await page
+      .locator('main input, main textarea')
+      .evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).join('\n'));
+    const shown = `${values}\n${await page.locator('main').innerText()}`;
+    expect(shown, 'the hostile title is on the screen, as text').toContain(SCRIPT);
+    expect(shown, 'the hostile bullet too').toContain('x-injected');
     await check();
   });
 });

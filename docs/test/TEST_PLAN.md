@@ -4,7 +4,7 @@ Owner: Agent 4 (test-planner). Status: **DRAFT for G2, round 4** (revision 7, 20
 
 Reading guide
 - Numbers marked **agreed** come from the requirements (with the source ID). The former proposals P-01..P-17 were **approved by the user in Q-053 (2026-12-12)** and are now normal targets (section 1.3). Nothing in this plan is waiting for approval except the points listed in section 11. Q-054..Q-058 (2026-12-12) are binding and are applied in rev 3 and rev 4 (section 0). Items tagged `Default (CTO)` (CTO decisions of 2026-12-12) are tested as written; the user can change them at the M1.1 demo.
-- Tools follow the accepted ADRs (Q-046): the plan's test runners for unit and integration (plan section 2; the exact runner does not change any TC), Playwright for E2E, k6 for load, Spectral plus a response validator for the contract, Prisma migrations on a real Postgres 17. The stack is fixed: NestJS backend, static Next.js frontend, Postgres on Neon, Cloudflare R2, Resend, rules + Tesseract parser.
+- Tools follow the accepted ADRs (Q-046): the plan's test runners for unit and integration (plan section 2; the exact runner does not change any TC), Playwright for E2E, k6 for load (M1.6: a Node load runner, rev 11), Spectral plus a response validator for the contract, Prisma migrations on a real Postgres 17. The stack is fixed: NestJS backend, static Next.js frontend, Postgres on Neon, Cloudflare R2, Resend, rules + Tesseract parser.
 - Items tagged `Default (Agent 1)` in the requirements are tested as written. Where the requirement leaves the expected result open, the TC says so and the question is listed in section 11.2.
 - Sub-milestone names are the plan's **M1.0..M1.6** everywhere (G2-01). The test plan no longer has its own names.
 - Out of scope for tests in M1 (not built): Google Sheet import, job management, matching, Zalo, LLM parsing, bulk export, audit-log viewer, discard/retry of FAILED items, migration scripts.
@@ -28,6 +28,8 @@ Rev 10 (2026-12-22, CTO, redone after the workspace loss): edges INT-007.2b→IN
 Rev 9 (2026-12-18, CTO): 2 branch edges added (INT-006.6→INT-006.5p and INT-006.6→INT-006.5f: the browser sees the outcome only by polling), covered by TC-082; TC-141 pages-read derived from the budget rule (test planner). Totals: 151 TCs, 210 units, 57 steps, 28 branch edges.
 
 Rev 10 (2026-12-27, test planner; G3M M1.5 follow-up R1-07 and CTO decisions #41, #43, #45-#52): TC-138 (b) boundary is "over 90%" (BE-045) and (h) follows ADR-0012 step 4; TC-040/TC-041 follow #41; TC-136 follows #43, #45, #47, #49 and quotes the FE-020 AC7 banner; TC-114 and TC-131 wording; "Automated in" filled for TC-040, TC-136, TC-138 and TC-151, with what is missing; alert coverage table in 8.15; M1.5 staging exit items in 5.2.1 (#51, #52). TC-138 (i), TC-151 (f) next night and (g) no second alert added to backup.test.ts. No TC added or removed.
+
+Rev 11 (2026-12-27, test planner; M1.6 local part of T-056 and T-055): security specs under tests/e2e/specs/security/ (tag `@security`) and performance scripts under tests/e2e/src/perf/ replace the planned `tests/security/` and `tests/perf/` paths; TC-104 uses a Node load runner instead of k6; "Automated in" filled for TC-049, TC-051, TC-068, TC-070, TC-072, TC-073, TC-102, TC-104, TC-106..TC-108, TC-110, TC-111, TC-113, TC-121, TC-127. Local numbers (docs/test/perf/) are never the release gate. No TC added or removed.
 
 Rev 8 (2026-12-15, CTO): 4 branch edges added to flows.yaml from E2E evidence (INT-001.2→INT-001.1 request another link; INT-004.5→INT-004.3 save the new owner; INT-004.3x→INT-004.2 reload; INT-004.2→INT-004.1 back to the list), covered by TC-015, TC-037 and TC-126; TC-109 reworded (decision #23). Totals: 151 TCs, 208 units, 57 steps, 26 branch edges.
 
@@ -221,8 +223,8 @@ Tools are the ones fixed in plan section 2 and the accepted ADRs. Test code is T
 | Integration stubs | **Resend**: local HTTP stub, base URL by configuration; captured mails readable by tests. **R2**: S3-compatible container (MinIO or similar) with signed-URL support. **Queue**: the adapter of ADR-0009 (Cloud Tasks; an in-process fake that can redeliver, delay and crash in CI). **Clock**: injectable clock in the backend | Stubs live in `tests/stubs/`. They are closed over the same interface as production | ADR-0009, ADR-0010 |
 | Real sandboxes (smoke) | Real Resend sending domain, real R2 with CORS, real queue, scale-to-zero, real Neon region | Scripts and checklists in `tests/smoke/`; run before release and at the milestone named in TC. A passing smoke TC removes the "stub" badge in the workflow graph | |
 | Parser benchmarks | Synthetic labelled set (CI), 20 printed-and-photographed synthetic CVs, 300 real CVs (local only) | Own benchmark runner `tests/benchmarks/` (real-CV part: `tests/benchmarks/real-cv/`) | |
-| Load / performance | p95 at 20,000 talents; parse latency at scale-to-zero; database size at 10,000 and 20,000 | k6 (plan section 2 allows autocannon for small checks) against staging | plan T-055 |
-| Security | Authz matrix generated from the contract; upload abuse; link/session/cookie; signed URLs; secrets; dependencies; PII in logs | Test code in `tests/security/`; secret scanner (gitleaks, T-002) and dependency/image scanner (CI stage requested in 11.3) | |
+| Load / performance | p95 at 20,000 talents; parse latency at scale-to-zero; database size at 10,000 and 20,000 | Node load runner in tests/e2e/src/perf/ (`pnpm perf:*`, `--env local\|stg`; k6 was planned and could not be installed, rev 11); gate runs against staging | plan T-055 |
+| Security | Authz matrix generated from the contract; upload abuse; link/session/cookie; signed URLs; secrets; dependencies; PII in logs | Test code in `tests/e2e/specs/security/` (`pnpm e2e -- --grep @security`); secret scanner (gitleaks, T-002) and dependency/image scanner (CI stage requested in 11.3) | |
 | Privacy | Consent, withdrawal, permanent deletion incl. files, backup expiry, no export/auto-delete in M1 | Integration and E2E TCs (section 8.9) | |
 | Backup restore | Restore of the latest dump into a scratch database, counts and checksums | `tests/restore/` script, run against staging data of 20,000 synthetic talents | |
 | Static checks | App separation, static export, no personal data in the repository | CI scripts | |
@@ -802,7 +804,7 @@ Covers: BE-030/AC2, INT-007.3, INT-008.2
 Level: integration · Priority: P0
 Given a CV file. When `getCvFileLink` is called without a session (401), with a session (link returned). Then the link works until its expiry and fails after it (injected clock or short TTL config); the link cannot be used for another object (path swap fails); the storage URL itself without a signature returns 403; the link TTL is at most the value fixed by the ADR (5 minutes, P-09). A missing file yields the "cannot be previewed" result instead of a broken link.
 Expected: no public URL to any CV exists.
-Automated in: (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/signed-urls.clock.spec.ts (desktop-chrome-clock: unsigned URL 403, another key, other type, other method, edited expiry, download link dead after 5 min, upload link after 10 min); missing file: M1.4 (TC-090). Still to run on staging: the same on real R2.
 
 TC-050 Over-size upload is rejected and leaves nothing behind
 Covers: BE-030/AC3, INT-006.2x, INT-006.2→INT-006.2x, NFR-006
@@ -816,7 +818,7 @@ Covers: BE-030/AC3, INT-006.4r, INT-006.4→INT-006.4r
 Level: integration · Priority: P0
 Given an `.exe`, an HTML file, a ZIP and a text file each renamed to `cv.pdf` / `cv.jpg` with a PDF/JPEG content type, and a real PDF named `cv.txt`. When uploaded and completed. Then the fakes get 400 `UPLOAD_TYPE_NOT_ALLOWED` and their incoming objects are deleted and no CV file or parse item exists; the real PDF named `cv.txt` is accepted by content (documented behaviour) or rejected consistently with the allowed-extension rule chosen in the ADR; the stored type is always the detected one.
 Expected: decision based on bytes, not on name or declared type.
-Automated in: (filled during build)
+Automated in: apps/backend/src/uploads/uploads.int-spec.ts; end to end tests/e2e/specs/security/upload-abuse.spec.ts (ZIP as DOCX, HTML as PDF, PDF as JPEG photo: 400 and parts deleted; a real PDF named cv.txt is accepted by content and stored as .pdf); FE-020 message: M1.3 upload.spec.ts (TC-085).
 
 TC-052 Duplicate, rejected and abandoned incoming objects are removed
 Covers: BE-030/AC5
@@ -935,7 +937,7 @@ Covers: BE-032 (statement), NFR-006, BE-042/AC1
 Level: nonfunctional-load (staging, Cloud Run scale-to-zero) · Priority: P0
 Given staging scaled to zero and 100 synthetic uploads (P-02): 80% text-layer PDF, 5% DOC/DOCX, 15% photos and scans, uploaded in a realistic pattern (1 upload every 5 s, plus 10 uploads in one burst, plus first request after idle). The burst is reported on its own (ADR-0009 allows two parallel dispatches, so a burst of 10 queues; G2-14). The time is measured from the `completeCvUpload` response to the first `getParseItem` that is not `PROCESSING` (bytes transfer is outside, because it depends on the phone network; this start point is the approved reading of "within 60 s of upload", P-02). Photo captures are combined in the API during `completeCvUpload` (Q-050), so that response time is recorded for a 10-photo capture and must stay below the platform request limit. Then p95 is at most 60 s; the cold-start case is reported separately; OCR cases are reported separately. **Early smoke at M1.3** with 20 uploads after idle; full run at M1.6.
 Expected: p95 at most 60 s (NFR-006, BE-032). If OCR on the free CPU cannot meet it, that is a finding for the CTO, not a number to relax.
-Automated in: tests/perf/ (filled during build)
+Automated in: tests/e2e/src/perf/parse.ts (`pnpm perf:parse`; P-02 mix, burst, first upload, 10-photo capture). Local run: docs/test/perf/ (not the gate). Gate run: staging at scale-to-zero.
 
 TC-069 Parse jobs are idempotent and retried up to 2 times
 Covers: BE-042 (statement)
@@ -949,7 +951,7 @@ Covers: BE-042/AC1, NFR-003
 Level: smoke-real (staging on Cloud Run with minimum instances 0, real queue mechanism) · Priority: P0
 Given staging idle until the service has scaled to zero (verify instance count 0 in the Cloud Run console or API). When a file is uploaded and the client then closes the page. Then, reading the item later, it is `PARSED` or `FAILED` and the time stamps show completion within 60 s; the service logs show the job ran after the HTTP request had ended.
 Expected: removes the "stub" badge from INT-006.5. Repeat 10 times; at least 95% within 60 s. Runs at M1.3 (earliest slice with queue, image and parser) and again in the release run.
-Automated in: manual checklist + tests/smoke/ script (filled during build)
+Automated in: tests/e2e/src/perf/parse.ts `--tc070 10` (`pnpm perf:parse`): 10 uploads with no request for the item, completion time read from the database. Local run only shows the queue path; instance count 0 and the job log check are manual on staging.
 
 TC-071 Parse job outcomes feed the review queue and the failed list
 Covers: INT-006.5, INT-006.5p, INT-006.5f, INT-006.5→INT-006.5p, INT-006.5→INT-006.5f
@@ -963,21 +965,21 @@ Covers: BE-043/AC1, NFR-005
 Level: security · Priority: P0
 Given a synthetic DOCX/DOC with an auto-open macro that writes a canary file, and a zip bomb (a small ZIP/DOCX that expands to several GB; a PDF with a huge declared image size). When processed. Then the macro document converts with macros disabled and the canary file does not exist; the bomb is rejected with `FAILED` / `FILE_UNREADABLE` within the time limit and the process stays under its memory limit (container memory not exceeded, no restart).
 Expected: conversion runs in an isolated process with time and memory limits, as BE-043 states.
-Automated in: tests/security/ (filled during build)
+Automated in: apps/backend/src/parsing/convert-extract.int-spec.ts (macro marker never written, zip limits, page and pixel caps); end to end tests/e2e/specs/security/upload-abuse.spec.ts (clean FAILED verdicts, API stays up). Not observed: container memory and restarts (staging).
 
 TC-073 More upload abuse cases
 Covers: BE-043 (statement), BE-030/AC3
 Level: security · Priority: P1
 Given a polyglot (valid PDF that is also a ZIP), a PDF with JavaScript and an embedded file, an image with a very large dimension (e.g. 60,000 x 60,000 pixels, tiny file) **submitted as a photo capture**, so that it reaches the combine step that now runs inside the API (Q-050), a file name with path traversal and control characters (`../../x`, `a‮b.pdf`), a PDF with 5,000 pages under 10 MB. When processed. Then no code runs, file names never reach the file system or storage keys unsanitised (keys are generated); the pixel bomb is refused by its header (more than 40 megapixels per photo, ADR-0011, kept at 40 in Q-055) **before it is decoded: `completeCvUpload` answers 400 `IMAGE_TOO_LARGE`, the incoming parts are deleted and no CV file or parse item exists**; if a decodable but heavy photo hits the time or memory limit of the isolated child process the answer is 400 `UPLOAD_UNREADABLE` (also deleting the parts, no parse item; Q-056); **the API stays up: while the abuse runs, `getHealth` and `listTalents` keep answering, no instance restart or out-of-memory event is recorded, and requests of other users are unaffected** (the pixel-bomb case that G2-06 found); the 5,000-page PDF ends `FAILED` / `FILE_TOO_LONG` (Q-052). The reason code for a time- or memory-limit hit is settled (Q-056): `FILE_UNREADABLE` on the worker path, no retry (TC-142); 400 `UPLOAD_UNREADABLE` on the API photo path.
 Expected: no hang, no crash, no leakage.
-Automated in: tests/security/ (filled during build)
+Automated in: tests/e2e/specs/security/upload-abuse.spec.ts (oversize, hostile file names, polyglot, PDF with JavaScript and embedded file, 5,000 pages, pixel bomb with health probes); apps/backend/src/uploads/combine/combine.int-spec.ts (pixel cap before decoding). Not observed: instance restarts and out-of-memory events (staging).
 
 TC-074 CV content never appears in logs
 Covers: BE-043 (statement), NFR-005
 Level: security/privacy · Priority: P0
 Given synthetic CVs with unique canary strings (name, phone, email, a sentence) and the logging at its most verbose level used in tests. When uploading, parsing successfully, failing, approving and deleting. Then no log line from the backend, the parser process, the converter process or the queue adapter contains a canary string; error logs for failed parses carry IDs and reason codes only.
 Expected: zero canary hits in the captured logs.
-Automated in: tests/security/ (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/log-canary.spec.ts (canary name, phone, email and a sentence inside the CV; parse, duplicate, failure, approve; backend and Worker logs, which include the in-process parser and converter of the local stack).
 
 TC-075 Hobbies and other unwanted sections are not extracted
 Covers: BE-010/AC2, BE-031 (statement)
@@ -1178,7 +1180,7 @@ Covers: NFR-004, R-004
 Level: nonfunctional-load · Priority: P1
 Given a database loaded with 20,000 synthetic talents (generator §7.5; typical children counts) and a second run with 10,000. When measuring the total database size, index size and the full-text search index. Then 10,000 and 20,000 both work with no schema change; the size at 20,000 is at most 80% of the **configured** database limit (1 GB for Neon Free today; read from the same configuration as the usage indicator; P-04, Q-053); if not, record it as a finding that moves the premium decision forward. The run also reports a **projection at 20,000 talents of the two other Neon Free limits that suspend the database (R-006, Q-047)**: monthly egress (dump bytes from `backup_runs` x 30 plus an estimate of application traffic) against 5 GB, and CU-hours against 100; a projection at or above 70% is a finding for the user (upgrade decision, Q-047). **Early smoke at M1.2** (size and index size right after the 20,000 seed); full run with the projection at M1.6.
 Expected: size per talent reported so the growth line is known.
-Automated in: tests/perf/ (filled during build)
+Automated in: tests/e2e/src/perf/seed.ts + tests/e2e/src/perf/db-size.ts + tests/e2e/src/perf/projection.ts (`pnpm perf:seed`, `pnpm perf:db-size`); unit tests tests/e2e/test/perf.test.ts. Local run: docs/test/perf/. Still to run on staging (Neon sizes and consumption).
 
 TC-103 Private CV storage and data minimisation
 Covers: NFR-005
@@ -1192,7 +1194,7 @@ Covers: BE-013/AC3, NFR-006, NFR-004
 Level: nonfunctional-load · Priority: P0
 Given the staging stack (Cloud Run + Neon free, Singapore) with 20,000 synthetic talents (spec §7.5) and warm instances. When a script (k6; plan T-055) runs 10 virtual users for 5 minutes after 1 minute of warm-up, mix 30% list page 1, 10% deep pages (page 300 of 20,000/50), 15% review-status filter, 30% name search (half with diacritics typed, half without, including `đ`), 10% phone search, 5% email search. Then p95 of `listTalents` is below 1,000 ms measured at the API (as BE-013 AC3 states: server response time, client network excluded) and the error rate is 0; the same run at 10,000 talents is faster or equal; cold start is measured and reported, not gated (P-03). **Early smoke at M1.2** (the same script, shorter: 10 virtual users for 2 minutes, to find a missing index or a bad query plan before the other slices build on it); the full run is the gate at M1.6 and on the release candidate. Search requests are POST requests with the text in the body (TC-126).
 Expected: p95 below 1 s, p99 reported.
-Automated in: tests/perf/ (filled during build)
+Automated in: tests/e2e/src/perf/search.ts (`pnpm perf:search`; a Node load runner, not k6: k6 could not be installed in the build environment). Local run: docs/test/perf/ (not the gate). Gate run: staging, M1.6 and release candidate.
 
 TC-105 Frontend is a static client-rendered app
 Covers: NFR-007
@@ -1208,42 +1210,42 @@ Covers: BE-003/AC1, BR-001, BR-002, BR-003, BE-001/AC5
 Level: security (generated from the contract) · Priority: P0
 Given an explicit `x-roles` tag on **every** operation in `openapi.yaml` (Q-051, G2-09; 30 operations today: 19 `[ADMIN, RECRUITER]`, 6 `[ADMIN]`, 3 `PUBLIC`, 2 `INTERNAL`). The `PUBLIC` operations are **exactly `requestSignInLink`, `confirmSignInLink` and `getHealth`** (the test fails if the list differs); the `INTERNAL` operations are `runParseJob` and `runMaintenance`. When each session operation is called as anonymous, Recruiter and Admin. Then anonymous gets 401 on every session operation; the three `PUBLIC` ones answer without a session (but still only through the Worker: a direct `run.app` call gets 403, TC-121); the `INTERNAL` ones are **excluded from the browser role matrix** and checked as "403 (or 401) without a Google OIDC token, with a wrong audience, and with a session cookie instead", and they are not reachable through the one-origin Worker; a Recruiter gets 403 on every `[ADMIN]` operation (`inviteUser`, `updateUser`, `deleteTalent`, `upsertPosition`, `updateValueList`, `getUsage`); **`listUsers` is `[ADMIN, RECRUITER]` and is not in the Admin-only list: a Recruiter gets 200 with names, emails and roles (BE-001 AC5, Q-051)**; Admin passes everywhere; a Recruiter can read and edit every talent (shared pool); the test **fails if an operation has no `x-roles`** or a tag outside the four values (a Spectral rule fails the same in the contract lint). Total operations tested = operations in the contract; the count is printed per tag.
 Expected: a new endpoint without a tag fails CI; the test and the contract cannot disagree because the test reads the tags.
-Automated in: tests/security/ (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/authz-matrix.spec.ts, generated from x-roles by tests/e2e/src/security/matrix.ts (unit tests tests/e2e/test/security.test.ts; an untagged operation fails). Still to run on staging: INTERNAL operations without an OIDC token or with a wrong audience (Cloud Run IAM, not application code).
 
 TC-107 Session cookie and cross-site protections
 Covers: NFR-008, BE-002 (statement)
 Level: security · Priority: P0
 Given a signed-in session. When inspecting the cookie and sending state-changing requests from another origin. Then the cookie is `HttpOnly`, `Secure`, has a defined `SameSite` value, a bounded lifetime, is scoped to the one origin; a cross-origin POST without the CSRF defence of the ADR is refused; the token is not in a URL after sign-in or in local storage. Mechanism: `__Host-` session cookie with the token in the URL fragment (ADR-0015); the TC asserts the outcome.
 Expected: no session token reachable from page scripts.
-Automated in: tests/security/ (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/session-cookie.spec.ts (attributes, lifetime, nothing script-readable, copied cookie dead after sign-out, third-party form post) and tests/e2e/specs/security/authz-matrix.spec.ts (foreign or missing Origin on every write).
 
 TC-108 Signed URLs: expiry, scope, no cookie
 Covers: NFR-008, BE-030/AC2
 Level: security · Priority: P1
 Given upload and download signed URLs. When used after expiry, for another key, with another method, with extra headers, repeated many times. Then each misuse is refused; URLs of one user work for another signed-in user only if they are the same file link (they are bearer links: the TTL is the protection; TTL value recorded).
 Expected: TTL at most the ADR value.
-Automated in: tests/security/ (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/signed-urls.clock.spec.ts. Staging: real R2 expiry.
 
 TC-109 Magic-link tokens are stored hashed and cannot be guessed
 Covers: BE-002 (statement), BR-004
 Level: security · Priority: P1
 Given the database after link requests. When reading the token table. Then tokens are 256-bit random values stored only as a hash (no usable token in clear text), single-use, with a 1 h expiry; 1,000 random token guesses fail (401 `LINK_INVALID`) without locking out the real user, whose link still works afterwards. There is no per-IP confirm-attempt limit in M1 (CTO decision #23: the contract has no 429 on `confirmSignInLink` and the TA office shares one IP); guessing is defeated by the 256-bit token space.
 Expected: a database read does not give access; guesses never succeed.
-Automated in: tests/security/ (filled during build)
+Automated in: apps/backend/src/auth/auth.int-spec.ts (`TC-109 tokens stored hashed, not guessable (backend part)`).
 
 TC-110 Injection and script safety
 Covers: BE-013/AC1, BE-012/AC1, FE-011/AC1
 Level: security · Priority: P1
 Given names, headlines and CV text such as `<script>alert(1)</script>`, `'; DROP TABLE talents;--`, `{{7*7}}`, and a CV whose text contains HTML. When stored, searched, listed, shown in the profile, history and review screens, and exported to PDF text. Then nothing executes (no dialog or console error in the browser), the text is shown as text, queries are parameterised, search with `%` and `_` behaves literally.
 Expected: no injection in any field of the data model.
-Automated in: tests/security/ and tests/e2e/ (filled during build)
+Automated in: M1.6: tests/e2e/specs/security/injection.spec.ts (API: literal wildcards, no 500, no SQL or stack text; screens: list, profile, history, review screen with hostile CV text). There is no export in M1.
 
 TC-111 Secrets and configuration
 Covers: NFR-005
 Level: security (CI) · Priority: P0
 Given the repository, the built frontend and the container images. When scanning with a secret scanner (gitleaks, plan T-002). Then no keys, tokens or connection strings are in the repository, history of the milestone's branch, frontend bundle or images; the service refuses to start in production when required secrets are missing; no default Admin password exists.
 Expected: zero findings.
-Automated in: pre-commit: .husky/pre-commit (gitleaks on staged changes via scripts/gitleaks.mjs, self-test scripts/hooks-selftest.sh, `pnpm hooks:selftest`); CI: .github/workflows/ci.yml and nightly.yml step "Secret scan over history (gitleaks, TC-111)". M1.0.
+Automated in: pre-commit: .husky/pre-commit (gitleaks on staged changes via scripts/gitleaks.mjs, self-test scripts/hooks-selftest.sh, `pnpm hooks:selftest`); CI: .github/workflows/ci.yml and nightly.yml step "Secret scan over history (gitleaks, TC-111)". M1.0. M1.6: built frontend bundle tests/e2e/specs/security/secrets.spec.ts. Not covered: a secret scan of the container image (scripts/scan-image.mjs evaluates only Trivy vulnerabilities, not Trivy secret findings).
 
 TC-112 Dependency and image audit
 Covers: NFR-005
@@ -1257,7 +1259,7 @@ Covers: NFR-005, BE-043 (statement)
 Level: security/privacy · Priority: P0
 Given canary values in names, phones, emails and notes. When running the E2E suite with log capture on the backend, the Worker, the static host and the stubs. Then no canary appears in any log; emails appear only masked in the sign-in logs (`a***@x.com`, P-14). **Platform logs (G2-05):** after the full E2E run on **staging**, a Cloud Logging query over the Cloud Run request logs (`run.googleapis.com/requests`, API and worker services), the Cloud Run application logs and the Cloudflare Worker logs for every canary string (plain, URL-encoded and NFD forms) returns zero entries; request log URLs contain no search text because search is a POST with the text in the body (TC-126). Run first at M1.0 (backend and Worker) and repeated every slice; the staging query runs at each G3M from M1.2 and at release.
 Expected: zero canary hits in application and platform logs.
-Automated in: backend part: apps/backend/src/common/logging/redact.ts + apps/backend/src/common/logging/redaction.spec.ts (`redaction end to end (TC-113 backend part)`); Worker part: apps/frontend/edge/worker.ts, apps/frontend/edge/worker.test.ts (`edge logging (TC-113)`), apps/frontend/edge/worker.runtime.test.ts, invocation logs off in apps/frontend/wrangler.jsonc. M1.0. Per-flow log scan (tests/security/) and staging platform logs (tests/security/platform-logs.*): later.
+Automated in: backend part: apps/backend/src/common/logging/redact.ts + apps/backend/src/common/logging/redaction.spec.ts (`redaction end to end (TC-113 backend part)`); Worker part: apps/frontend/edge/worker.ts, apps/frontend/edge/worker.test.ts (`edge logging (TC-113)`), apps/frontend/edge/worker.runtime.test.ts, invocation logs off in apps/frontend/wrangler.jsonc. M1.0. M1.6 per-flow scan: tests/e2e/specs/security/log-canary.spec.ts (backend and Worker logs of the local stack) and `pnpm security:log-scan` after a full run (every canary and seeded value). Platform logs: `pnpm security:platform-logs -- --env stg` (written, not yet run).
 
 ### 8.9 Privacy
 
@@ -1321,7 +1323,7 @@ Covers: NFR-008, BE-002/AC5, BE-003/AC1
 Level: security (integration locally; smoke-real on staging) · Priority: P0
 Given the backend with the proxy secret configured (ADR-0008) and the edge Worker. When (a) a request goes straight to the `run.app` address without `X-Proxy-Auth`, (b) with a wrong `X-Proxy-Auth`, (c) through the Worker with browser-supplied `X-Proxy-Auth`, `X-Client-IP`, `X-Real-IP` and `X-Forwarded-For` set to a victim address, and (d) through the Worker normally. Then (a) and (b) get 403 on every `/api` operation (including `getHealth`, which needs no session but still needs the Worker, and the sign-in operations), also from the real `run.app` address of staging; (c) the Worker strips the browser's values and sets its own, so the rate limit of TC-011 counts the real client and the audit and log entries show the Worker-set `X-Client-IP`; (d) works. The comparison does not leak the secret by timing (the same code path for a wrong secret of the right and the wrong length). The internal operations stay behind the Google identity check (TC-106) and are not reachable through the Worker.
 Expected: the Worker is the only way in; the secret and the header rules of ADR-0008 are proven, not assumed.
-Automated in: local parts (M1.0): backend apps/backend/src/common/http/proxy-guard.ts + proxy-guard.spec.ts and apps/backend/src/health/health.spec.ts (403 without X-Proxy-Auth); Worker apps/frontend/edge/worker.test.ts (spoofed X-Client-IP / X-Proxy-Auth / X-Real-IP / X-Forwarded-For replaced, TC-121 c); E2E direct call → 403 in tests/e2e/specs/smoke/health.spec.ts. Every-operation sweep tests/security/proxy-bypass.* and staging smoke (`pnpm smoke:proxy`): T-067.
+Automated in: local parts (M1.0): backend apps/backend/src/common/http/proxy-guard.ts + proxy-guard.spec.ts and apps/backend/src/health/health.spec.ts (403 without X-Proxy-Auth); Worker apps/frontend/edge/worker.test.ts (spoofed X-Client-IP / X-Proxy-Auth / X-Real-IP / X-Forwarded-For replaced, TC-121 c); E2E direct call → 403 in tests/e2e/specs/smoke/health.spec.ts. M1.6 every-operation sweep: tests/e2e/specs/security/proxy-bypass.spec.ts; against a deployed service: `pnpm smoke:proxy -- --env stg|prod` (not yet run against Cloud Run).
 
 TC-122 PDF page cap: 20 pages pass, 21 pages fail as `FILE_TOO_LONG`
 Covers: BE-032/AC4, BR-007
@@ -1363,7 +1365,7 @@ Covers: BE-001/AC5, BR-001
 Level: integration · Priority: P0
 Given an Admin, two Recruiters (one invited, one deactivated) and a Recruiter session. When the Recruiter calls `listUsers`. Then 200 with every user including the invited and the deactivated one, with name, email, role and status; `inviteUser`, `updateUser` get 403 (TC-002); the list is paginated like every other list; an anonymous call gets 401. (Q-051: the full list, not names only.)
 Expected: read for all signed-in users, write for Admins only.
-Automated in: tests/integration/ (filled during build)
+Automated in: apps/backend/src/users/users.int-spec.ts (list with invited and deactivated users); M1.6: tests/e2e/specs/security/authz-matrix.spec.ts (Recruiter 200 on listUsers, 403 on invite and update).
 
 TC-128 Photo capture identity: SHA-256 of the combined PDF
 Covers: BE-030/AC1, BE-030/AC4, BR-014
