@@ -12,6 +12,7 @@ import {
   talentFields,
   withdrawalInput,
 } from './talent-input.js';
+import { TalentsDeleteService } from './talents-delete.service.js';
 import { TalentsReadService } from './talents-read.service.js';
 import { TalentsWriteService } from './talents-write.service.js';
 
@@ -24,6 +25,7 @@ export class TalentsController {
   constructor(
     @Inject(TalentsReadService) private readonly read: TalentsReadService,
     @Inject(TalentsWriteService) private readonly write: TalentsWriteService,
+    @Inject(TalentsDeleteService) private readonly removal: TalentsDeleteService,
   ) {}
 
   /** INT-005.1 / .1d / .2. [ADMIN, RECRUITER]. 201 (created, or merged into the chosen talent). */
@@ -83,6 +85,13 @@ export class TalentsController {
       ...(apps === undefined ? {} : { applications: apps }),
       ...(withdrawal ? { consentWithdrawal: withdrawal } : {}),
     });
+  }
+
+  /** INT-009.1. [ADMIN]. Permanent (BE-014). */
+  @Operation('deleteTalent')
+  @HttpCode(204)
+  remove(@Req() req: RequestWithSession, @Param('talentId') talentId: string) {
+    return this.removal.delete(actor(req), uuidParam('talentId', talentId));
   }
 
   /** INT-004.1. [ADMIN, RECRUITER]. POST /talents/search {q, reviewStatus, page, pageSize}. */

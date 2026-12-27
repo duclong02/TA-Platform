@@ -5,7 +5,7 @@ import request from 'supertest';
 import { createValidator } from '@tahub/contracts/validator';
 import { boot, viaWorker, type Booted } from '../../testing/boot.js';
 import { Operation } from '../auth/operation.decorator.js';
-import { classifyDbError } from './db-errors.js';
+import { classifyDbError, serviceUnavailable } from './db-errors.js';
 
 const errorSchema = createValidator().schema('Error');
 const pgError = (code: string, message = 'db said no') =>
@@ -94,5 +94,21 @@ describe('database outage -> 503 (TC-136 mapping)', () => {
     const line = b.logs.map((l) => JSON.parse(l)).find((l) => l.msg === 'db_quota_suspended');
     expect(line).toMatchObject({ level: 'warn', reason: 'DATABASE_QUOTA' });
     expect(b.logs.join('\n')).not.toContain('canary');
+  });
+
+  // T-070: the two log-based metrics tahub-ops reads for its outage mail (ADR-0012). A busy
+  // combine slot is a 503 too and must not look like a database outage.
+  it('logs db_unavailable for an unreachable database, and neither metric for BUSY', async () => {
+    const messages = async (e: unknown) => {
+      b.logs.length = 0;
+      thrown = e;
+      await request(b.server).get('/api/v1/health').set(viaWorker);
+      return b.logs.map((l) => (JSON.parse(l) as { msg: string }).msg);
+    };
+    expect(await messages(pgError('ECONNREFUSED'))).toContain('db_unavailable');
+    const busy = await messages(serviceUnavailable('BUSY'));
+    expect(busy).toContain('service_unavailable');
+    expect(busy).not.toContain('db_unavailable');
+    expect(busy).not.toContain('db_quota_suspended');
   });
 });

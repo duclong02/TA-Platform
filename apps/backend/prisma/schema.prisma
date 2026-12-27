@@ -655,9 +655,49 @@ model UsageCounter {
   dbBytes       BigInt   @map("db_bytes")
   storageBytes  BigInt   @map("storage_bytes")
   incomingBytes BigInt   @map("incoming_bytes")
+  /// Listed minus recorded CV bytes; null = the bucket could not be listed (R1-05).
+  storageDriftBytes BigInt? @map("storage_drift_bytes")
 
   @@index([measuredAt(sort: Desc)])
   @@map("usage_counters")
+}
+
+enum BackupKind {
+  dump
+  copy_unchanged
+  skipped_quota
+  restore_test
+
+  @@map("backup_kind")
+}
+
+enum BackupResult {
+  ok
+  failed
+
+  @@map("backup_result")
+}
+
+/// ADR-0012: one row per run of the backup and restore-test jobs (dates, sizes, counts only).
+/// Written by the jobs as `tahub_backup` (migration 0012); the api only reads it (BE-044).
+model BackupRun {
+  id                      BigInt       @id @default(autoincrement())
+  runDate                 DateTime     @map("run_date") @db.Date
+  kind                    BackupKind
+  forced                  Boolean      @default(false)
+  result                  BackupResult
+  bytes                   BigInt?
+  sha256                  String?
+  rawBytes                BigInt?      @map("raw_bytes")
+  keptBytes               BigInt?      @map("kept_bytes")
+  writeMarker             DateTime?    @map("write_marker") @db.Timestamptz(3)
+  tableRows               Json?        @map("table_rows")
+  startedAt               DateTime     @map("started_at") @db.Timestamptz(3)
+  durationMs              Int          @map("duration_ms")
+  neonTransferBytesBefore BigInt?      @map("neon_transfer_bytes_before")
+
+  @@index([startedAt(sort: Desc)])
+  @@map("backup_runs")
 }
 
 /// BE-014: storage deletes to retry (generated keys only).

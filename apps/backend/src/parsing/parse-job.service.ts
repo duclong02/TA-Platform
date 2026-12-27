@@ -77,15 +77,23 @@ export class ParseJobService implements OnModuleInit {
     const t0 = this.clock.nowMs();
     if (!UUID.test(parseItemId)) return this.done('not_processing', t0, {});
     const startedAt = this.clock.now();
-    const claimed = await this.db.$queryRaw<{ attempt: number; cv_file_id: string }[]>`
+    const claimed = await this.db.$queryRaw<
+      { attempt: number; cv_file_id: string; processing_started_at: Date }[]
+    >`
       UPDATE parse_items SET attempt = attempt + 1, updated_at = ${startedAt}
        WHERE id = ${parseItemId}::uuid AND status = 'PROCESSING'
          AND processing_started_at >= ${this.freshSince()}
-      RETURNING attempt, cv_file_id`;
+      RETURNING attempt, cv_file_id, processing_started_at`;
     const claim = claimed[0];
     if (claim === undefined) {
       // Stale (older than the stuck timeout): apply the stuck rule now so it is FAILED, not stuck.
-      await sweepStuckItems(this.db, startedAt, this.config.parseStuckTimeoutMs, parseItemId);
+      await sweepStuckItems(
+        this.db,
+        startedAt,
+        this.config.parseStuckTimeoutMs,
+        this.logger,
+        parseItemId,
+      );
       return this.done('not_processing', t0, {});
     }
     const final = claim.attempt >= MAX_ATTEMPTS || retryCount >= MAX_ATTEMPTS - 1;
@@ -159,6 +167,9 @@ export class ParseJobService implements OnModuleInit {
       t0,
       {
         attempt: claim.attempt,
+        ...(written
+          ? { sinceUploadMs: this.clock.nowMs() - claim.processing_started_at.getTime() }
+          : {}),
         reasons: result.status === 'FAILED' ? result.reasons : [],
         totalPages: result.totalPages,
         pagesRead: result.pagesRead,
@@ -220,7 +231,7 @@ export class ParseJobService implements OnModuleInit {
            AND processing_started_at >= ${this.freshSince()}`;
         if (n === 0) {
           // Swept (or finished by another delivery) meanwhile: the late result is dropped.
-          await sweepStuckItems(tx, now, this.config.parseStuckTimeoutMs, parseItemId);
+          await sweepStuckItems(tx, now, this.config.parseStuckTimeoutMs, this.logger, parseItemId);
           return false;
         }
         if (r.totalPages !== null || r.hasTextLayer !== undefined || rendition)
@@ -245,15 +256,20 @@ export class ParseJobService implements OnModuleInit {
     t0: number,
     fields: {
       attempt?: number;
+      /** Upload completion → result (NFR-006); only on a result that was written. */
+      sinceUploadMs?: number;
       reasons?: string[];
       totalPages?: number | null;
       pagesRead?: number | null;
     },
   ): JobOutcome {
-    // Metric: counts and codes only, never content (NFR-005).
+    // Metric: counts and codes only, never content (NFR-005). The log-based metrics read `msg`,
+    // `outcome`, `reason`, `attempt`, `sinceUploadMs` and `pagesRead` (infra/gcp/monitoring/).
+    const reason = fields.reasons?.[0];
     this.logger.info('parse_job', {
       metric: 'parse_job',
       outcome,
+      ...(reason === undefined ? {} : { reason }),
       durationMs: this.clock.nowMs() - t0,
       ...fields,
     });

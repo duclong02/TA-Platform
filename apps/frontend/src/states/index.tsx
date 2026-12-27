@@ -64,11 +64,19 @@ export function useFailureMessage(failure: ApiFailure | undefined): string {
   return t('errorNetwork');
 }
 
-export function ErrorState({ failure, onRetry }: { failure?: ApiFailure; onRetry?: () => void }) {
+export function ErrorState({
+  failure,
+  onRetry,
+  testId,
+}: {
+  failure?: ApiFailure;
+  onRetry?: () => void;
+  testId?: string;
+}) {
   const t = useTranslations('states');
   const message = useFailureMessage(failure);
   return (
-    <div role="alert" className="state state-error">
+    <div role="alert" className="state state-error" data-testid={testId}>
       <h2>{t('errorTitle')}</h2>
       <p>{message}</p>
       {onRetry && (

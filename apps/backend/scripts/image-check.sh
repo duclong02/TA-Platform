@@ -42,6 +42,17 @@ mode_tools() {
     VIPS_BLOCK_UNTRUSTED=1 vips copy sample.heic sample.jpg
     info="$(heif-info sample.heic)"; grep -E "64x48" <<<"$info"
     echo "HEIC decode ok"
+    # T-053: pg_dump and pg_restore of the Neon major version, no cluster from the build, and the
+    # restore test can start its own server as this user.
+    pg=/usr/lib/postgresql/17/bin
+    "$pg/pg_dump" --version | grep -E "\(PostgreSQL\) 17\."
+    "$pg/pg_restore" --version | grep -E "\(PostgreSQL\) 17\."
+    [ ! -e /var/lib/postgresql/17/main ] || { echo "a database cluster is in the image" >&2; exit 1; }
+    "$pg/initdb" -D /tmp/pg -U restore --auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C.UTF-8 >/dev/null
+    "$pg/pg_ctl" -D /tmp/pg -l /tmp/pg.log -w -o "-c listen_addresses= -c unix_socket_directories=/tmp" start >/dev/null
+    "$pg/psql" -h /tmp -U restore -d postgres -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_trgm" -c "CREATE EXTENSION unaccent" >/dev/null
+    "$pg/pg_ctl" -D /tmp/pg -m immediate -w stop >/dev/null
+    echo "throw-away PostgreSQL ok"
   ' <"$ROOT/apps/backend/scripts/heic-sample.b64"
   docker image inspect "$IMAGE" --format 'image size (docker inspect): {{.Size}} bytes'
 }
@@ -106,6 +117,15 @@ mode_smoke() {
   code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/api/v1/health)"
   [ "$code" != 200 ] || die "the worker serves the api routes"
   echo "worker: runMaintenance ok, no api routes"
+
+  # T-053: the backup job dumps this database with the image's pg_dump, then the restore test
+  # restores that dump into the server it starts in the same container (local storage stand-in).
+  psql "$url" -q -v ON_ERROR_STOP=1 -c "INSERT INTO users (email, display_name, role, status)
+    VALUES ('smoke.admin@example.test', 'Synthetic Admin', 'ADMIN', 'active')"
+  docker run --rm "${common[@]}" -e STORAGE_LOCAL_DIR=/tmp/jobs -e BACKUP_BUCKET=smoke-backups \
+    -e OPS_BUCKET=smoke-ops "$IMAGE" \
+    sh -ec 'node dist/jobs/backup/main.js && node dist/jobs/restore-test/main.js'
+  echo "jobs: backup and restore test ok"
 }
 
 mode_test() {

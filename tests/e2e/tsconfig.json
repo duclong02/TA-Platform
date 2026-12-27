@@ -12,6 +12,7 @@
     "src/**/*.ts",
     "specs/**/*.ts",
     "test/**/*.ts",
+    "integration/**/*.ts",
     "playwright.config.ts",
     "../tools/synthdata/src/opentype.d.ts"
   ]

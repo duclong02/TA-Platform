@@ -4,14 +4,14 @@
 #
 #   IMAGE_TAG=<git sha pushed by main.yml> infra/gcp/70-run.sh
 #
-# The jobs ops, ops-refresh (T-070), backup and restore-test (T-053) are created now, so that the
-# invoker rights can be granted; their entry points arrive with those tasks and until then an
-# execution fails. Their Scheduler jobs stay paused (85-scheduler.sh).
+# The jobs ops and ops-refresh are T-070's, backup and restore-test T-053's. All their Scheduler
+# jobs stay paused until listed in ENABLED_SCHEDULES (85-scheduler.sh), after they were proven on
+# staging.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 init "$@"
 require PROJECT_ID REGION AR_REPOSITORY CF_ACCOUNT_ID CF_WORKERS_SUBDOMAIN WORKER_NAME \
-  R2_BUCKET_CV R2_BUCKET_BACKUPS R2_BUCKET_OPS APP_ENV EMAIL_FROM
+  R2_BUCKET_CV R2_BUCKET_BACKUPS R2_BUCKET_OPS APP_ENV EMAIL_FROM NEON_PROJECT_ID
 need_tools gcloud jq
 
 API="tahub-api-$ENV_NAME"
@@ -105,17 +105,41 @@ job() {
 }
 job_env() { printf 'APP_ENV=%s,SECRETS_FILE=/secrets/%s.json,R2_ACCOUNT_ID=%s' "$APP_ENV" "$1" "$CF_ACCOUNT_ID"; }
 
+# Settings with spaces or commas (EMAIL_FROM) go through a file, as for the services.
+# vars_job NAME RUNTIME VARS_FILE ENTRY FLAGS...
+vars_job() {
+  local name=$1 runtime=$2 vars=$3 entry=$4
+  shift 4
+  run_gc run jobs deploy "$name" --image "$IMAGE" --region "$REGION" \
+    --service-account "$(sa_email "$runtime")" \
+    --set-secrets "/secrets/$runtime.json=tahub-$runtime-$ENV_NAME:latest" \
+    --env-vars-file "$vars" --command "node,$entry" --max-retries 0 "$@"
+}
+
 # Two definitions whose mode is fixed here; nobody may override it (ADR-0012 review 3, R3-02).
+# No retries: a retry would wake the database again in the same hour; the next run does the work.
+env_file "$WORK_DIR/ops.yaml" "tahub-ops-$ENV_NAME" "APP_ENV=$APP_ENV" \
+  SECRETS_FILE=/secrets/ops.json "R2_ACCOUNT_ID=$CF_ACCOUNT_ID" "OPS_BUCKET=$R2_BUCKET_OPS" \
+  "EMAIL_FROM=$EMAIL_FROM" "NEON_PROJECT_ID=$NEON_PROJECT_ID" "GCP_PROJECT_ID=$PROJECT_ID"
 for pair in ops=hourly ops-refresh=refresh; do
-  job "tahub-${pair%=*}-$ENV_NAME" ops "$(job_env ops)" --cpu 1 --memory 512Mi --task-timeout 120s \
-    --command node,dist/jobs/ops/main.js --args="--mode=${pair#*=}"
+  vars_job "tahub-${pair%=*}-$ENV_NAME" ops "$WORK_DIR/ops.yaml" dist/jobs/ops/main.js \
+    --cpu 1 --memory 512Mi --task-timeout 120s --args="--mode=${pair#*=}"
 done
-job "tahub-backup-$ENV_NAME" backup "$(job_env backup)" --command node,dist/jobs/backup/main.js
-job "tahub-restore-test-$ENV_NAME" backup "$(job_env backup)" --command node,dist/jobs/restore-test/main.js
+# Backup and restore test (T-053) share the `backup` account and secret. A job's file system is
+# memory, so the dump, and for the restore test the whole restored database, count against --memory:
+# https://docs.cloud.google.com/run/docs/configuring/jobs/memory-limits
+# No retries: a failed backup is retried the next night, not by another pg_dump (Neon egress) and
+# another alert mail.
+env_file "$WORK_DIR/backup.yaml" "tahub-backup-$ENV_NAME" "APP_ENV=$APP_ENV" \
+  SECRETS_FILE=/secrets/backup.json "R2_ACCOUNT_ID=$CF_ACCOUNT_ID" \
+  "BACKUP_BUCKET=$R2_BUCKET_BACKUPS" "OPS_BUCKET=$R2_BUCKET_OPS" "EMAIL_FROM=$EMAIL_FROM"
+vars_job "tahub-backup-$ENV_NAME" backup "$WORK_DIR/backup.yaml" dist/jobs/backup/main.js --cpu 1 --memory 1Gi --task-timeout 30m
+vars_job "tahub-restore-test-$ENV_NAME" backup "$WORK_DIR/backup.yaml" dist/jobs/restore-test/main.js \
+  --cpu 1 --memory 2Gi --task-timeout 60m
 
 # --- staging only: identity probes (TEST_PLAN section 11.3 item 11; TC-148, TC-149) ---
 if [[ $ENV_NAME == stg ]]; then
-  require BILLING_ACCOUNT NEON_PROJECT_ID
+  require BILLING_ACCOUNT
   for runtime in api worker ops backup; do
     vars=$(job_env "$runtime")
     vars+=",STORAGE_BUCKET=$R2_BUCKET_CV,PROBE_BACKUPS_BUCKET=$R2_BUCKET_BACKUPS"

@@ -46,8 +46,7 @@ function serviceEnv(lines: string[], service: string): Env {
   if (env.ADMIN_BOOTSTRAP_EMAIL?.startsWith('<from '))
     env.ADMIN_BOOTSTRAP_EMAIL = 'admin@example.test';
   // Cloud Run sets PORT; the URL of the worker exists only after its deploy.
-  if (env.PARSE_JOB_URL)
-    env.PARSE_JOB_URL = env.PARSE_JOB_URL.replace(/https:\/\/[^/]+/, 'https://worker.example.test');
+  if (env.PARSE_JOB_URL) env.PARSE_JOB_URL = env.PARSE_JOB_URL.replace('<hash>', 'synthetic');
   return env;
 }
 
@@ -102,7 +101,7 @@ describe('the staging environment that infra/ describes (T-010)', () => {
       queueAdapter: 'cloud-tasks',
       cloudTasksQueue: `projects/${SETTINGS.PROJECT_ID}/locations/asia-southeast1/queues/parse-cv`,
       cloudTasksServiceAccount: `tahub-tasks-stg@${SETTINGS.PROJECT_ID}.iam.gserviceaccount.com`,
-      parseJobUrl: 'https://worker.example.test/internal/parse-jobs',
+      parseJobUrl: 'https://tahub-worker-stg-synthetic.a.run.app/internal/parse-jobs',
       adminBootstrapEmail: 'admin@example.test',
       opsRefreshJob: undefined,
     });

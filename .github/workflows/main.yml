@@ -6,7 +6,8 @@
 #                  then push to Artifact Registry for deploys only. When the backend inputs did not
 #                  change, the existing image is retagged instead of rebuilt.
 #   deploy-staging prisma migrate deploy (migration URL: environment secret, this step only) ->
-#                  api/worker revisions without traffic -> smoke -> shift traffic -> Worker -> E2E @smoke
+#                  api/worker revisions without traffic -> smoke -> shift traffic and move the jobs to
+#                  the same image -> Worker -> E2E @smoke
 #
 # Until T-010 provisions staging, the steps that need GCP or Cloudflare skip cleanly:
 #   - no `GCP_WIF_PROVIDER` variable -> the image is built, scanned and cached, but not pushed;
@@ -185,8 +186,6 @@ jobs:
 
       - name: Deploy api and worker revisions without traffic
         id: deploy
-        env:
-          RUN_JOBS: ${{ vars.STAGING_RUN_JOBS }} # space-separated Cloud Run jobs on the backend image
         run: |
           tag="sha-${SHA::12}"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
@@ -194,10 +193,6 @@ jobs:
           for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
             gcloud run deploy "$svc" --image "$IMAGE" --region "$REGION" --no-traffic --tag "$tag" \
               --update-env-vars "GIT_SHA=$SHA" --quiet
-          done
-          # shellcheck disable=SC2086 # one word per job name
-          for job in $RUN_JOBS; do
-            gcloud run jobs update "$job" --image "$IMAGE" --region "$REGION" --quiet
           done
       - name: Smoke the new api revision (getHealth)
         env:
@@ -211,12 +206,19 @@ jobs:
           echo "::add-mask::$proxy_auth"
           body="$(curl -fsS --retry 5 --retry-all-errors -H "X-Proxy-Auth: $proxy_auth" "$url/api/v1/health")"
           echo "$body" | jq -e '.status == "ok"' >/dev/null
-      - name: Shift traffic to the new revisions
+      - name: Shift traffic to the new revisions and move the jobs to the same image
         env:
           TAG: ${{ steps.deploy.outputs.tag }}
+          # Every job 70-run.sh runs on the backend image. They move only after the smoke check, with
+          # the services, so none is ahead of or behind them.
+          RUN_JOBS: tahub-ops-stg tahub-ops-refresh-stg tahub-backup-stg tahub-restore-test-stg
         run: |
           for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
             gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
+          done
+          # shellcheck disable=SC2086 # one word per job name
+          for job in $RUN_JOBS; do
+            gcloud run jobs update "$job" --image "$IMAGE" --region "$REGION" --quiet
           done
 
       - name: Build and deploy the edge Worker (tahub-stg)

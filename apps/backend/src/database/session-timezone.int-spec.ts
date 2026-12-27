@@ -146,6 +146,27 @@ describe(`sessions on a database whose default zone is ${ZONE}`, () => {
       }
     });
 
+    it('R1-08: the restore check fails without the database default and passes after 0011 again', async () => {
+      const root = join(process.cwd(), '..', '..');
+      const check = readFileSync(join(root, 'infra', 'neon', 'check-timezone.sql'), 'utf8');
+      const migration = readFileSync(
+        join(process.cwd(), 'prisma', 'migrations', '0011_utc_sessions', 'migration.sql'),
+        'utf8',
+      );
+      await withClient(urlFor(), async (c) => {
+        await expect(c.query(check)).rejects.toThrow(/time zone check failed: database/);
+        await c.query('BEGIN');
+        try {
+          await c.query(migration);
+          await expect(c.query(check)).resolves.toBeDefined();
+          await c.query('ALTER ROLE tahub_app RESET timezone');
+          await expect(c.query(check)).rejects.toThrow(/time zone check failed: a runtime role/);
+        } finally {
+          await c.query('ROLLBACK');
+        }
+      });
+    });
+
     it('the other runtime roles of 0010 carry the same default', async () => {
       const r = await withClient(base.toString(), (c) =>
         c.query(

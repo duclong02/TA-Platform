@@ -23,6 +23,7 @@ import { TalentsModule } from './talents/talents.module.js';
 import { EmailModule } from './email/email.module.js';
 import { HealthModule } from './health/health.module.js';
 import { TestHooksModule } from './test-hooks/test-hooks.module.js';
+import { UsageModule } from './usage/usage.module.js';
 import { UsersModule } from './users/users.module.js';
 
 export const APP_SECRETS = Symbol('APP_SECRETS');
@@ -67,6 +68,7 @@ function featureModules(
       AuthModule.forRoot(users),
       CatalogueModule,
       TalentsModule,
+      UsageModule,
       parsing,
       UploadsModule.forRoot(config),
       ParseItemsModule.forRoot(parsing),

@@ -1,4 +1,4 @@
-// `node dist/probes/main.js --probe=worker` (see cli.ts).
+// `node dist/probes/main.js --probe=worker|ops` (see cli.ts).
 import { runOnCloud, runProbeCli } from './cli.js';
 
 runProbeCli(process.argv.slice(2), process.env, {
@@ -10,6 +10,6 @@ runProbeCli(process.argv.slice(2), process.env, {
   })
   .catch((e: unknown) => {
     // The name only: an error message could quote a connection string.
-    console.error(JSON.stringify({ probe: 'tc149', error: (e as Error).name }));
+    console.error(JSON.stringify({ probe: 'boundary', error: (e as Error).name }));
     process.exitCode = 1;
   });

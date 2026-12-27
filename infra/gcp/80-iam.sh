@@ -48,10 +48,12 @@ on_service worker "$(member tasks)" roles/run.invoker
 note "deployer (the person who runs these scripts): needed to create the queue and Scheduler jobs"
 for account in scheduler tasks; do on_account "$account" "$DEPLOYER_MEMBER" roles/iam.serviceAccountUser; done
 
-note "GitHub deploy account (main.yml): deploy the two services and the ops jobs (push: 40-wif.sh)"
+note "GitHub deploy account (main.yml): deploy the two services, move the four jobs to their image"
+# Push right: 40-wif.sh. Updating a job (#54) needs run.developer on it and actAs on its account:
+# https://docs.cloud.google.com/run/docs/reference/iam/roles
 for service in api worker; do on_service "$service" "$(member deploy)" roles/run.developer; done
-for job in ops ops-refresh; do on_job "$job" "$(member deploy)" roles/run.developer; done
-for account in api worker ops; do on_account "$account" "$(member deploy)" roles/iam.serviceAccountUser; done
+for job in ops ops-refresh backup restore-test; do on_job "$job" "$(member deploy)" roles/run.developer; done
+for account in api worker ops backup; do on_account "$account" "$(member deploy)" roles/iam.serviceAccountUser; done
 
 if [[ $ENV_NAME == stg ]]; then
   require CTO_STAGING_MEMBER

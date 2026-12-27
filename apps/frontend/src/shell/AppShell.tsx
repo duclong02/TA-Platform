@@ -15,6 +15,7 @@ import { ErrorState, Loading, ServiceUnavailableBanner, useFailureMessage } from
 import {
   ADMIN_LISTS_PATH,
   ADMIN_POSITIONS_PATH,
+  ADMIN_USAGE_PATH,
   ADMIN_USERS_PATH,
   HEALTH_PATH,
   HOME_PATH,
@@ -40,7 +41,8 @@ type NavItem = {
     | 'health'
     | 'users'
     | 'positions'
-    | 'lists';
+    | 'lists'
+    | 'usage';
   adminOnly?: boolean;
 };
 
@@ -53,6 +55,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { href: ADMIN_USERS_PATH, key: 'users', adminOnly: true },
   { href: ADMIN_POSITIONS_PATH, key: 'positions', adminOnly: true },
   { href: ADMIN_LISTS_PATH, key: 'lists', adminOnly: true },
+  { href: ADMIN_USAGE_PATH, key: 'usage', adminOnly: true },
   { href: HEALTH_PATH, key: 'health' },
 ];
 

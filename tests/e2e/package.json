@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:jobs": "mkdir -p ../../test-results/junit && node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../../test-results/junit/jobs-int.xml \"integration/**/*.test.ts\"",
     "stack:up": "node src/stack/up.ts",
     "e2e": "node src/cli/e2e.ts"
   },

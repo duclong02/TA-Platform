@@ -13,7 +13,8 @@
     "lists": "Danh mục trạng thái và kênh",
     "upload": "Tải CV lên",
     "review": "Chờ duyệt",
-    "failed": "CV lỗi"
+    "failed": "CV lỗi",
+    "usage": "Mức sử dụng"
   },
   "header": {
     "signOut": "Đăng xuất",
@@ -454,5 +455,26 @@
       "APPROVED": "Bản nháp này đã được duyệt.",
       "RESOLVED_MANUALLY": "Mục này đã được nhập tay."
     }
+  },
+  "talentDelete": {
+    "open": "Xóa vĩnh viễn",
+    "title": "Xóa vĩnh viễn {name}?",
+    "warning": "Toàn bộ hồ sơ {talentLower} này sẽ bị xóa: thông tin liên hệ, nội dung hồ sơ, sự đồng ý, các lần ứng tuyển, tệp CV và giá trị cũ, mới trong lịch sử chỉnh sửa. Không thể hoàn tác.",
+    "typeToConfirm": "Để xác nhận, hãy gõ:",
+    "phrase": "xóa",
+    "cancel": "Hủy",
+    "confirm": "Xóa vĩnh viễn",
+    "deleting": "Đang xóa…"
+  },
+  "usage": {
+    "title": "Mức sử dụng",
+    "intro": "Dung lượng đang dùng so với giới hạn miễn phí.",
+    "database": "Cơ sở dữ liệu",
+    "storage": "Lưu trữ tệp",
+    "storageNote": "Bao gồm cả các bản sao lưu cơ sở dữ liệu.",
+    "ofLimit": "{used} trên {limit} ({percent})",
+    "warning": "Cảnh báo: đã dùng từ 80% giới hạn miễn phí trở lên.",
+    "lastBackup": "Lần sao lưu gần nhất:",
+    "noBackup": "Chưa có bản sao lưu nào."
   }
 }

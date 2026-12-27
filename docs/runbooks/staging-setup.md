@@ -131,13 +131,15 @@ commit it ran on (`git rev-parse origin/main`).
 ```bash
 IMAGE_TAG=<that commit's full SHA> infra/gcp/70-run.sh
 infra/gcp/80-iam.sh
-infra/gcp/85-scheduler.sh   # maintenance runs; ops, backup, restore test are paused until built
+infra/gcp/85-scheduler.sh   # maintenance runs; ops, backup, restore test are paused until proven
 infra/gcp/90-budget.sh      # as billing administrator
+infra/gcp/95-observability.sh  # metrics, alert policies, dashboard (needs the channels of 90)
 infra/cloudflare/worker.sh  # first deploy of tahub-stg and its proxy secret
 ```
 
-The `tahub-ops*`, `tahub-backup` and `tahub-restore-test` jobs exist so that rights can be granted;
-running one fails until T-070 and T-053 add their code.
+The schedules of the `tahub-ops`, `tahub-backup` and `tahub-restore-test` jobs stay paused until
+the jobs were proven on staging: ops under "Ops jobs" below, backup and restore test in
+`database-backup.md`.
 
 ## 8. Turn on automatic deploys (USER for the token)
 
@@ -148,8 +150,8 @@ running one fails until T-070 and T-053 add their code.
    gh variable set STAGING_DEPLOY_ENABLED --body true
    gh workflow run main.yml --ref main && sleep 5 && gh run watch
    ```
-   This run migrates, deploys both services, smokes the new revision, shifts traffic, deploys the
-   Worker and runs the E2E `@smoke` tests.
+   This run migrates, deploys both services, smokes the new revision, shifts traffic, moves the
+   four jobs to the same image, deploys the Worker and runs the E2E `@smoke` tests.
 
 ## 9. Verify (T-010)
 
@@ -196,8 +198,8 @@ what it read, without values or addresses; `--from-file <file>` checks such a re
 |---|---|
 | Before running a probe job after later deploys (`main.yml` updates only the two services and the ops jobs) | run `70-run.sh` without `IMAGE_TAG`: every job gets the image the api runs now |
 | T-068: Neon **project-scoped** key (Settings, API keys, Project-scoped, `tahub-stg`) | `put neon_project_api_key`, run `50-secrets.sh` |
-| T-070: Cloudflare token **Account Analytics: Read** | `put cf_analytics_token`, run `50-secrets.sh`; add `ops-hourly` to `ENABLED_SCHEDULES`, run `70-run.sh` and `85-scheduler.sh` |
-| T-053: backup and restore test built | add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES`, run `85-scheduler.sh` |
+| T-070: the ops jobs are built | prove them as under "Ops jobs" below |
+| T-053: backup and restore test built | prove both jobs on staging first (`database-backup.md`), then add `backup-daily restore-test-monthly` to `ENABLED_SCHEDULES` and run `85-scheduler.sh` |
 
 ### Rotating the proxy secret (ADR-0008: the api accepts both values before the Worker changes)
 
@@ -216,3 +218,95 @@ pnpm --filter @tahub/frontend exec wrangler secret put PROXY_AUTH_SECRET --name 
 mv $S/proxy_next $S/proxy_current
 infra/gcp/50-secrets.sh && new_api_revision
 ```
+
+## Ops jobs (T-070)
+
+`tahub-ops` runs hourly (usage and outage alerts); the api starts `tahub-ops-refresh` after a user
+change. Both keep the notification channels `tahub-admin-01` to `10` on the active Admins: **from
+the first run on, the addresses given to `90-budget.sh` are replaced by the Admins in the database.**
+
+1. After T-068: `put neon_project_api_key` (Neon **project-scoped** key). Create the Cloudflare
+   token **Account Analytics: Read** and `put cf_analytics_token`. It is required on staging and
+   production: without it `tahub-ops` refuses to start (the log line names `secret
+   cloudflareApiToken`), and the `ops-failed` policy below mails it. Run
+   `infra/gcp/50-secrets.sh`, then `infra/gcp/70-run.sh`.
+2. Run both jobs by hand, then the boundary probe (TC-150):
+
+   ```bash
+   gcloud run jobs execute tahub-ops-refresh-stg --project $P --region $R --wait
+   gcloud run jobs execute tahub-ops-stg --project $P --region $R --wait
+   gcloud run jobs execute tahub-probe-ops-stg --project $P --region $R --wait
+   ```
+
+   The bucket `tahub-stg-ops` then holds `ops/neon-usage.json` and `ops/alert-recipients.json`.
+   Compare the two figures of the first with the Neon console (T-068).
+3. Add `ops-hourly` to `ENABLED_SCHEDULES`, run `infra/gcp/70-run.sh` (the api now starts the
+   refresh job) and `infra/gcp/85-scheduler.sh`.
+
+The outage mail counts the log lines `db_quota_suspended` and `db_unavailable` through log-based
+metrics of the same names, made by `95-observability.sh` (below); without them no outage mail is
+sent. The hourly job writes the same lines, and still succeeds, when it cannot read the database.
+
+## Metrics, alerts and dashboard (T-054)
+
+`infra/gcp/95-observability.sh` makes, from the files in `infra/gcp/monitoring/`, the log-based
+metrics, eight alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
+`90-budget.sh`, and again after any change to those files. Production: the same with
+`--env-file infra/env/prod.env`.
+
+| Policy | Mails every active Admin when |
+|---|---|
+| `tahub-<env>-parse-p95` | 95% of parses take more than 60 s from upload to result, over 1 h |
+| `tahub-<env>-parse-failed-rate` | more than 20% of the parses of 24 h end `FAILED` (stuck items included) |
+| `tahub-<env>-backup` | a backup fails or is skipped, its cleanup fails, a restore test fails, or either job crashes |
+| `tahub-<env>-http-5xx` | more than 1% of the requests of 1 h end 5xx, not counting 503 |
+| `tahub-<env>-ops-failed` | a `tahub-ops` or `tahub-ops-refresh` execution fails |
+| `tahub-<env>-ops-silent` | `tahub-ops` has not succeeded for 3 h |
+| `tahub-<env>-neon-usage-stale` | a backup finds no Neon reading of the last 3 h |
+| `tahub-<env>-storage-drift` | the CV bucket and the records differ by over 1 MiB and 0.5% on two days in a row |
+
+The Workers request limit is checked by `tahub-ops`, and the US$5 budget is made by `90-budget.sh`.
+A database outage has no policy: `tahub-ops` mails it once, after the database was unreachable in
+3 different minutes within 10, or at once when Neon reports the quota.
+
+Things to know:
+
+- The metrics count log lines of level `info` and above: leave `LOG_LEVEL` unset (or `info`).
+- A metric counts only what is logged after it exists.
+- Removing a label or changing the value type of a metric is refused: delete the metric
+  (`gcloud logging metrics delete <name>`), then re-run the script.
+
+Check (read-only; it prints the Admins' addresses, so do not keep the output):
+
+```bash
+infra/gcp/96-observability-check.sh
+```
+
+The enabled addresses must equal the active Admins (the first 10), eight `tahub-` policies are
+listed, and the last line says that no policy sends an outage metric to an Admin channel (TC-136).
+The slots are found by their display names `tahub-admin-01` to `10`, as `tahub-ops` finds them.
+
+Prove on staging:
+
+1. Force a backup failure with a bucket that does not exist. Each active Admin gets the
+   `tahub-stg-backup` mail within a few minutes:
+
+   ```bash
+   gcloud run jobs execute tahub-backup-stg --project $P --region $R --wait \
+     --update-env-vars BACKUP_BUCKET=tahub-stg-no-such-bucket
+   ```
+
+2. Deactivate a test Admin, wait for the refresh job, run the check again: their slot is disabled or
+   holds another Admin's address.
+3. After a day of use, open the dashboard `tahub-stg`: parse, request and backup charts have data.
+4. Make one ops run fail. Staging refuses a base-URL override, so the job stops at start and the
+   key goes nowhere; each active Admin gets the `tahub-stg-ops-failed` mail:
+
+   ```bash
+   gcloud run jobs execute tahub-ops-stg --project $P --region $R --wait \
+     --update-env-vars NEON_API_BASE_URL=https://refused.invalid
+   ```
+
+5. With `ops-hourly` enabled and at least one good run behind it, pause it for 4 h
+   (`gcloud scheduler jobs pause ops-hourly-stg --project $P --location $R`): the
+   `tahub-stg-ops-silent` mail arrives. Resume it.

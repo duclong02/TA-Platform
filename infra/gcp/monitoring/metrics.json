@@ -1,0 +1,120 @@
+[
+  {
+    "name": "parse_outcome",
+    "description": "Parse deliveries by outcome and first failure reason, stuck items included",
+    "runtimes": ["service"],
+    "msg": ["parse_job"],
+    "labels": { "outcome": "outcome", "reason": "reason" }
+  },
+  {
+    "name": "parse_duration_ms",
+    "description": "Time from upload completion to PARSED or FAILED (NFR-006)",
+    "runtimes": ["service"],
+    "msg": ["parse_job"],
+    "where": [{ "field": "outcome", "in": ["parsed", "failed"] }],
+    "value": "sinceUploadMs",
+    "unit": "ms",
+    "bounds": [
+      0, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 60000, 70000, 80000, 100000,
+      120000, 180000, 300000, 600000
+    ]
+  },
+  {
+    "name": "parse_pages_read",
+    "description": "Pages read per finished parse",
+    "runtimes": ["service"],
+    "msg": ["parse_job"],
+    "where": [{ "field": "outcome", "in": ["parsed", "failed"] }],
+    "value": "pagesRead",
+    "unit": "1",
+    "bounds": [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20]
+  },
+  {
+    "name": "parse_retries",
+    "description": "Parse deliveries that were a redelivery by the queue",
+    "runtimes": ["service"],
+    "msg": ["parse_job"],
+    "where": [{ "field": "attempt", "gt": 1 }]
+  },
+  {
+    "name": "photo_combine",
+    "description": "Photo combines by outcome code",
+    "runtimes": ["service"],
+    "msg": ["photo_combine"],
+    "labels": { "outcome": "outcome" }
+  },
+  {
+    "name": "photo_combine_duration_ms",
+    "description": "Duration of a photo combine",
+    "runtimes": ["service"],
+    "msg": ["photo_combine"],
+    "value": "durationMs",
+    "unit": "ms",
+    "bounds": [0, 500, 1000, 2000, 5000, 10000, 15000, 20000, 25000, 30000]
+  },
+  {
+    "name": "email_send_failed",
+    "description": "Emails the provider did not accept",
+    "runtimes": ["service", "job"],
+    "msg": ["email_send_failed"],
+    "labels": { "kind": "kind", "reason": "reason" }
+  },
+  {
+    "name": "http_requests",
+    "description": "Requests by HTTP status, for the 5xx rate",
+    "runtimes": ["service"],
+    "msg": ["request"],
+    "labels": { "status": "status" }
+  },
+  {
+    "name": "backup_run",
+    "description": "Recorded backup runs by kind and result",
+    "runtimes": ["job"],
+    "msg": ["backup_run"],
+    "labels": { "kind": "kind", "result": "result" }
+  },
+  {
+    "name": "backup_problem",
+    "description": "A backup that failed, was skipped for the Neon quota or left its cleanup undone",
+    "runtimes": ["job"],
+    "msg": ["backup_failed", "backup_skipped_quota", "backup_cleanup_failed"]
+  },
+  {
+    "name": "restore_test",
+    "description": "Monthly restore tests by result",
+    "runtimes": ["job"],
+    "msg": ["restore_test"],
+    "labels": { "result": "result" }
+  },
+  {
+    "name": "neon_usage_stale",
+    "description": "Backup runs that found the Neon reading of tahub-ops older than 3 h or missing",
+    "runtimes": ["job"],
+    "msg": ["neon_usage_stale", "neon_usage_missing"]
+  },
+  {
+    "name": "storage_drift",
+    "description": "CV bucket and records differed by over 1 MiB and 0.5% today and on the day before",
+    "runtimes": ["service"],
+    "msg": ["storage_drift_persisting"]
+  },
+  {
+    "name": "db_quota_suspended",
+    "description": "Requests refused, or ops runs without data, because Neon is suspended or full. Read by tahub-ops, never alerted (TC-136)",
+    "runtimes": ["service", "job"],
+    "msg": ["db_quota_suspended"]
+  },
+  {
+    "name": "db_unavailable",
+    "description": "Requests refused, or ops runs without data, because the database is unreachable. Read by tahub-ops, never alerted (TC-136)",
+    "runtimes": ["service", "job"],
+    "msg": ["db_unavailable"]
+  },
+  {
+    "name": "sign_in_link_rate_limited",
+    "description": "Sign-in link requests dropped by the rate limit",
+    "runtimes": ["service"],
+    "msg": ["sign_in_link_requested"],
+    "where": [{ "field": "outcome", "in": ["rate_limited"] }]
+  }
+]

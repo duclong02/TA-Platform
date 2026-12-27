@@ -77,12 +77,11 @@ caches the image but does not push or deploy.
 | Variable | Example | Used by | Effect when missing |
 |---|---|---|---|
 | `GCP_WIF_PROVIDER` | `projects/<number>/locations/global/workloadIdentityPools/github/providers/github` | main.yml | image not pushed, no deploy |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | `tahub-deploy@<project>.iam.gserviceaccount.com` | main.yml | |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | `tahub-deploy-stg@<project>.iam.gserviceaccount.com` | main.yml | |
 | `GCP_PROJECT_ID` | `<project id>` | main.yml | |
 | `GCP_REGION` | `asia-southeast1` | main.yml | defaults to `asia-southeast1` |
 | `GCP_AR_REPOSITORY` | `tahub` | main.yml | defaults to `tahub` |
 | `STAGING_DEPLOY_ENABLED` | `true` | main.yml | `deploy-staging` job skipped |
-| `STAGING_RUN_JOBS` | `tahub-ops-stg tahub-ops-refresh-stg` | main.yml | no Cloud Run job image update |
 | `STAGING_PROXY_AUTH_SECRET` | Secret Manager secret holding the current `X-Proxy-Auth` value | main.yml smoke | smoke fails (deploy enabled only) |
 | `STAGING_BASE_URL` | `https://tahub-stg.<account>.workers.dev` | main.yml E2E | |
 | `CLOUDFLARE_ACCOUNT_ID` | `<account id>` | main.yml Worker deploy | |

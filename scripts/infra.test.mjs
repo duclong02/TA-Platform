@@ -38,6 +38,8 @@ const SCRIPTS = [
   'gcp/80-iam.sh',
   'gcp/85-scheduler.sh',
   'gcp/90-budget.sh',
+  'gcp/95-observability.sh',
+  'gcp/96-observability-check.sh',
   'neon/setup.sh',
   'r2/setup.sh',
   'cloudflare/worker.sh',
@@ -124,6 +126,24 @@ describe('static checks', () => {
     assert.match(text, /^GITHUB_REPO=duclong02\/TA-Platform$/m);
     const ignored = spawnSync('git', ['check-ignore', '-q', 'infra/env/stg.env'], { cwd: root });
     assert.equal(ignored.status, 0, 'infra/env/stg.env must be gitignored');
+  });
+
+  it('R1-08: the restore runbook re-applies every migration that grants rights or sets role defaults', () => {
+    const runbook = readFileSync(join(root, 'docs', 'runbooks', 'database-backup.md'), 'utf8');
+    const listed = /^\s*for m in ([\w ]+); do$/m.exec(runbook)?.[1].split(' ');
+    const migrations = join(root, 'apps', 'backend', 'prisma', 'migrations');
+    const needed = readdirSync(migrations)
+      .filter((name) => !name.endsWith('.toml'))
+      .filter((name) =>
+        /\b(GRANT|ALTER ROLE|ALTER DATABASE|ALTER DEFAULT PRIVILEGES)\b/.test(
+          readFileSync(join(migrations, name, 'migration.sql'), 'utf8').replace(/^\s*--.*$/gm, ''),
+        ),
+      )
+      .sort();
+    assert.ok(needed.includes('0011_utc_sessions'));
+    assert.deepEqual(listed, needed);
+    for (const file of ['check-grants.sql', 'check-timezone.sql'])
+      assert.ok(runbook.includes(`-f infra/neon/${file}`), `the restore runs ${file}`);
   });
 });
 
@@ -319,6 +339,59 @@ describe('--dry-run', () => {
     }
   });
 
+  it('gives the ops jobs their settings from one file and no retries (T-070)', () => {
+    for (const job of ['tahub-ops-stg', 'tahub-ops-refresh-stg'])
+      has(
+        line('gcp/70-run.sh', new RegExp(`jobs deploy ${job} `)),
+        '--command node,dist/jobs/ops/main.js',
+        // A retry would be a second database wake-up in the same hour (TC-140).
+        '--max-retries 0',
+        'ops.yaml',
+      );
+    const out = fresh['gcp/70-run.sh'].out;
+    for (const setting of [
+      'APP_ENV=staging',
+      'SECRETS_FILE=/secrets/ops.json',
+      'OPS_BUCKET=tahub-stg-ops',
+    ])
+      assert.ok(out.includes(`env tahub-ops-stg ${setting}`), `missing ${setting}`);
+    for (const key of ['R2_ACCOUNT_ID', 'EMAIL_FROM', 'NEON_PROJECT_ID', 'GCP_PROJECT_ID'])
+      assert.match(out, new RegExp(`env tahub-ops-stg ${key}=.`));
+    assert.doesNotMatch(out, /env tahub-ops-stg (BACKUP_BUCKET|ENABLE_TEST_HOOKS|TEST_NOW)/);
+  });
+
+  it('gives the backup and restore-test jobs their entry, one account and no retries (T-053)', () => {
+    for (const [job, entry, memory] of [
+      ['tahub-backup-stg', 'dist/jobs/backup/main.js', '1Gi'],
+      ['tahub-restore-test-stg', 'dist/jobs/restore-test/main.js', '2Gi'],
+    ]) {
+      const l = line('gcp/70-run.sh', new RegExp(`jobs deploy ${job} `));
+      has(
+        l,
+        `--command node,${entry}`,
+        `--memory ${memory}`,
+        '--max-retries 0',
+        'tahub-backup-stg@',
+        '/secrets/backup.json=tahub-backup-stg:latest',
+        'backup.yaml',
+      );
+    }
+    const env = lines('gcp/70-run.sh', /./, fresh);
+    assert.ok(!env.some((l) => /BACKUP_DATE_OVERRIDE|ENABLE_TEST_HOOKS/.test(l)));
+    for (const setting of [
+      'APP_ENV=staging',
+      'SECRETS_FILE=/secrets/backup.json',
+      'BACKUP_BUCKET=tahub-stg-backups',
+      'OPS_BUCKET=tahub-stg-ops',
+    ])
+      assert.ok(
+        fresh['gcp/70-run.sh'].out.includes(`env tahub-backup-stg ${setting}`),
+        `missing ${setting}`,
+      );
+    assert.match(fresh['gcp/70-run.sh'].out, /env tahub-backup-stg EMAIL_FROM=/);
+    assert.match(fresh['gcp/70-run.sh'].out, /env tahub-backup-stg R2_ACCOUNT_ID=/);
+  });
+
   it('creates one probe job per runtime under that runtime, on staging only', () => {
     for (const r of ['api', 'worker', 'ops', 'backup'])
       has(
@@ -469,6 +542,49 @@ describe('main.yml against the scripts', () => {
     assert.equal(deploy.length, 1);
     has(deploy[0], '--name tahub-stg', '--var "API_ORIGIN:$api_url"');
     assert.ok(!deploy[0].includes('--env'));
+  });
+
+  // Decision #54: every job that runs the backend image moves with the services (probes aside).
+  const imageJobs = () =>
+    lines('gcp/70-run.sh', / run jobs deploy (?!tahub-probe-)/).map((l) => ({
+      name: / jobs deploy (\S+)/.exec(l)[1],
+      account: / --service-account (\S+)/.exec(l)[1],
+    }));
+  const names = () =>
+    imageJobs()
+      .map((j) => j.name)
+      .sort();
+
+  it('updates the four job images together with the services, after the smoke check', () => {
+    assert.deepEqual(names(), [
+      'tahub-backup-stg',
+      'tahub-ops-refresh-stg',
+      'tahub-ops-stg',
+      'tahub-restore-test-stg',
+    ]);
+    const listed = /^ +RUN_JOBS: (tahub-.+)$/m.exec(workflow)?.[1].split(' ');
+    assert.deepEqual(listed?.sort(), names());
+    const shift = workflow.slice(
+      workflow.indexOf('- name: Shift traffic'),
+      workflow.indexOf('- name: Build and deploy the edge Worker'),
+    );
+    has(shift, 'update-traffic', 'gcloud run jobs update "$job" --image "$IMAGE"');
+    assert.equal(workflow.match(/run jobs update/g).length, 1);
+  });
+
+  it('gives the deploy account what updating exactly those jobs needs', () => {
+    const granted = (re) => lines('gcp/80-iam.sh', re);
+    const developer = granted(/run jobs add-iam-policy-binding .*tahub-deploy-stg@/).map((l) => {
+      has(l, '--role roles/run.developer');
+      return / add-iam-policy-binding (\S+)/.exec(l)[1];
+    });
+    assert.deepEqual(developer.sort(), names());
+    // Updating a job also needs actAs on the account it runs as.
+    // https://docs.cloud.google.com/run/docs/reference/iam/roles
+    const actsAs = granted(
+      /service-accounts add-iam-policy-binding .*tahub-deploy-stg@.*serviceAccountUser/,
+    ).map((l) => / add-iam-policy-binding (\S+)/.exec(l)[1]);
+    for (const job of imageJobs()) assert.ok(actsAs.includes(job.account), job.account);
   });
 
   it('reads only variables and secrets that github/settings.sh sets', () => {
@@ -876,7 +992,282 @@ const GCLOUD_COMMANDS = [
   'scheduler jobs pause',
   'billing budgets create',
   'billing budgets update',
+  'logging metrics create',
+  'logging metrics update',
+  'monitoring policies create',
+  'monitoring policies update',
+  'monitoring dashboards create',
+  'monitoring dashboards update',
 ];
+
+describe('T-054 metrics, alert policies and dashboard', () => {
+  const monitoring = join(infra, 'gcp', 'monitoring');
+  const definitions = (file) => JSON.parse(readFileSync(join(monitoring, file), 'utf8'));
+  const metricNames = definitions('metrics.json').map((m) => m.name);
+  const OUTAGE = ['db_quota_suspended', 'db_unavailable'];
+  const slots = Array.from(
+    { length: 10 },
+    (_, i) => `tahub-admin-${String(i + 1).padStart(2, '0')}`,
+  );
+  const channels = JSON.stringify({
+    notificationChannels: slots.map((s, i) => ({
+      displayName: s,
+      name: `projects/p/notificationChannels/${s}`,
+      enabled: i < 2,
+      labels: { email_address: i < 2 ? `admin${i + 1}@example.test` : 'unused@example.invalid' },
+    })),
+  });
+
+  // gcloud: no metric exists; the listings are what `policies` and `dashboards` say.
+  function observe(script, { policies = '[]', dashboards = '[]', create = 'exit 0' } = {}) {
+    const w = world();
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    writeFileSync(join(dir, 'policies.listing'), policies);
+    writeFileSync(join(dir, 'dashboards.listing'), dashboards);
+    writeFileSync(join(dir, 'channels.listing'), channels);
+    const rec = recorder(dir, {
+      gcloud: `
+case "$*" in
+  *print-access-token*) echo canary-access-token ;;
+  *" describe "*) exit 1 ;;
+  "monitoring policies list"*) cat '${dir}/policies.listing' ;;
+  "monitoring dashboards list"*) cat '${dir}/dashboards.listing' ;;
+  "monitoring policies create"*) ${create} ;;
+esac
+exit 0`,
+      curl: `cat '${dir}/channels.listing'`,
+    });
+    const r = runScript(script, {
+      args: ['--env-file', w.env],
+      env: { RETRY_SECONDS: '0' },
+      path: rec.path,
+    });
+    const files = (prefix) =>
+      readdirSync(dir)
+        .filter((f) => f.startsWith('file.') && f.split('.').slice(2).join('.').startsWith(prefix))
+        .sort((a, b) => Number(a.split('.')[1]) - Number(b.split('.')[1]))
+        .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
+    return { r, rec, files };
+  }
+  const calls = (rec, re) =>
+    rec
+      .argv()
+      .split('\n')
+      .filter((l) => re.test(l));
+
+  it('makes every log-based metric, or updates it on a re-run', () => {
+    for (const name of metricNames) {
+      has(line('gcp/95-observability.sh', new RegExp(`logging metrics create ${name} `)), name);
+      has(
+        line('gcp/95-observability.sh', new RegExp(`logging metrics update ${name} `), again),
+        name,
+      );
+    }
+  });
+
+  it('the outage metrics count the lines of the two services and of the jobs', () => {
+    for (const name of OUTAGE)
+      has(
+        fresh['gcp/95-observability.sh'].out,
+        `# metric ${name}: ((resource.type="cloud_run_revision" AND ` +
+          `resource.labels.service_name=~"^tahub-(api|worker)-stg$") OR (resource.type="cloud_run_job" AND ` +
+          `resource.labels.job_name=~"^tahub-(ops|ops-refresh|backup|restore-test)-stg$")) AND jsonPayload.msg="${name}"\n`,
+      );
+  });
+
+  it('TC-136 no alert definition uses an outage metric', () => {
+    const text = readFileSync(join(monitoring, 'alert-policies.json'), 'utf8');
+    for (const name of OUTAGE) assert.ok(!text.includes(name), name);
+  });
+
+  it('TC-136 the offline check names a policy that joins an Admin channel to an outage metric', () => {
+    const policy = (displayName, filter, notificationChannels) => ({
+      displayName,
+      notificationChannels,
+      conditions: [{ conditionThreshold: { filter } }],
+    });
+    const bad = 'metric.type="logging.googleapis.com/user/db_unavailable"';
+    const input = JSON.stringify([
+      policy('joins-both', bad, ['projects/p/notificationChannels/tahub-admin-03']),
+      policy('other-channel', bad, ['projects/p/notificationChannels/someone-else']),
+      policy('other-metric', 'metric.type="x"', ['projects/p/notificationChannels/tahub-admin-03']),
+    ]);
+    const out = execFileSync(
+      'jq',
+      [
+        '-r',
+        '--argjson',
+        'admin',
+        '["projects/p/notificationChannels/tahub-admin-03"]',
+        '-f',
+        join(monitoring, 'outage-check.jq'),
+      ],
+      { input, encoding: 'utf8' },
+    );
+    assert.equal(out, 'joins-both\n');
+  });
+
+  const POLICIES = [
+    'parse-p95',
+    'parse-failed-rate',
+    'backup',
+    'http-5xx',
+    'ops-failed',
+    'ops-silent',
+    'neon-usage-stale',
+    'storage-drift',
+  ];
+
+  it('creates the alert policies with the plan thresholds and all ten Admin slots', () => {
+    const { r, rec, files } = observe('gcp/95-observability.sh');
+    assert.equal(r.code, 0, r.all);
+    assert.ok(!rec.argv().includes('canary-access-token') && !r.all.includes('canary'));
+    const policies = files('policy');
+    assert.deepEqual(
+      policies.map((p) => p.displayName),
+      POLICIES.map((n) => `tahub-stg-${n}`),
+    );
+    for (const p of policies) {
+      assert.deepEqual(
+        p.notificationChannels,
+        slots.map((s) => `projects/p/notificationChannels/${s}`),
+      );
+      assert.equal(p.enabled, true);
+      assert.equal(p.combiner, 'OR');
+      assert.ok(!JSON.stringify(p).includes('__ENV__'));
+    }
+    const [p95, failed, backup, errors] = policies.map((p) =>
+      p.conditions.map((c) => c.conditionThreshold),
+    );
+    const [opsFailed, opsSilent, usageStale, drift] = policies.slice(4).map((p) => p.conditions);
+    // R1-01: a failed tahub-ops or tahub-ops-refresh execution, and no success for 3 hours.
+    has(
+      opsFailed[0].conditionThreshold.filter,
+      'run.googleapis.com/job/completed_execution_count',
+      'metric.labels.result="failed"',
+      'full_match("tahub-(ops|ops-refresh)-stg")',
+    );
+    const [absent, zero] = opsSilent;
+    assert.equal(absent.conditionAbsent.duration, '10800s');
+    for (const filter of [absent.conditionAbsent.filter, zero.conditionThreshold.filter])
+      has(filter, 'metric.labels.result="succeeded"', 'resource.labels.job_name="tahub-ops-stg"');
+    assert.equal(zero.conditionThreshold.comparison, 'COMPARISON_LT');
+    assert.equal(zero.conditionThreshold.aggregations[0].alignmentPeriod, '10800s');
+    has(usageStale[0].conditionThreshold.filter, 'logging.googleapis.com/user/neon_usage_stale');
+    // R1-05: the line itself is only written from the second day of a drift.
+    has(drift[0].conditionThreshold.filter, 'logging.googleapis.com/user/storage_drift');
+    assert.equal(p95[0].thresholdValue, 60000);
+    assert.equal(p95[0].aggregations[0].alignmentPeriod, '3600s');
+    assert.equal(p95[0].aggregations[0].crossSeriesReducer, 'REDUCE_PERCENTILE_95');
+    assert.equal(failed[0].thresholdValue, 0.2);
+    assert.equal(failed[0].aggregations[0].alignmentPeriod, '86400s');
+    has(failed[0].filter, 'parse_outcome', 'metric.labels.outcome="failed"');
+    has(failed[0].denominatorFilter, 'one_of("parsed","failed")');
+    assert.equal(backup.length, 3, 'problem line, failed restore test, crashed job');
+    has(
+      backup[2].filter,
+      'run.googleapis.com/job/completed_execution_count',
+      'backup|restore-test)-stg',
+    );
+    assert.equal(errors[0].thresholdValue, 0.01);
+    // 503 is the database outage (and BUSY): tahub-ops mails that once, no policy does (TC-136).
+    has(
+      errors[0].filter,
+      'metric.labels.status=monitoring.regex.full_match("5(0[0-24-9]|[1-9][0-9])")',
+    );
+
+    assert.equal(calls(rec, /logging metrics create /).length, metricNames.length);
+    const [duration] = files('metric-parse_duration_ms');
+    assert.equal(duration.metricDescriptor.valueType, 'DISTRIBUTION');
+    assert.equal(duration.valueExtractor, 'EXTRACT(jsonPayload.sinceUploadMs)');
+    assert.ok(duration.bucketOptions.explicitBuckets.bounds.includes(60000));
+    const [outcome] = files('metric-parse_outcome');
+    assert.deepEqual(outcome.labelExtractors, {
+      outcome: 'EXTRACT(jsonPayload.outcome)',
+      reason: 'EXTRACT(jsonPayload.reason)',
+    });
+    const [mail] = files('metric-email_send_failed');
+    has(mail.filter, 'resource.type="cloud_run_revision"', 'resource.type="cloud_run_job"');
+    assert.equal(calls(rec, /monitoring dashboards create /).length, 1);
+    assert.equal(files('dashboard')[0].displayName, 'tahub-stg');
+  });
+
+  it('a re-run updates the policies and the dashboard it finds', () => {
+    const names = POLICIES;
+    const { r, rec, files } = observe('gcp/95-observability.sh', {
+      policies: JSON.stringify(
+        names.map((n) => ({
+          displayName: `tahub-stg-${n}`,
+          name: `projects/p/alertPolicies/${n}`,
+        })),
+      ),
+      dashboards: JSON.stringify([
+        { displayName: 'tahub-stg', name: 'projects/1/dashboards/d', etag: 'synthetic-etag' },
+      ]),
+    });
+    assert.equal(r.code, 0, r.all);
+    assert.equal(calls(rec, /monitoring (policies|dashboards) create /).length, 0);
+    for (const n of names)
+      assert.equal(
+        calls(rec, new RegExp(`policies update projects/p/alertPolicies/${n} `)).length,
+        1,
+      );
+    assert.equal(calls(rec, /dashboards update projects\/1\/dashboards\/d /).length, 1);
+    assert.equal(files('dashboard')[0].etag, 'synthetic-etag');
+  });
+
+  it('waits for a new metric to become visible to Monitoring, and only for that', () => {
+    const once = (message) => `
+      [[ -e ${join(tmp, 'seen')} ]] && exit 0
+      : >${join(tmp, 'seen')}; echo '${message}' >&2; exit 1`;
+    rmSync(join(tmp, 'seen'), { force: true });
+    const late = observe('gcp/95-observability.sh', {
+      create: once('NOT_FOUND: Cannot find metric(s) that match type'),
+    });
+    assert.equal(late.r.code, 0, late.r.all);
+    assert.equal(calls(late.rec, /policies create /).length, POLICIES.length + 1);
+    rmSync(join(tmp, 'seen'), { force: true });
+    const denied = observe('gcp/95-observability.sh', { create: once('PERMISSION_DENIED') });
+    assert.notEqual(denied.r.code, 0);
+    assert.equal(calls(denied.rec, /policies create /).length, 1);
+    rmSync(join(tmp, 'seen'), { force: true });
+  });
+
+  it('stops before the policies when the channel slots are missing', () => {
+    const w = world();
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    const rec = recorder(dir, {
+      gcloud: `[[ "$*" == *" describe "* ]] && exit 1; exit 0`,
+      curl: `echo '{}'`,
+    });
+    const r = runScript('gcp/95-observability.sh', { args: ['--env-file', w.env], path: rec.path });
+    assert.notEqual(r.code, 0);
+    has(r.err, '90-budget.sh');
+    assert.equal(calls(rec, /monitoring policies (create|update) /).length, 0);
+  });
+
+  it('96-observability-check: the enabled Admin addresses, and TC-136 on the live policies', () => {
+    const ok = observe('gcp/96-observability-check.sh', {
+      policies: JSON.stringify([{ displayName: 'tahub-stg-backup', notificationChannels: [] }]),
+    });
+    assert.equal(ok.r.code, 0, ok.r.all);
+    has(ok.r.out, 'admin1@example.test\nadmin2@example.test\n', 'tahub-stg-backup');
+    assert.ok(!ok.r.out.includes('unused@example.invalid'));
+    assert.equal(calls(ok.rec, / (create|update) /).length, 0, 'the check changes nothing');
+
+    const bad = observe('gcp/96-observability-check.sh', {
+      policies: JSON.stringify([
+        {
+          displayName: 'made-by-hand',
+          notificationChannels: ['projects/p/notificationChannels/tahub-admin-01'],
+          conditions: [{ conditionMatchedLog: { filter: 'jsonPayload.msg="db_quota_suspended"' } }],
+        },
+      ]),
+    });
+    assert.notEqual(bad.r.code, 0);
+    has(bad.r.err, 'TC-136', 'made-by-hand');
+  });
+});
 
 describe('gcloud commands', () => {
   const printed = SCRIPTS.flatMap((s) => [

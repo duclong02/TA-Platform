@@ -2,6 +2,7 @@
 // ENABLE_TEST_HOOKS.
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
+import { UsageSizesModule } from '../usage/usage-sizes.module.js';
 import { MaintenanceController, TestMaintenanceController } from './maintenance.controller.js';
 import { MaintenanceService } from './maintenance.service.js';
 
@@ -14,6 +15,11 @@ export class MaintenanceModule {
         : config.enableTestHooks
           ? [TestMaintenanceController]
           : [];
-    return { module: MaintenanceModule, controllers, providers: [MaintenanceService] };
+    return {
+      module: MaintenanceModule,
+      imports: [UsageSizesModule],
+      controllers,
+      providers: [MaintenanceService],
+    };
   }
 }

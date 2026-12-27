@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
 import { sqlStateRunner } from '../probes/cli.js';
+import { opsDatabaseChecks } from '../probes/ops-boundary.js';
 import { databaseChecks } from '../probes/worker-boundary.js';
 
 const url = process.env.INT_DATABASE_URL as string;
@@ -78,10 +79,9 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
   it('tahub_app has exactly DML on every business table and nothing on the migration table', async () => {
     expect(tables.length).toBeGreaterThan(20);
     for (const t of tables) {
-      expect([t, await privileges('tahub_app', t)]).toEqual([
-        t,
-        ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
-      ]);
+      // backup_runs is the jobs' record (migration 0012): the api reads it, nothing more.
+      const expected = t === 'backup_runs' ? ['SELECT'] : ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+      expect([t, await privileges('tahub_app', t)]).toEqual([t, expected]);
     }
     expect(await privileges('tahub_app', '_prisma_migrations')).toEqual([]);
   });
@@ -135,6 +135,22 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
     expect((await client.query(`SELECT count(*)::int AS n FROM talents`)).rows[0].n).toBe(0);
   });
 
+  it('passes the database part of the ops probe as tahub_ops_ro, and fails it as tahub_app (TC-150 e)', async () => {
+    const probeAs = async (role: string) => {
+      const c = new pg.Client({ connectionString: url, options: `-c role=${role}` });
+      await c.connect();
+      try {
+        return await opsDatabaseChecks({ sqlState: sqlStateRunner(c) });
+      } finally {
+        await c.end();
+      }
+    };
+    expect((await probeAs('tahub_ops_ro')).filter((r) => !r.pass)).toEqual([]);
+    expect((await probeAs('tahub_app')).filter((r) => !r.pass).map((r) => r.id)).toEqual(
+      expect.arrayContaining(['e.select-talents', 'e.insert', 'e.delete']),
+    );
+  });
+
   it('tahub_ops_ro reads users and usage_counters only', async () => {
     for (const t of [...tables, '_prisma_migrations']) {
       const expected = t === 'users' || t === 'usage_counters' ? ['SELECT'] : [];
@@ -146,10 +162,20 @@ suite('runtime database roles (migration 0010, TC-148 e, TC-149 f)', () => {
     expect(await as('tahub_ops_ro', 'CREATE TABLE probe_tc150 (x int)')).toBe('42501');
   });
 
-  it('tahub_backup reads everything pg_dump dumps and writes nothing', async () => {
+  it('tahub_backup reads everything pg_dump dumps and only adds rows to backup_runs', async () => {
     for (const t of [...tables, '_prisma_migrations']) {
-      expect([t, await privileges('tahub_backup', t)]).toEqual([t, ['SELECT']]);
+      const expected = t === 'backup_runs' ? ['SELECT', 'INSERT'] : ['SELECT'];
+      expect([t, await privileges('tahub_backup', t)]).toEqual([t, expected]);
     }
+    expect(
+      await as(
+        'tahub_backup',
+        `INSERT INTO backup_runs (run_date, kind, result, started_at, duration_ms)
+         VALUES ('2026-12-01', 'dump', 'ok', now(), 1)`,
+      ),
+    ).toBeUndefined();
+    expect(await as('tahub_backup', `UPDATE backup_runs SET result = 'ok'`)).toBe('42501');
+    expect(await as('tahub_backup', 'DELETE FROM backup_runs')).toBe('42501');
     const seq = await client.query(
       `SELECT count(*)::int AS n FROM pg_sequences
         WHERE schemaname = 'public' AND NOT has_sequence_privilege('tahub_backup', 'public.' || quote_ident(sequencename), 'SELECT')`,

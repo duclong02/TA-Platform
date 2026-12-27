@@ -18,6 +18,7 @@ import { ErrorState, QueryStateView, ServiceUnavailableBanner } from '@/states';
 import { useFormCatalogues } from '@/features/pickers/catalogues';
 import { ConsentSection, ConsentWithdrawnBanner } from './ConsentSection';
 import { CvLink } from './CvLink';
+import { DeleteTalent } from './DeleteTalent';
 import { HistoryTab } from './HistoryTab';
 import { TalentForm } from './TalentForm';
 import { buildPatch, toDraft, type Talent, type TalentDraft, type TalentPatch } from './model';
@@ -291,6 +292,7 @@ function TalentProfile({
           </form>
         </div>
       )}
+      <DeleteTalent talent={talent} sleep={sleep} />
     </article>
   );
 }

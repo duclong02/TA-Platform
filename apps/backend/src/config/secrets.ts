@@ -18,6 +18,12 @@ export interface AppSecrets {
   /** R2 API token as S3 credentials (T-033, ADR-0005): CV bucket only. Required when STORAGE_ADAPTER is r2. */
   r2AccessKeyId?: string | undefined;
   r2SecretAccessKey?: string | undefined;
+  /** T-053: read-only R2 token of the ops bucket, in the backup jobs' secret only (ADR-0012). */
+  opsR2AccessKeyId?: string | undefined;
+  opsR2SecretAccessKey?: string | undefined;
+  /** T-070: Neon project-scoped API key and Cloudflare analytics token, in the ops secret only. */
+  neonApiKey?: string | undefined;
+  cloudflareApiToken?: string | undefined;
 }
 
 export const NO_SECRETS: AppSecrets = Object.freeze({ proxyAuthKeys: [], databaseUrl: undefined });
@@ -68,14 +74,26 @@ export function parseSecrets(json: string): AppSecrets {
     fail('resendApiKey', 'must be a string of 16-256 printable characters');
   }
 
-  for (const k of ['r2AccessKeyId', 'r2SecretAccessKey'] as const) {
-    const v = obj[k];
-    if (v !== undefined && (typeof v !== 'string' || !/^[\x21-\x7e]{16,128}$/.test(v))) {
-      fail(k, 'must be a string of 16-128 printable characters');
+  for (const [id, secret] of [
+    ['r2AccessKeyId', 'r2SecretAccessKey'],
+    ['opsR2AccessKeyId', 'opsR2SecretAccessKey'],
+  ] as const) {
+    for (const k of [id, secret]) {
+      const v = obj[k];
+      if (v !== undefined && (typeof v !== 'string' || !/^[\x21-\x7e]{16,128}$/.test(v))) {
+        fail(k, 'must be a string of 16-128 printable characters');
+      }
+    }
+    if ((obj[id] === undefined) !== (obj[secret] === undefined)) {
+      fail(id, `and ${secret} must be given together`);
     }
   }
-  if ((obj.r2AccessKeyId === undefined) !== (obj.r2SecretAccessKey === undefined)) {
-    fail('r2AccessKeyId', 'and r2SecretAccessKey must be given together');
+
+  for (const k of ['neonApiKey', 'cloudflareApiToken']) {
+    const v = obj[k];
+    if (v !== undefined && (typeof v !== 'string' || !/^[\x21-\x7e]{8,256}$/.test(v))) {
+      fail(k, 'must be a string of 8-256 printable characters');
+    }
   }
 
   return Object.freeze({
@@ -84,6 +102,10 @@ export function parseSecrets(json: string): AppSecrets {
     resendApiKey: resend as string | undefined,
     r2AccessKeyId: obj.r2AccessKeyId as string | undefined,
     r2SecretAccessKey: obj.r2SecretAccessKey as string | undefined,
+    opsR2AccessKeyId: obj.opsR2AccessKeyId as string | undefined,
+    opsR2SecretAccessKey: obj.opsR2SecretAccessKey as string | undefined,
+    neonApiKey: obj.neonApiKey as string | undefined,
+    cloudflareApiToken: obj.cloudflareApiToken as string | undefined,
   });
 }
 

@@ -41,6 +41,22 @@ export type ParserImpl = (typeof PARSER_IMPLS)[number];
 const TEST_PARSER_IMPLS: readonly ParserImpl[] = ['hang', 'crash', 'fixed'];
 const PROTECTED_ENVS: readonly AppEnv[] = ['staging', 'production'];
 
+/**
+ * Base URLs that a token, key or signed request is sent to. They exist to point local and CI runs
+ * at stubs; in staging and production they are refused like any test hook (TC-143), so the official
+ * hosts written in the code are the only ones a credential can reach.
+ */
+const ENDPOINT_OVERRIDES = [
+  'RESEND_BASE_URL',
+  'NEON_API_BASE_URL',
+  'MONITORING_API_BASE_URL',
+  'CLOUDFLARE_API_BASE_URL',
+  'METADATA_BASE_URL',
+  'CLOUD_TASKS_BASE_URL',
+  'RUN_API_BASE_URL',
+  'STORAGE_ENDPOINT',
+] as const;
+
 export interface AppConfig {
   appEnv: AppEnv;
   /** ROLE (T-005). Default api. */
@@ -183,6 +199,18 @@ function url(env: Env, key: string, fallback: string | undefined): string | unde
     throw new ConfigError(key, 'must be an http(s) URL');
   return v.replace(/\/+$/, '');
 }
+
+export function refuseEndpointOverrides(env: Env, appEnv: AppEnv): void {
+  if (!PROTECTED_ENVS.includes(appEnv)) return;
+  for (const key of ENDPOINT_OVERRIDES) {
+    if (raw(env, key) !== undefined)
+      throw new ConfigError(key, `must not be set when APP_ENV is ${appEnv}`);
+  }
+}
+
+/** Cloud Tasks sends its OIDC token here, so outside local/CI only the worker on Cloud Run. */
+const CLOUD_RUN_PARSE_JOB_URL =
+  /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.run\.app\/internal\/parse-jobs$/;
 
 function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], fallback: T): T {
   const v = raw(env, key);
@@ -495,6 +523,18 @@ export function loadConfig(env: Env = process.env): AppConfig {
     );
   }
   const queueAdapter = queueAdapterOf(env, isProtected, appEnv, enableTestHooks);
+  refuseEndpointOverrides(env, appEnv);
+  const parseJobUrlSetting = raw(env, 'PARSE_JOB_URL');
+  if (
+    isProtected &&
+    parseJobUrlSetting !== undefined &&
+    !CLOUD_RUN_PARSE_JOB_URL.test(parseJobUrlSetting)
+  ) {
+    throw new ConfigError(
+      'PARSE_JOB_URL',
+      `must be https://<worker>.run.app/internal/parse-jobs when APP_ENV is ${appEnv}`,
+    );
+  }
 
   const frontendOrigin = url(
     env,

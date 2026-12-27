@@ -51,9 +51,12 @@
         ["service:tahub-worker-{env}", "roles/run.developer"],
         ["job:tahub-ops-{env}", "roles/run.developer"],
         ["job:tahub-ops-refresh-{env}", "roles/run.developer"],
+        ["job:tahub-backup-{env}", "roles/run.developer"],
+        ["job:tahub-restore-test-{env}", "roles/run.developer"],
         ["account:tahub-api-{env}", "roles/iam.serviceAccountUser"],
         ["account:tahub-worker-{env}", "roles/iam.serviceAccountUser"],
         ["account:tahub-ops-{env}", "roles/iam.serviceAccountUser"],
+        ["account:tahub-backup-{env}", "roles/iam.serviceAccountUser"],
         ["secret:tahub-smoke-{env}", "roles/secretmanager.secretAccessor"]
       ]
     },
@@ -96,8 +99,13 @@
       {
         "member": "serviceAccount:tahub-deploy-{env}",
         "role": "roles/run.developer",
-        "on": ["job:tahub-ops-{env}", "job:tahub-ops-refresh-{env}"],
-        "decision": "CTO #35: CI must update the image of these two jobs (main.yml)"
+        "on": [
+          "job:tahub-ops-{env}",
+          "job:tahub-ops-refresh-{env}",
+          "job:tahub-backup-{env}",
+          "job:tahub-restore-test-{env}"
+        ],
+        "decision": "CTO #35, #54: CI must update the image of these four jobs (main.yml)"
       }
     ]
   },
@@ -132,7 +140,10 @@
       ],
       "dbUser": "tahub_backup"
     },
-    "tahub-smoke-{env}": { "plain": true }
+    "tahub-smoke-{env}": {
+      "plain": true,
+      "why": "CTO #55: in stg and in prod; the deploy account reads it for the smoke check after a deploy"
+    }
   },
   "services": {
     "tahub-api-{env}": { "runtime": "api" },

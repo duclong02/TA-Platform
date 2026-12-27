@@ -57,10 +57,15 @@ export class ErrorFilter implements ExceptionFilter {
 
     if (err.code === 'SERVICE_UNAVAILABLE') {
       // Metric-style line for the outage alerting (TC-136); reason only, no data.
+      // tahub-ops reads the first two as log-based metrics; BUSY is neither.
       const reason = err.details?.reason;
-      this.logger.warn(reason === 'DATABASE_QUOTA' ? 'db_quota_suspended' : 'service_unavailable', {
-        reason,
-      });
+      const line =
+        reason === 'DATABASE_QUOTA'
+          ? 'db_quota_suspended'
+          : reason === 'DATABASE_UNAVAILABLE'
+            ? 'db_unavailable'
+            : 'service_unavailable';
+      this.logger.warn(line, { reason });
     } else if (err.status >= 500) {
       this.logger.error('unhandled error', { err: exception });
     }
