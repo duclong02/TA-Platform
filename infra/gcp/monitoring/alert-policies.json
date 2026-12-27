@@ -136,5 +136,76 @@
         }
       }
     ]
+  },
+  {
+    "displayName": "tahub-__ENV__-ops-failed",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "tahub-ops or tahub-ops-refresh failed: usage and outage mails or the Admin list may be behind. Read the job log; see docs/runbooks/database-backup.md."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "a tahub-ops or tahub-ops-refresh execution failed",
+        "conditionThreshold": {
+          "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND metric.labels.result=\"failed\" AND resource.labels.job_name=monitoring.regex.full_match(\"tahub-(ops|ops-refresh)-__ENV__\")",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "tahub-__ENV__-ops-silent",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "tahub-ops has not succeeded for 3 hours (it runs hourly): no usage or outage mail is being sent. Check the Scheduler job ops-hourly-__ENV__ and the job log."
+    },
+    "alertStrategy": { "autoClose": "86400s" },
+    "conditions": [
+      {
+        "displayName": "no successful tahub-ops execution reported for 3 h",
+        "conditionAbsent": {
+          "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND metric.labels.result=\"succeeded\" AND resource.labels.job_name=\"tahub-ops-__ENV__\"",
+          "aggregations": [{ "alignmentPeriod": "300s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "duration": "10800s"
+        }
+      },
+      {
+        "displayName": "no successful tahub-ops execution counted in 3 h",
+        "conditionThreshold": {
+          "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND metric.labels.result=\"succeeded\" AND resource.labels.job_name=\"tahub-ops-__ENV__\"",
+          "aggregations": [{ "alignmentPeriod": "10800s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_LT",
+          "thresholdValue": 1,
+          "duration": "0s"
+        }
+      }
+    ]
+  },
+  {
+    "displayName": "tahub-__ENV__-neon-usage-stale",
+    "combiner": "OR",
+    "documentation": {
+      "mimeType": "text/markdown",
+      "content": "The nightly backup found no Neon usage reading of the last 3 hours, so its 90% transfer guard is working from old figures. tahub-ops writes the reading; read its log."
+    },
+    "alertStrategy": { "autoClose": "3600s" },
+    "conditions": [
+      {
+        "displayName": "the backup found a stale or missing Neon reading",
+        "conditionThreshold": {
+          "filter": "metric.type=\"logging.googleapis.com/user/neon_usage_stale\" AND resource.type=\"cloud_run_job\"",
+          "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA" }],
+          "comparison": "COMPARISON_GT",
+          "thresholdValue": 0,
+          "duration": "0s"
+        }
+      }
+    ]
   }
 ]

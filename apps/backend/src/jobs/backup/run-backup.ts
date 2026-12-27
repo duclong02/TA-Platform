@@ -23,6 +23,7 @@ import {
   isDeletionPending,
   monthToDateTransfer,
   parseNeonUsage,
+  USAGE_STALE_MS,
 } from './policy.js';
 
 /** A failure with a code that is safe to log. */
@@ -66,12 +67,31 @@ class BackupRun {
   }
 
   async run(): Promise<number> {
+    await this.checkReading();
     try {
       return await this.decide();
     } catch (e) {
       await this.failed(e);
       return 1;
     }
+  }
+
+  /**
+   * R1-01: tahub-ops writes the Neon reading every hour, so an old or absent one means it is not
+   * doing its work. Said on every night, also one that only copies; it never fails the run. What the
+   * guard computes from such a reading is monthToDateTransfer (ADR-0012 round 2).
+   */
+  private async checkReading(): Promise<void> {
+    let reading: ReturnType<typeof parseNeonUsage>;
+    try {
+      reading = parseNeonUsage(await this.ctx.store.readOps('neon-usage.json'));
+    } catch {
+      reading = undefined;
+    }
+    const age = reading && this.ctx.clock.now().getTime() - reading.readAt.getTime();
+    if (age !== undefined && age <= USAGE_STALE_MS) return;
+    const msg = age === undefined ? 'neon_usage_missing' : 'neon_usage_stale';
+    this.ctx.log.warn(msg, { metric: msg, runDate: this.runDate });
   }
 
   private async decide(): Promise<number> {
@@ -97,10 +117,6 @@ class BackupRun {
     }
 
     const usage = parseNeonUsage(await this.ctx.store.readOps('neon-usage.json'));
-    if (usage === undefined)
-      this.ctx.log.warn('no Neon usage reading, counting own dumps only', {
-        metric: 'neon_usage_missing',
-      });
     const dumps = await this.runs.measuredDumps();
     const expected = dumps[0]?.rawBytes ?? 0;
     const projected = monthToDateTransfer(usage, dumps, this.ctx.clock.now()) + expected;

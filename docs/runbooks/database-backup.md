@@ -118,7 +118,7 @@ failed in the job log only. Suspension is not a rollback case, and no dump is de
 | "backup failed" | A permanent deletion is still in the kept dumps and the run failed; nothing was deleted | Read the job log (`reason`), fix, run the backup job |
 | "... 70% reached" (also 80, 90, 100) | Neon transfer or compute hours, database or file storage at that share of the free limit; one mail per level and period | Upgrade before 100% (Neon), or free space (R2) |
 | "the system is down because of the database" | The API answered 503 for the database; one mail per outage | "Recover from Neon suspension" above, or check the Neon console |
-| "Neon / Cloudflare / Cloud Monitoring cannot be read" | The named check is not running; repeated daily while it lasts | Read the `tahub-ops` job log (`code`): `no_key` = secret missing, `HTTP_401` = key revoked |
+| "Neon / Cloudflare / Cloud Monitoring cannot be read" | The named check is not running; repeated daily while it lasts | Read the `tahub-ops` job log (`code`): `no_key` = Neon secret missing, `HTTP_401` = key revoked. A missing Cloudflare token stops the job at start instead (`ops-failed` below) |
 | "Cloudflare Workers close to the daily limit" | 80,000 of 100,000 requests of the UTC day | Watch the count; the limit resets at 00:00 UTC |
 | "More alert channel slots are needed" | Over 10 active Admins | Add slots in `infra/gcp/90-budget.sh` and re-run it |
 
@@ -133,3 +133,6 @@ Cloud Monitoring sends these (subject names the policy; `infra/gcp/95-observabil
 | `tahub-<env>-parse-p95` | Dashboard `tahub-<env>`: upload-to-result time and queue redeliveries; check the worker's instances and the queue `parse-cv` |
 | `tahub-<env>-parse-failed-rate` | Dashboard: failures by reason; `PARSER_ERROR` points at the worker's log (`parse_job_error`) |
 | `tahub-<env>-http-5xx` | Cloud Logging: `jsonPayload.msg="request" AND jsonPayload.status>=500`, then the `unhandled error` line with the same `requestId` |
+| `tahub-<env>-ops-failed` | Read the log of `tahub-ops` / `tahub-ops-refresh`. A config error names the setting or secret; during a database outage the hourly job fails too |
+| `tahub-<env>-ops-silent` | No usage or outage mail is being sent. Check that `ops-hourly-<env>` is enabled and fires, then the job log; run `tahub-ops-<env>` by hand |
+| `tahub-<env>-neon-usage-stale` | The 90% guard of the backup works from the last reading plus the dumps since. Get `tahub-ops` running (its log: `code`); compare with the Neon console |

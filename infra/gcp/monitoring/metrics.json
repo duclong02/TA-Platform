@@ -87,6 +87,12 @@
     "labels": { "result": "result" }
   },
   {
+    "name": "neon_usage_stale",
+    "description": "Backup runs that found the Neon reading of tahub-ops older than 3 h or missing",
+    "runtimes": ["job"],
+    "msg": ["neon_usage_stale", "neon_usage_missing"]
+  },
+  {
     "name": "db_quota_suspended",
     "description": "Requests refused because Neon is suspended or full. Read by tahub-ops, never alerted (TC-136)",
     "runtimes": ["service"],

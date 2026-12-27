@@ -250,7 +250,7 @@ sent.
 ## Metrics, alerts and dashboard (T-054)
 
 `infra/gcp/95-observability.sh` makes, from the files in `infra/gcp/monitoring/`, the log-based
-metrics, four alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
+metrics, seven alert policies and the dashboard `tahub-<env>`. It is run by a project Owner, after
 `90-budget.sh`, and again after any change to those files. Production: the same with
 `--env-file infra/env/prod.env`.
 
@@ -260,9 +260,13 @@ metrics, four alert policies and the dashboard `tahub-<env>`. It is run by a pro
 | `tahub-<env>-parse-failed-rate` | more than 20% of the parses of 24 h end `FAILED` (stuck items included) |
 | `tahub-<env>-backup` | a backup fails or is skipped, its cleanup fails, a restore test fails, or either job crashes |
 | `tahub-<env>-http-5xx` | more than 1% of the requests of 1 h end 5xx, not counting 503 |
+| `tahub-<env>-ops-failed` | a `tahub-ops` or `tahub-ops-refresh` execution fails |
+| `tahub-<env>-ops-silent` | `tahub-ops` has not succeeded for 3 h |
+| `tahub-<env>-neon-usage-stale` | a backup finds no Neon reading of the last 3 h |
 
 The Workers request limit is checked by `tahub-ops`, and the US$5 budget is made by `90-budget.sh`.
-A database outage has no policy: `tahub-ops` mails it once.
+A database outage has no policy: `tahub-ops` mails it once, after the database was unreachable in
+3 different minutes within 10, or at once when Neon reports the quota.
 
 Things to know:
 
@@ -277,7 +281,7 @@ Check (read-only; it prints the Admins' addresses, so do not keep the output):
 infra/gcp/96-observability-check.sh
 ```
 
-The enabled addresses must equal the active Admins (the first 10), four `tahub-` policies are
+The enabled addresses must equal the active Admins (the first 10), seven `tahub-` policies are
 listed, and the last line says that no policy sends an outage metric to an Admin channel (TC-136).
 The slots are found by their display names `tahub-admin-01` to `10`, as `tahub-ops` finds them.
 
@@ -294,3 +298,14 @@ Prove on staging:
 2. Deactivate a test Admin, wait for the refresh job, run the check again: their slot is disabled or
    holds another Admin's address.
 3. After a day of use, open the dashboard `tahub-stg`: parse, request and backup charts have data.
+4. Make one ops run fail. Staging refuses a base-URL override, so the job stops at start and the
+   key goes nowhere; each active Admin gets the `tahub-stg-ops-failed` mail:
+
+   ```bash
+   gcloud run jobs execute tahub-ops-stg --project $P --region $R --wait \
+     --update-env-vars NEON_API_BASE_URL=https://refused.invalid
+   ```
+
+5. With `ops-hourly` enabled and at least one good run behind it, pause it for 4 h
+   (`gcloud scheduler jobs pause ops-hourly-stg --project $P --location $R`): the
+   `tahub-stg-ops-silent` mail arrives. Resume it.

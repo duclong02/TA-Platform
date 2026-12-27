@@ -1063,14 +1063,24 @@ exit 0`,
     assert.equal(out, 'joins-both\n');
   });
 
-  it('creates the four alert policies with the plan thresholds and all ten Admin slots', () => {
+  const POLICIES = [
+    'parse-p95',
+    'parse-failed-rate',
+    'backup',
+    'http-5xx',
+    'ops-failed',
+    'ops-silent',
+    'neon-usage-stale',
+  ];
+
+  it('creates the alert policies with the plan thresholds and all ten Admin slots', () => {
     const { r, rec, files } = observe('gcp/95-observability.sh');
     assert.equal(r.code, 0, r.all);
     assert.ok(!rec.argv().includes('canary-access-token') && !r.all.includes('canary'));
     const policies = files('policy');
     assert.deepEqual(
       policies.map((p) => p.displayName),
-      ['parse-p95', 'parse-failed-rate', 'backup', 'http-5xx'].map((n) => `tahub-stg-${n}`),
+      POLICIES.map((n) => `tahub-stg-${n}`),
     );
     for (const p of policies) {
       assert.deepEqual(
@@ -1084,6 +1094,21 @@ exit 0`,
     const [p95, failed, backup, errors] = policies.map((p) =>
       p.conditions.map((c) => c.conditionThreshold),
     );
+    const [opsFailed, opsSilent, usageStale] = policies.slice(4).map((p) => p.conditions);
+    // R1-01: a failed tahub-ops or tahub-ops-refresh execution, and no success for 3 hours.
+    has(
+      opsFailed[0].conditionThreshold.filter,
+      'run.googleapis.com/job/completed_execution_count',
+      'metric.labels.result="failed"',
+      'full_match("tahub-(ops|ops-refresh)-stg")',
+    );
+    const [absent, zero] = opsSilent;
+    assert.equal(absent.conditionAbsent.duration, '10800s');
+    for (const filter of [absent.conditionAbsent.filter, zero.conditionThreshold.filter])
+      has(filter, 'metric.labels.result="succeeded"', 'resource.labels.job_name="tahub-ops-stg"');
+    assert.equal(zero.conditionThreshold.comparison, 'COMPARISON_LT');
+    assert.equal(zero.conditionThreshold.aggregations[0].alignmentPeriod, '10800s');
+    has(usageStale[0].conditionThreshold.filter, 'logging.googleapis.com/user/neon_usage_stale');
     assert.equal(p95[0].thresholdValue, 60000);
     assert.equal(p95[0].aggregations[0].alignmentPeriod, '3600s');
     assert.equal(p95[0].aggregations[0].crossSeriesReducer, 'REDUCE_PERCENTILE_95');
@@ -1121,7 +1146,7 @@ exit 0`,
   });
 
   it('a re-run updates the policies and the dashboard it finds', () => {
-    const names = ['parse-p95', 'parse-failed-rate', 'backup', 'http-5xx'];
+    const names = POLICIES;
     const { r, rec, files } = observe('gcp/95-observability.sh', {
       policies: JSON.stringify(
         names.map((n) => ({
@@ -1153,7 +1178,7 @@ exit 0`,
       create: once('NOT_FOUND: Cannot find metric(s) that match type'),
     });
     assert.equal(late.r.code, 0, late.r.all);
-    assert.equal(calls(late.rec, /policies create /).length, 5);
+    assert.equal(calls(late.rec, /policies create /).length, POLICIES.length + 1);
     rmSync(join(tmp, 'seen'), { force: true });
     const denied = observe('gcp/95-observability.sh', { create: once('PERMISSION_DENIED') });
     assert.notEqual(denied.r.code, 0);

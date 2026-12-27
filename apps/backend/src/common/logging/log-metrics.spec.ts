@@ -209,6 +209,39 @@ describe('T-054 log-based metrics of the services', () => {
 });
 
 describe('T-054 log-based metrics of the jobs', () => {
+  /** A backup run that reads the given Neon reading and then fails at its first query. */
+  async function backupReading(json: string | null) {
+    const { logger, lines } = capturingLogger();
+    const ctx = {
+      config: {},
+      clock: new TestClock(NOW),
+      log: logger,
+      store: { readOps: () => Promise.resolve(json) },
+    };
+    const db = { query: () => Promise.reject(new Error('down')) };
+    await runBackup(ctx as unknown as JobContext, db as never);
+    return lines;
+  }
+  const reading = (ageMs: number) =>
+    JSON.stringify({
+      readAt: new Date(NOW.getTime() - ageMs).toISOString(),
+      dataTransferBytes: 1,
+      periodEnd: '2027-04-01T00:00:00Z',
+    });
+
+  it.each([
+    ['older than 3 hours', reading(3 * 3_600_000 + 1), 'neon_usage_stale'],
+    ['missing', null, 'neon_usage_missing'],
+    ['unreadable', 'not json', 'neon_usage_missing'],
+  ])('R1-01 a Neon reading that is %s is reported', async (_name, json, msg) => {
+    const found = expectCounted('neon_usage_stale', await backupReading(json), 1);
+    expect(found[0]?.['msg']).toBe(msg);
+  });
+
+  it('R1-01 a fresh Neon reading is not', async () => {
+    expectCounted('neon_usage_stale', await backupReading(reading(3 * 3_600_000)), 0);
+  });
+
   it('a failed backup is a problem and, once recorded, a run with result failed', async () => {
     const { logger, lines } = capturingLogger();
     let calls = 0;
