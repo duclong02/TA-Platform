@@ -37,7 +37,7 @@ export interface OpsContext {
   log: JsonLogger;
   store: OpsStore;
   email: EmailSender;
-  monitoring: Pick<CloudMonitoring, 'listChannels' | 'updateChannel' | 'lastPoint'>;
+  monitoring: Pick<CloudMonitoring, 'listChannels' | 'updateChannel' | 'points'>;
   readNeon(): Promise<NeonReading>;
   /** Undefined while there is no Cloudflare token or account. */
   workersRequests: ((from: Date, to: Date) => Promise<number>) | undefined;
@@ -57,6 +57,23 @@ export const OUTAGE_METRICS = ['db_quota_suspended', 'db_unavailable'] as const;
 const OUTAGE_LOOKBACK_MS = 2 * HOUR;
 /** An outage with no 503 for this long is over. */
 export const OUTAGE_QUIET_MS = DAY;
+/**
+ * Decision #45: an unreachable database is an outage once db_unavailable was logged in this many
+ * distinct minutes within the window; a suspended or full one (db_quota_suspended) at once.
+ */
+const OUTAGE_START_MINUTES = 3;
+const OUTAGE_START_WINDOW_MINUTES = 10;
+
+/** `minutes` are distinct and ascending. */
+function sustained(minutes: readonly Date[]): boolean {
+  return minutes.some((first, i) => {
+    const third = minutes[i + OUTAGE_START_MINUTES - 1];
+    return (
+      third !== undefined &&
+      third.getTime() - first.getTime() < OUTAGE_START_WINDOW_MINUTES * 60_000
+    );
+  });
+}
 
 const errorFields = (e: unknown) => (e instanceof SourceError ? { code: e.code } : { err: e });
 
@@ -284,17 +301,13 @@ class HourlyRun {
       await this.once('workers', day, workersAlert(day, requests));
   }
 
-  /** The newest 503 of each kind in the last hours, from the log-based metrics. */
-  private async signals(): Promise<{ last: Date; quota: boolean } | undefined> {
+  /** The minutes with a 503 of each kind in the last hours, from the log-based metrics. */
+  private async signals(): Promise<Record<(typeof OUTAGE_METRICS)[number], Date[]>> {
     const since = new Date(this.now.getTime() - OUTAGE_LOOKBACK_MS);
-    let last = 0;
-    let quota = false;
+    const found = { db_quota_suspended: [] as Date[], db_unavailable: [] as Date[] };
     for (const metric of OUTAGE_METRICS) {
       try {
-        const point = await this.ctx.monitoring.lastPoint(metric, since, this.now);
-        if (!point) continue;
-        last = Math.max(last, point.getTime());
-        if (metric === 'db_quota_suspended') quota = true;
+        found[metric] = await this.ctx.monitoring.points(metric, since, this.now);
       } catch (e) {
         const code = e instanceof SourceError ? e.code : 'unknown';
         // 404: no such metric yet, so nothing has ever been counted on it.
@@ -302,32 +315,38 @@ class HourlyRun {
         if (code !== 'HTTP_404') await this.sourceFailed('monitoring', code);
       }
     }
-    return last > 0 ? { last: new Date(last), quota } : undefined;
+    return found;
   }
 
   /**
    * One mail per outage period. A period ends after a quiet day, or, for an unreachable database,
-   * when it has been read since. (A used-up quota can still answer reads: a full disk.)
+   * when it has been read since. (A used-up quota can still answer reads: a full disk.) While it is
+   * open any 503 extends it; a new one starts only by the rule of decision #45.
    */
   private async outage(databaseReadAt: Date | undefined): Promise<void> {
-    const signal = await this.signals();
+    const found = await this.signals();
     const o = this.state.outage;
     if (o && !o.over) {
       const last = Date.parse(o.lastSignalAt);
       const readSince = !o.quota && databaseReadAt !== undefined && databaseReadAt.getTime() > last;
       if (readSince || this.now.getTime() - last >= OUTAGE_QUIET_MS) o.over = true;
     }
-    if (signal) {
-      const current = this.state.outage;
-      if (!current || signal.last.toISOString() > current.lastSignalAt) {
-        const open = current && !current.over ? current : undefined;
-        this.state.outage = {
-          lastSignalAt: signal.last.toISOString(),
-          quota: signal.quota || (open?.quota ?? false),
-          notified: open?.notified ?? false,
-          over: false,
-        };
-      }
+    const open = o && !o.over ? o : undefined;
+    // For a new period only what came after the closed one counts.
+    const after = open || !o ? 0 : Date.parse(o.lastSignalAt);
+    const quota = found.db_quota_suspended.filter((d) => d.getTime() > after);
+    const unavailable = found.db_unavailable.filter((d) => d.getTime() > after);
+    const newest = Math.max(0, ...[...quota, ...unavailable].map((d) => d.getTime()));
+    if (open && newest > Date.parse(open.lastSignalAt)) {
+      open.lastSignalAt = new Date(newest).toISOString();
+      open.quota ||= quota.length > 0;
+    } else if (!open && (quota.length > 0 || sustained(unavailable))) {
+      this.state.outage = {
+        lastSignalAt: new Date(newest).toISOString(),
+        quota: quota.length > 0,
+        notified: false,
+        over: false,
+      };
     }
     const outage = this.state.outage;
     if (outage && !outage.over && !outage.notified) {

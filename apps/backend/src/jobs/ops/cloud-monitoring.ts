@@ -76,12 +76,18 @@ export class CloudMonitoring {
     });
   }
 
-  /** When the log-based counter `metric` last counted something in the interval; null = never. */
-  async lastPoint(metric: string, since: Date, until: Date): Promise<Date | null> {
+  /**
+   * The minutes (as their ends, oldest first) in which the log-based counter `metric` counted
+   * something in the interval, over all services. Empty = nothing.
+   */
+  async points(metric: string, since: Date, until: Date): Promise<Date[]> {
     const query = new URLSearchParams({
       filter: `metric.type="logging.googleapis.com/user/${metric}"`,
       'interval.startTime': since.toISOString(),
       'interval.endTime': until.toISOString(),
+      'aggregation.alignmentPeriod': '60s',
+      'aggregation.perSeriesAligner': 'ALIGN_DELTA',
+      'aggregation.crossSeriesReducer': 'REDUCE_SUM',
     });
     const body = (await this.call(
       `projects/${this.o.projectId}/timeSeries?${query.toString()}`,
@@ -90,11 +96,11 @@ export class CloudMonitoring {
         points?: { interval?: { endTime?: string }; value?: { int64Value?: string } }[];
       }[];
     };
-    let last = 0;
-    for (const point of (body.timeSeries ?? []).flatMap((s) => s.points ?? [])) {
-      const end = Date.parse(point.interval?.endTime ?? '');
-      if (Number(point.value?.int64Value ?? 0) > 0 && end > last) last = end;
-    }
-    return last > 0 ? new Date(last) : null;
+    const ends = (body.timeSeries ?? [])
+      .flatMap((s) => s.points ?? [])
+      .filter((point) => Number(point.value?.int64Value ?? 0) > 0)
+      .map((point) => Date.parse(point.interval?.endTime ?? ''))
+      .filter((end) => !Number.isNaN(end));
+    return [...new Set(ends)].sort((a, b) => a - b).map((end) => new Date(end));
   }
 }

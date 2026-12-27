@@ -77,7 +77,7 @@ describe('CloudMonitoring', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('gives the end of the newest non-zero point of a log-based metric, or null', async () => {
+  it('gives the minutes in which a log-based metric counted something', async () => {
     const point = (end: string, count: string) => ({
       interval: { endTime: end },
       value: { int64Value: count },
@@ -92,20 +92,25 @@ describe('CloudMonitoring', () => {
     );
     const since = new Date('2026-12-10T01:00:00Z');
     const until = new Date('2026-12-10T04:00:00Z');
-    expect(await api.lastPoint('db_unavailable', since, until)).toEqual(
+    expect(await api.points('db_unavailable', since, until)).toEqual([
+      new Date('2026-12-10T02:00:00Z'),
       new Date('2026-12-10T03:01:00Z'),
-    );
+    ]);
     const q = calls[1]?.url.searchParams;
     expect(calls[1]?.url.pathname).toBe('/v3/projects/tahub-stg/timeSeries');
     expect(q?.get('filter')).toBe('metric.type="logging.googleapis.com/user/db_unavailable"');
     expect(q?.get('interval.startTime')).toBe(since.toISOString());
     expect(q?.get('interval.endTime')).toBe(until.toISOString());
-    expect(await monitoring(() => json({})).api.lastPoint('x', since, until)).toBeNull();
+    // One point a minute, over all services and revisions (decision #45 counts minutes).
+    expect(q?.get('aggregation.alignmentPeriod')).toBe('60s');
+    expect(q?.get('aggregation.perSeriesAligner')).toBe('ALIGN_DELTA');
+    expect(q?.get('aggregation.crossSeriesReducer')).toBe('REDUCE_SUM');
+    expect(await monitoring(() => json({})).api.points('x', since, until)).toEqual([]);
   });
 
   it('says so when the metric does not exist or the call is refused', async () => {
     const at = new Date('2026-12-10T01:00:00Z');
-    await expect(monitoring(() => json({}, 404)).api.lastPoint('x', at, at)).rejects.toMatchObject({
+    await expect(monitoring(() => json({}, 404)).api.points('x', at, at)).rejects.toMatchObject({
       code: 'HTTP_404',
     });
     await expect(monitoring(() => json({}, 403)).api.listChannels()).rejects.toMatchObject({

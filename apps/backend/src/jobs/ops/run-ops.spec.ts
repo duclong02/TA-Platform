@@ -33,7 +33,8 @@ interface World {
   channels: Channel[];
   updates: string[];
   channelError: boolean;
-  signals: Record<string, Date | string | undefined>;
+  /** Per metric: the minutes it counted something in, or the error reading it. */
+  signals: Record<string, Date[] | string | undefined>;
   requests: { value: number | string; asked: [string, string][] };
 }
 
@@ -103,10 +104,10 @@ async function world(): Promise<World> {
         w.updates.push(name);
         Object.assign(w.channels.find((c) => c.name === name) as Channel, change);
       },
-      lastPoint: async (metric: string, since: Date) => {
+      points: async (metric: string, since: Date) => {
         const s = w.signals[metric];
         if (typeof s === 'string') throw new SourceError(s);
-        return s && s >= since ? s : null;
+        return (s ?? []).filter((d) => d >= since);
       },
     },
     workersRequests: async (from, to) => {
@@ -138,6 +139,8 @@ function newMail() {
   return out;
 }
 const subjects = (mails: { subject: string }[]) => mails.map((m) => m.subject);
+const minutes = (from: Date, ...offsets: number[]): Date[] =>
+  offsets.map((n) => new Date(from.getTime() + n * 60_000));
 const egress = (percent: number) => (w.neon.dataTransferBytes = Math.round(percent * GIB));
 const stored = async (name: 'neon-usage.json' | 'alert-recipients.json' | 'alert-state.json') =>
   JSON.parse((await w.ctx.store.read(name))?.text ?? 'null') as Record<string, unknown>;
@@ -189,7 +192,7 @@ describe('tahub-ops --mode=hourly: the database window (TC-140, TC-150 h)', () =
 describe('tahub-ops --mode=refresh (TC-140, TC-150 h)', () => {
   it('reads the database once, writes the cache and the slots, and nothing else', async () => {
     egress(99);
-    w.signals.db_unavailable = at(10, 9);
+    w.signals.db_unavailable = minutes(at(10, 9), -2, -1, 0);
     expect(await runRefresh(w.ctx)).toBe(0);
     expect(w.db.opened).toBe(1);
     expect(await stored('alert-recipients.json')).toEqual({
@@ -365,43 +368,43 @@ describe('TC-136 the outage mail', () => {
 
   it('one mail per outage from the cached recipients, without the database', async () => {
     w.db.down = true;
-    w.signals.db_quota_suspended = at(10, 9, 30);
+    w.signals.db_quota_suspended = [at(10, 9, 30)];
     const mails = await hourly(at(10, 10));
     expect(subjects(mails)).toHaveLength(1);
     expect(mails[0]?.to).toEqual(ADMINS);
-    w.signals.db_quota_suspended = at(10, 10, 45);
+    w.signals.db_quota_suspended = [at(10, 10, 45)];
     expect(await hourly(at(10, 11))).toEqual([]);
     // Quiet for 3 hours, then again: the same outage.
-    w.signals.db_quota_suspended = at(10, 14);
+    w.signals.db_quota_suspended = [at(10, 14)];
     expect(await hourly(at(10, 15))).toEqual([]);
     expect(w.db.opened).toBe(1);
   });
 
   it('a new outage after 24 hours of quiet is mailed again', async () => {
-    w.signals.db_quota_suspended = at(10, 9);
+    w.signals.db_quota_suspended = [at(10, 9)];
     await hourly(at(10, 10));
     delete w.signals.db_quota_suspended;
     await hourly(at(11, 10));
-    w.signals.db_quota_suspended = at(11, 11);
+    w.signals.db_quota_suspended = [at(11, 11)];
     expect(await hourly(at(11, 12))).toHaveLength(1);
   });
 
   it('an unreachable database that was read again since closes the outage', async () => {
-    w.signals.db_unavailable = at(10, 9);
+    w.signals.db_unavailable = minutes(at(10, 9), -2, -1, 0);
     expect(await hourly(at(10, 10))).toHaveLength(1);
     w.clock.set(at(10, 10, 30));
     await runRefresh(w.ctx);
     expect(await hourly(at(10, 11))).toEqual([]);
-    w.signals.db_unavailable = at(10, 11, 30);
+    w.signals.db_unavailable = minutes(at(10, 11, 30), -2, -1, 0);
     expect(await hourly(at(10, 12))).toHaveLength(1);
   });
 
   it('a read does not close a quota outage (a full disk still answers reads)', async () => {
-    w.signals.db_quota_suspended = at(10, 9);
+    w.signals.db_quota_suspended = [at(10, 9)];
     await hourly(at(10, 10));
     w.clock.set(at(10, 10, 30));
     await runRefresh(w.ctx);
-    w.signals.db_quota_suspended = at(10, 11, 30);
+    w.signals.db_quota_suspended = [at(10, 11, 30)];
     expect(await hourly(at(10, 12))).toEqual([]);
   });
 
@@ -414,8 +417,59 @@ describe('TC-136 the outage mail', () => {
     expect(await hourly(at(10, 12))).toEqual([]);
   });
 
+  // Decision #45: an unreachable database is an outage from the third distinct minute within ten.
+  it.each([
+    ['a single 503', [0]],
+    ['two minutes', [0, 1]],
+    ['three minutes over more than ten', [0, 5, 10]],
+  ])('%s of db_unavailable mails nothing', async (_name, offsets) => {
+    w.signals.db_unavailable = minutes(at(10, 9), ...offsets);
+    expect(await hourly(at(10, 10))).toEqual([]);
+    expect(await hourly(at(10, 11))).toEqual([]);
+  });
+
+  it.each([
+    ['in a row', [0, 1, 2]],
+    ['spread over ten', [0, 5, 9]],
+    ['after stray ones', [-40, 0, 3, 6]],
+  ])('three minutes of db_unavailable %s within ten mail once', async (_name, offsets) => {
+    w.signals.db_unavailable = minutes(at(10, 9), ...offsets);
+    expect(await hourly(at(10, 10))).toHaveLength(1);
+    expect(await hourly(at(10, 10, 30))).toEqual([]);
+  });
+
+  it('a single db_quota_suspended starts it at once', async () => {
+    w.signals.db_quota_suspended = [at(10, 9)];
+    expect(await hourly(at(10, 10))).toHaveLength(1);
+  });
+
+  it('after an outage is closed, one more 503 does not start another', async () => {
+    w.signals.db_unavailable = minutes(at(10, 9), 0, 1, 2);
+    expect(await hourly(at(10, 10))).toHaveLength(1);
+    w.clock.set(at(10, 10, 15));
+    await runRefresh(w.ctx);
+    // The old cluster is still within what a run looks back on.
+    w.signals.db_unavailable = [...minutes(at(10, 9), 0, 1, 2), at(10, 10, 40)];
+    expect(await hourly(at(10, 10, 50))).toEqual([]);
+    expect(await hourly(at(10, 11))).toEqual([]);
+  });
+
+  it('while an outage is open, single 503s keep it open', async () => {
+    w.signals.db_unavailable = minutes(at(10, 9), 0, 1, 2);
+    expect(await hourly(at(10, 10))).toHaveLength(1);
+    // Without them the outage would end a day after the cluster.
+    w.signals.db_unavailable = [at(10, 23)];
+    expect(await hourly(at(11, 0))).toEqual([]);
+    // 27 hours after the cluster, 13 after the single one: a second cluster is the same outage.
+    w.db.down = true; // or the morning's read would end it
+    w.signals.db_unavailable = minutes(at(11, 11, 30), 0, 1, 2);
+    w.clock.set(at(11, 12));
+    expect(await runHourly(w.ctx)).toBe(1);
+    expect(newMail()).toEqual([]);
+  });
+
   it('carries no personal data and no address', async () => {
-    w.signals.db_unavailable = at(10, 9);
+    w.signals.db_unavailable = minutes(at(10, 9), -2, -1, 0);
     const [mail] = await hourly(at(10, 10));
     expect(mail?.text).not.toContain('@example.test');
   });
