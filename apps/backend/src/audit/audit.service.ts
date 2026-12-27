@@ -71,6 +71,11 @@ export interface AuditEntry {
   subjectType?: AuditSubjectType;
   subjectId?: string;
   meta?: AuditMeta;
+  /**
+   * Keep action, subject ID, actor and time only: no meta and no request id (BE-014, permanent
+   * deletion).
+   */
+  idOnly?: boolean;
 }
 
 type Writer = Pick<Prisma.TransactionClient, 'auditLog'>;
@@ -94,6 +99,9 @@ export class AuditService {
       if (id !== null && id !== undefined && !UUID.test(id))
         throw new Error('audit ids must be UUIDs');
     }
+    if (entry.idOnly && entry.meta !== undefined) {
+      throw new Error('an ID-only audit entry takes no meta');
+    }
     checkAuditMeta(entry.meta);
     await (tx ?? this.db).auditLog.create({
       data: {
@@ -102,7 +110,7 @@ export class AuditService {
         entityType: entry.subjectType ?? null,
         entityId: entry.subjectId ?? null,
         ...(entry.meta === undefined ? {} : { details: entry.meta as Prisma.InputJsonObject }),
-        requestId: currentRequest()?.requestId ?? null,
+        requestId: entry.idOnly ? null : (currentRequest()?.requestId ?? null),
       },
     });
   }
