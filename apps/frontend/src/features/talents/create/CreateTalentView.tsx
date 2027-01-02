@@ -6,6 +6,7 @@
 // the same data (INT-005.2). After 201 the new (or merged) talent opens. The owner is the caller
 // (Q-034), so no owner picker and no `listUsers` here (TC-134).
 import { useRouter } from 'next/navigation';
+import { ActionButton } from '@/shell/ActionButton';
 import { useId, useState, type FormEvent } from 'react';
 import { useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
@@ -172,14 +173,14 @@ export function CreateTalentView({
           {failure && <ErrorState failure={failure} />}
           {duplicates && <p className="hint">{t('decideFirst')}</p>}
           <div className="form-actions">
-            <button
+            <ActionButton
               type="submit"
               className="button-primary"
               data-testid="talent-save"
-              disabled={busy || Boolean(duplicates)}
+              unavailable={busy || Boolean(duplicates)}
             >
               {busy ? tp('saving') : t('save', terms)}
-            </button>
+            </ActionButton>
           </div>
         </div>
       </form>

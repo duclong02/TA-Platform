@@ -5,6 +5,7 @@
 // on every write as well (BE-003). Calls: `listUsers` (INT-003.1), `inviteUser` (INT-003.2),
 // `updateUser` (INT-003.4); a refused change (`LAST_ADMIN`, INT-003.4x) shows the server's message
 // and the row keeps the saved value (FE-003 AC3). Emails never go into the URL (only `page` would).
+import { ActionButton, useHeldDisabled } from '@/shell/ActionButton';
 import { useRef, useState } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
@@ -229,6 +230,7 @@ function UserRow({
 }) {
   const t = useTranslations('users');
   const deactivated = user.status === 'deactivated';
+  const roleLock = useHeldDisabled(locked);
   return (
     <tr data-testid="user-row" aria-busy={busy || undefined}>
       <td data-testid="user-email">{user.email}</td>
@@ -238,8 +240,10 @@ function UserRow({
           data-testid="user-role-select"
           aria-label={t('roleFor', { email: user.email })}
           value={user.role}
-          disabled={locked}
-          onChange={(e) => onChange({ role: e.target.value as Role })}
+          {...roleLock}
+          onChange={(e) => {
+            if (!locked) onChange({ role: e.target.value as Role });
+          }}
         >
           {ROLES.map((r) => (
             <option key={r} value={r}>
@@ -259,25 +263,23 @@ function UserRow({
       </td>
       <td>
         {deactivated ? (
-          <button
-            type="button"
+          <ActionButton
             data-testid="user-reactivate"
             aria-label={t('reactivateFor', { email: user.email })}
-            disabled={locked}
+            unavailable={locked}
             onClick={() => onChange({ status: 'active' })}
           >
             {busy ? t('saving') : t('reactivate')}
-          </button>
+          </ActionButton>
         ) : (
-          <button
-            type="button"
+          <ActionButton
             data-testid="user-deactivate"
             aria-label={t('deactivateFor', { email: user.email })}
-            disabled={locked}
+            unavailable={locked}
             onClick={() => onChange({ status: 'deactivated' })}
           >
             {busy ? t('saving') : t('deactivate')}
-          </button>
+          </ActionButton>
         )}
       </td>
     </tr>

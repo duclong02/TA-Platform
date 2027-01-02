@@ -50,7 +50,9 @@ select {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'],
+select[aria-disabled='true'] {
   cursor: progress;
   opacity: 0.7;
 }
@@ -224,6 +226,17 @@ button:disabled {
   gap: 0.5rem;
   align-items: center;
   color: var(--color-muted);
+}
+
+.app-main[data-settling] {
+  visibility: hidden;
+  animation: settle-reveal 0s linear 3s forwards;
+}
+
+@keyframes settle-reveal {
+  to {
+    visibility: visible;
+  }
 }
 
 .session-loading {
@@ -1092,7 +1105,8 @@ label.field-check {
   color: #ffffff;
 }
 
-.button-danger:disabled {
+.button-danger:disabled,
+.button-danger[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
 }

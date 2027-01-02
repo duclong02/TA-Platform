@@ -5,6 +5,7 @@
 // CTO decision #22 (TC-014): a 503 from `inviteUser` means the user WAS added but the email could
 // not be sent (a retry would get 409 EMAIL_ALREADY_EXISTS). So `inviteUser` is never retried
 // automatically (no FE-020 AC7 one-retry here); the caller is told and refreshes the list.
+import { ActionButton } from '@/shell/ActionButton';
 import { useState, type FormEvent, type RefObject } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
@@ -118,14 +119,14 @@ export function InviteUserDialog({
           <button type="button" onClick={onClose} disabled={busy}>
             {t('cancel')}
           </button>
-          <button
+          <ActionButton
             type="submit"
             className="button-primary"
             data-testid="invite-submit"
-            disabled={busy}
+            unavailable={busy}
           >
             {busy ? t('inviteSending') : t('inviteSubmit')}
-          </button>
+          </ActionButton>
         </div>
       </form>
     </dialog>

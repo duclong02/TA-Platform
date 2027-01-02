@@ -3,6 +3,7 @@
 // for Recruiters; the backend enforces the role too, BE-003). The Admin types a short fixed word
 // shown in the dialog, then `deleteTalent` is sent; after 204 the app goes back to the talent list,
 // which loads again. `router.replace`, so Back does not return to the deleted talent's page.
+import { ActionButton } from '@/shell/ActionButton';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useTerms, useTranslations } from '@/i18n';
@@ -144,14 +145,14 @@ function DeleteDialog({
           >
             {t('cancel')}
           </button>
-          <button
+          <ActionButton
             type="submit"
             className="button-danger"
             data-testid="talent-delete-confirm"
-            disabled={!matches || busy}
+            unavailable={!matches || busy}
           >
             {busy ? t('deleting') : t('confirm')}
-          </button>
+          </ActionButton>
         </div>
       </form>
     </dialog>

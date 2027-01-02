@@ -7,9 +7,10 @@
 // Both: the duplicate panel of T-029 (Merge into one chosen talent or Keep separate, Q-054)
 // before anything is saved; a 409 VERSION_CONFLICT names who was first. The queue / list is
 // never reloaded by the page itself: Back opens it (one list call).
+import { ActionButton } from '@/shell/ActionButton';
 import { AppLink } from '@/shell/AppLink';
 import { useSearchParams } from 'next/navigation';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
@@ -100,6 +101,11 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
   );
   const [conflict, setConflict] = useState<{ by: string | null } | null>(null);
   const [done, setDone] = useState<ParseItemOutcome | null>(null);
+  // Once the item is closed the button is gone: its focus goes to what was answered.
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if ((done || conflict) && document.activeElement === document.body) result.current?.focus();
+  }, [done, conflict]);
 
   async function send(duplicateDecision?: DuplicateDecision) {
     if (busy || done || conflict) return;
@@ -207,6 +213,8 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
         {failure && <ErrorState failure={failure} />}
         {conflict && (
           <div
+            ref={result}
+            tabIndex={-1}
             role="alert"
             className="state state-error"
             data-testid={kind === 'review' ? 'review-conflict' : 'resolve-conflict'}
@@ -220,6 +228,8 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
         )}
         {done && (
           <div
+            ref={result}
+            tabIndex={-1}
             className="notice notice-success"
             data-testid={kind === 'review' ? 'review-approved' : 'resolve-done'}
           >
@@ -248,14 +258,14 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
             {kind === 'review' ? t('backToQueue') : t('backToFailed')}
           </AppLink>
           {!closed && (
-            <button
+            <ActionButton
               type="submit"
               className="button-primary"
               data-testid={kind === 'review' ? 'review-approve' : 'resolve-save'}
-              disabled={busy || Boolean(duplicates)}
+              unavailable={busy || Boolean(duplicates)}
             >
               {busy ? tp('saving') : kind === 'review' ? t('approve') : t('save', terms)}
-            </button>
+            </ActionButton>
           )}
         </div>
       </div>

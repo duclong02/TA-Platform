@@ -5,6 +5,7 @@
 // History tab opens (INT-004.4), `listUsers` only when the owner picker opens (INT-004.5, TC-133).
 // The form's value lists and provinces (INT-010.0) and positions (INT-010.1) come from the
 // app-session caches (ambient). Any signed-in user may edit (BR-003).
+import { ActionButton } from '@/shell/ActionButton';
 import { AppLink } from '@/shell/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
@@ -268,25 +269,24 @@ function TalentProfile({
               )}
               {dirty && <span className="hint">{t('unsaved')}</span>}
               <div className="form-actions">
-                <button
-                  type="button"
+                <ActionButton
                   data-testid="talent-discard"
-                  disabled={!dirty || busy}
+                  unavailable={!dirty || busy}
                   onClick={() => {
                     setDraft(toDraft(talent));
                     setError(undefined);
                   }}
                 >
                   {t('discard')}
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
                   type="submit"
                   className="button-primary"
                   data-testid="talent-save"
-                  disabled={!dirty || busy}
+                  unavailable={!dirty || busy}
                 >
                   {busy ? t('saving') : t('save')}
-                </button>
+                </ActionButton>
               </div>
             </div>
           </form>

@@ -72,6 +72,8 @@ export function ConsentSection({
   // Not a <form>: this group sits inside the profile's form (forms cannot nest).
   async function submit() {
     if (!withdrawnDate) return;
+    // The whole profile form is locked while it saves, which would drop the focus.
+    section.current?.querySelector('h2')?.focus();
     const ok = await onWithdraw({ withdrawnDate, note: note.trim() || null });
     if (ok) {
       moveTo.current = 'h2';

@@ -342,6 +342,28 @@ test.describe('accessibility', { tag: ['@M1.6', '@a11y'] }, () => {
     });
   }
 
+  test('TC-116 health page: the menu filling in moves nothing', async ({ page, signIn }) => {
+    await signIn(BOOTSTRAP_ADMIN.email);
+    await page.addInitScript(() => {
+      const w = window as unknown as { shift: number };
+      w.shift = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as { value: number }[]) w.shift += e.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+    // The session answers after the first paint, as on a phone network.
+    await page.route(`**${API}/auth/sessions/current`, async (route) => {
+      await new Promise((r) => setTimeout(r, 600));
+      await route.fallback();
+    });
+    await page.goto(PATHS.health);
+    await expect(page.locator('nav a[href="/admin/usage"]')).toBeVisible();
+    await expect(page.getByTestId('health-version')).toBeVisible();
+    await settled(page);
+    const shift = await page.evaluate(() => (window as unknown as { shift: number }).shift);
+    expect(shift, 'cumulative layout shift').toBeLessThan(0.01);
+  });
+
   test.describe('keyboard only', () => {
     test.skip(({ isMobile }) => isMobile, 'keyboard walks run on the desktop project');
 
@@ -390,6 +412,7 @@ test.describe('accessibility', { tag: ['@M1.6', '@a11y'] }, () => {
       await page.keyboard.press('Enter');
       const saved = page.getByTestId('save-notice');
       await expect(saved).toBeVisible();
+      await expect(t.save, 'the focus stays on "Save"').toBeFocused();
       expect.soft(await announced(saved), '"Saved" is announced').toBe(true);
 
       // Owner picker: Escape and a choice both give the focus back to its button.
@@ -458,6 +481,55 @@ test.describe('accessibility', { tag: ['@M1.6', '@a11y'] }, () => {
       await expect(add).toBeFocused();
     });
 
+    // The answers are made up here, so that no data the other tests share is changed.
+    test('TC-117 a busy button keeps the focus', async ({ page, signIn, newUser }) => {
+      const user = await newUser('a11y-busy');
+      await signIn(BOOTSTRAP_ADMIN.email);
+      await useLanguage(page, 'vi');
+      const later = () => new Promise((r) => setTimeout(r, 300));
+
+      await page.route(`**${API}/users/*`, async (route) => {
+        await later();
+        await route.fulfill({ json: { ...user, status: 'deactivated' } });
+      });
+      // Only this user in the list, so that it is on the first page whatever else was invited.
+      await page.route(new RegExp(`${API}/users(\\?.*)?$`), (route) =>
+        route.fulfill({ json: { items: [user], page: 1, pageSize: 25, total: 1 } }),
+      );
+      await open(page, PATHS.users, 'vi');
+      const row = page.getByTestId('user-row').filter({ hasText: user.email });
+      await tabTo(page, row.getByTestId('user-deactivate'));
+      await page.keyboard.press('Enter');
+      await expect(row.getByTestId('user-reactivate')).toBeFocused();
+
+      await page.route(`**${API}/positions/*`, async (route) => {
+        await later();
+        await route.fulfill({ status: 500, body: '' });
+      });
+      await open(page, PATHS.positions, 'vi');
+      await tabTo(page, page.getByTestId('position-add'));
+      await page.keyboard.press('Enter');
+      await page.getByTestId('position-level').selectOption({ index: 1 });
+      await page.getByTestId('position-title').fill('Vị trí thử (không lưu)');
+      const save = page.getByTestId('position-save');
+      await tabTo(page, save);
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('position-form').getByRole('alert')).toBeVisible();
+      await expect(save).toBeFocused();
+
+      await page.route(`**${API}/value-lists/status`, async (route) => {
+        const res = await page.request.get(`${API}/value-lists`);
+        const lists = (await res.json()) as { status: { version: number } };
+        await later();
+        await route.fulfill({ json: { ...lists.status, version: lists.status.version + 1 } });
+      });
+      await open(page, PATHS.lists, 'vi');
+      const list = page.getByTestId('value-list-status');
+      await tabTo(page, list.getByTestId('value-list-save'));
+      await page.keyboard.press('Enter');
+      await expect(list.getByTestId('list-saved')).toBeFocused();
+    });
+
     test('TC-117 upload and review by keyboard', async ({ page, signIn, adminApi }) => {
       const reviewId = await parsed(await adminApi(), cvFile('kb-review', newContact('kb-review')));
       await signIn(BOOTSTRAP_ADMIN.email);
@@ -491,6 +563,7 @@ test.describe('accessibility', { tag: ['@M1.6', '@a11y'] }, () => {
       const done = page.getByTestId('review-approved');
       await expect(done).toBeVisible();
       expect.soft(await announced(done), '"Approved" is announced').toBe(true);
+      await expect(done, 'the button is gone: the focus is on the result').toBeFocused();
     });
   });
 });

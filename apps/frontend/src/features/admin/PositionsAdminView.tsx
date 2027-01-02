@@ -3,6 +3,7 @@
 // free-title position without a department code (BE-020 AC2). The list is the app-session position
 // catalogue (INT-010.1, shared with the pickers); a save (`upsertPosition`) updates it in place, so
 // every picker shows the change without another call.
+import { ActionButton } from '@/shell/ActionButton';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
@@ -303,14 +304,14 @@ function PositionForm({
         <button type="button" onClick={onCancel} disabled={busy}>
           {t('cancel')}
         </button>
-        <button
+        <ActionButton
           type="submit"
           className="button-primary"
           data-testid="position-save"
-          disabled={busy || !levelCode || !title.trim()}
+          unavailable={busy || !levelCode || !title.trim()}
         >
           {busy ? t('saving') : t('save')}
-        </button>
+        </ActionButton>
       </div>
     </form>
   );

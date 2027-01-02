@@ -69,6 +69,16 @@ function useWaitingForSession(): boolean {
 }
 
 /**
+ * The health page does not wait for the session, but its menu still depends on it. Until it is
+ * known the content is mounted (and loads) without being painted, so that the menu filling in
+ * moves nothing anyone has seen. It is painted after 3 s whatever happens (globals.css).
+ */
+function useSettling(): boolean {
+  const { state, access } = useSession();
+  return access === 'public' && ['unchecked', 'checking'].includes(state.status);
+}
+
+/**
  * Without a session only the pages that need none are offered (INT-012.1x). Admin-only pages are
  * offered to Admins only (FE-003 AC2); the page itself and the backend check the role as well.
  */
@@ -79,8 +89,9 @@ export function Nav() {
   const { state } = useSession();
   // The empty <nav> stays, so the side column of a wide screen keeps its width.
   const waiting = useWaitingForSession();
+  const settling = useSettling();
   const items = NAV_ITEMS.filter((item) => {
-    if (waiting) return false;
+    if (waiting || settling) return false;
     if (state.status !== 'signedIn') return routeAccess(item.href) !== 'protected';
     return !item.adminOnly || state.session.user.role === 'ADMIN';
   });
@@ -216,6 +227,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
 /** Skip link, header, navigation and main landmark; needs a LocaleProvider above it. */
 export function ShellFrame({ children }: { children: ReactNode }) {
   const waiting = useWaitingForSession();
+  const settling = useSettling();
   return (
     <>
       <SkipLink />
@@ -224,7 +236,13 @@ export function ShellFrame({ children }: { children: ReactNode }) {
         <Nav />
         {/* A new element once the session is known: the page starts below the menu, it does not
             slide there. */}
-        <main key={waiting ? 'waiting' : 'page'} id="main" className="app-main" tabIndex={-1}>
+        <main
+          key={waiting ? 'waiting' : 'page'}
+          id="main"
+          className="app-main"
+          tabIndex={-1}
+          data-settling={settling || undefined}
+        >
           <SessionGate>{children}</SessionGate>
         </main>
       </div>
