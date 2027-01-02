@@ -1,0 +1,235 @@
+# Deploy production (T-059; plan sections 6 and 7; runbook docs/runbooks/release.md). By hand only.
+#
+#   gate      inputs, and the environment `production` really asks for a reviewer (fails closed)
+#   deploy    the commit passed staging -> copy that image digest to the production registry (no
+#             build) -> prisma migrate deploy -> api/worker revisions without traffic -> smoke ->
+#             shift traffic and move the four jobs -> the Worker, with the app built for staging ->
+#             smoke through the public address
+#   rollback  traffic back to the named revisions, the jobs to that release's image, Worker
+#             rollback, smoke. The database is not rolled back (migrations are compatible for one
+#             release, plan section 7.3).
+#
+# The Cloud Run steps are scripts/ci/release/cloud-run.sh, shared with main.yml. Production values
+# are PROD_* variables and secrets of the environment (infra/github/settings.sh); the four staging
+# variables read here only locate the tested image. Until PROD_DEPLOY_ENABLED is 'true', `deploy`
+# stops after the copy: the first services are made by infra/gcp/70-run.sh, which needs an image.
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy a release, or roll back to an earlier one
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      sha:
+        description: Full commit SHA of the release (for a rollback, the release to go back to)
+        type: string
+        required: true
+      api_revision:
+        description: rollback only - tahub-api-prod revision to serve
+        type: string
+        required: false
+      worker_revision:
+        description: rollback only - tahub-worker-prod revision to serve
+        type: string
+        required: false
+      worker_version:
+        description: rollback only - Cloudflare Worker version ID (empty = the previous one)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  ENV_NAME: prod
+  SHA: ${{ inputs.sha }}
+  NEXT_TELEMETRY_DISABLED: '1'
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  gate:
+    name: gate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # read the environment's protection rules
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          API_REVISION: ${{ inputs.api_revision }}
+          WORKER_REVISION: ${{ inputs.worker_revision }}
+          WORKER_VERSION: ${{ inputs.worker_version }}
+        run: |
+          [[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full commit SHA"; exit 1; }
+          [[ -z $WORKER_VERSION || $WORKER_VERSION =~ ^[0-9a-f-]{36}$ ]] ||
+            { echo "::error::worker_version must be a version ID"; exit 1; }
+          if [[ $ACTION == rollback && (-z $API_REVISION || -z $WORKER_REVISION) ]]; then
+            echo "::error::a rollback needs api_revision and worker_revision"; exit 1
+          fi
+      - name: The production environment asks for a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release/check-approval.sh
+
+  deploy:
+    name: deploy
+    needs: gate
+    if: inputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      actions: read # the staging run and its artifacts
+      id-token: write # Workload Identity Federation (no JSON keys)
+    env:
+      REGION: ${{ vars.PROD_GCP_REGION || 'asia-southeast1' }}
+      PROJECT_ID: ${{ vars.PROD_GCP_PROJECT_ID }}
+      AR_REPOSITORY: ${{ vars.PROD_GCP_AR_REPOSITORY || 'tahub' }}
+      BASE_URL: ${{ vars.PROD_BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Production settings are there
+        env:
+          DEPLOYER: ${{ vars.PROD_GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          [[ -n $PROJECT_ID && -n $BASE_URL && $DEPLOYER == "tahub-deploy-prod@$PROJECT_ID."* ]] ||
+            { echo "::error::the PROD_ variables are missing or not those of production (infra/github/settings.sh)"; exit 1; }
+      - name: The commit passed staging
+        id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/release/verify-staging-passed.sh "$RUNNER_TEMP/release"
+
+      # From here on, the code of the release: its migrations, its Worker and its release scripts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Authenticate as the staging deploy account (to read the tested image)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Fetch the image that passed staging
+        env:
+          STAGING_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          STAGING_AR_REPOSITORY: ${{ vars.GCP_AR_REPOSITORY || 'tahub' }}
+          DIGEST: ${{ steps.passed.outputs.digest }}
+        run: |
+          source="$REGION-docker.pkg.dev/$STAGING_PROJECT_ID/$STAGING_AR_REPOSITORY/backend@$DIGEST"
+          target="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/backend"
+          printf '%s\n' "SOURCE=$source" "TARGET=$target" "IMAGE=$target@$DIGEST" >>"$GITHUB_ENV"
+          SOURCE="$source" scripts/ci/release/promote-image.sh pull "$RUNNER_TEMP/image"
+
+      - name: Authenticate as the production deploy account
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PROD_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.PROD_GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Copy it to the production registry (same digest)
+        run: scripts/ci/release/promote-image.sh push "$RUNNER_TEMP/image"
+      - name: First release - stop here
+        if: vars.PROD_DEPLOY_ENABLED != 'true'
+        run: |
+          echo "::notice::PROD_DEPLOY_ENABLED is not 'true': the image is in the production registry; nothing was deployed"
+
+      # The direct (non-pooled) migration URL is an environment secret used by this step only
+      # (ADR-0017, ADR-0013), as on staging.
+      - name: Migrate production database (prisma migrate deploy)
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        working-directory: apps/backend
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
+        run: |
+          [ -n "$DATABASE_URL_UNPOOLED" ] || { echo "::error::secret PROD_MIGRATION_DATABASE_URL is not set"; exit 1; }
+          pnpm exec prisma migrate deploy
+
+      - name: Deploy api and worker revisions without traffic
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        run: scripts/ci/release/cloud-run.sh deploy
+      - name: Smoke the new api revision (tahub-smoke-prod)
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        run: scripts/ci/release/cloud-run.sh smoke
+      - name: Shift traffic to the new revisions and move the four jobs to the same image
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        run: scripts/ci/release/cloud-run.sh shift
+
+      - name: Deploy the edge Worker (tahub) with the app that ran on staging
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.PROD_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          wrangler() { pnpm --filter @tahub/frontend exec wrangler "$@"; }
+          before="$(wrangler deployments list --name tahub --json | jq -r 'last.versions | max_by(.percentage).version_id')" || before=unknown
+          echo "  worker_version: $before" | tee -a "$GITHUB_STEP_SUMMARY"
+          api_url="$(gcloud run services describe tahub-api-prod --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+          [ -n "$api_url" ] || { echo "::error::no URL for tahub-api-prod"; exit 1; }
+          rm -rf apps/frontend/out
+          cp -R "$RUNNER_TEMP/release/frontend" apps/frontend/out
+          wrangler deploy --name tahub --var "API_ORIGIN:$api_url"
+      - name: Smoke through the public address
+        if: vars.PROD_DEPLOY_ENABLED == 'true'
+        run: scripts/ci/release/cloud-run.sh public-smoke
+
+  rollback:
+    name: rollback
+    needs: gate
+    if: inputs.action == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGION: ${{ vars.PROD_GCP_REGION || 'asia-southeast1' }}
+      PROJECT_ID: ${{ vars.PROD_GCP_PROJECT_ID }}
+      AR_REPOSITORY: ${{ vars.PROD_GCP_AR_REPOSITORY || 'tahub' }}
+      BASE_URL: ${{ vars.PROD_BASE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PROD_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.PROD_GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Cloud Run back to the named revisions, jobs to that release's image
+        env:
+          API_REVISION: ${{ inputs.api_revision }}
+          WORKER_REVISION: ${{ inputs.worker_revision }}
+        run: scripts/ci/release/cloud-run.sh rollback
+      # https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback
+      - name: Roll the edge Worker back (tahub)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.PROD_CLOUDFLARE_ACCOUNT_ID }}
+          WORKER_VERSION: ${{ inputs.worker_version }}
+        run: |
+          version=()
+          if [[ -n $WORKER_VERSION ]]; then version=("$WORKER_VERSION"); fi
+          pnpm --filter @tahub/frontend exec wrangler rollback "${version[@]}" --name tahub --message "release $SHA" --yes
+      - name: Smoke through the public address
+        run: scripts/ci/release/cloud-run.sh public-smoke

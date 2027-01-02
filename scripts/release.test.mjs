@@ -2,7 +2,7 @@
 // (scripts/ci/release/), run against recording stubs: no cloud account, synthetic values only.
 // Run: pnpm infra:test
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
+import { setTimeout } from 'node:timers';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 
@@ -313,5 +314,302 @@ describe('the workflows use the release script', () => {
       .map((f) => join(release, f));
     const r = spawnSync('shellcheck', files, { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
+  });
+});
+
+// --- production only --------------------------------------------------------------------------
+
+describe('check-approval.sh: no production job without a required reviewer', () => {
+  const ENV = { GITHUB_REPOSITORY: 'owner/repo' };
+  const check = (gh) => {
+    const stub = stubs({ gh });
+    return { ...run('check-approval.sh', [], ENV, stub), stub };
+  };
+
+  it('passes when the production environment has one', () => {
+    const r = check(`echo 1`);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.stub.calls(/^gh/)[0], /^gh api repos\/owner\/repo\/environments\/production /);
+  });
+
+  it('fails closed: no reviewer, no environment, or no answer', () => {
+    for (const gh of [`echo 0`, `echo`, `echo 'HTTP 404' >&2; exit 1`]) {
+      const r = check(gh);
+      assert.notEqual(r.code, 0, gh);
+      assert.match(r.all, /required reviewer/);
+    }
+  });
+});
+
+describe('verify-staging-passed.sh: only what main.yml released to staging', () => {
+  const RUN = {
+    path: '.github/workflows/main.yml',
+    head_branch: 'main',
+    event: 'workflow_run',
+    conclusion: 'success',
+    head_repository: { full_name: 'owner/repo' },
+  };
+  function verify(runs, passed = { sha: SHA, digest: DIGEST }) {
+    const dir = mkdtempSync(join(tmp, 'gh-'));
+    for (const [id, run_] of Object.entries(runs))
+      writeFileSync(join(dir, `run-${id}.json`), JSON.stringify(run_));
+    writeFileSync(join(dir, 'passed.json'), JSON.stringify(passed));
+    const stub = stubs({
+      gh: `
+case "$*" in
+  "api repos/owner/repo/actions/artifacts?name=staging-passed-"*) printf '%s\\n' ${Object.keys(runs).join(' ')} ;;
+  "api repos/owner/repo/actions/runs/"*) cat '${dir}/run-'"\${2##*/}"'.json' ;;
+  "run download"*)
+    while (($#)); do case $1 in --dir) out=$2 ;; --name) name=$2 ;; esac; shift; done
+    mkdir -p "$out"
+    if [[ $name == staging-passed-* ]]; then cp '${dir}/passed.json' "$out/staging-passed.json"
+    else echo '<html></html>' >"$out/index.html"; fi ;;
+esac`,
+    });
+    const out = join(dir, 'release');
+    const r = run(
+      'verify-staging-passed.sh',
+      [out],
+      { GITHUB_REPOSITORY: 'owner/repo', SHA },
+      stub,
+    );
+    return { ...r, stub, out };
+  }
+
+  it('gives the digest and the frontend build of the staging run', () => {
+    const r = verify({ 11: RUN });
+    assert.equal(r.code, 0, r.all);
+    assert.equal(r.output, `digest=${DIGEST}\n`);
+    assert.ok(existsSync(join(r.out, 'frontend', 'index.html')));
+    assert.deepEqual(
+      r.stub
+        .calls(/run download/)
+        .map((l) => / run download (\d+) .*--name (\S+)/.exec(l).slice(1)),
+      [
+        ['11', `staging-passed-${SHA}`],
+        ['11', `frontend-out-${SHA}`],
+      ],
+    );
+  });
+
+  it('refuses an artifact of another workflow, branch, fork, event or a failed run', () => {
+    for (const change of [
+      { path: '.github/workflows/ci.yml' },
+      { head_branch: 'feat/x' },
+      { head_repository: { full_name: 'someone/repo' } },
+      { event: 'pull_request' },
+      { conclusion: 'failure' },
+    ]) {
+      const r = verify({ 11: { ...RUN, ...change } });
+      assert.notEqual(r.code, 0, JSON.stringify(change));
+      assert.equal(r.stub.calls(/run download/).length, 0);
+      assert.match(r.all, /has not passed staging/);
+    }
+  });
+
+  it('skips a foreign run and takes the good one; refuses a file for another commit', () => {
+    const r = verify({ 12: { ...RUN, head_branch: 'feat/x' }, 11: RUN });
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.stub.calls(/run download/)[0], /download 11 /);
+    for (const passed of [
+      { sha: OLD_SHA, digest: DIGEST },
+      { sha: SHA, digest: 'latest' },
+    ]) {
+      const bad = verify({ 11: RUN }, passed);
+      assert.notEqual(bad.code, 0, JSON.stringify(passed));
+      assert.equal(bad.output, '');
+    }
+  });
+});
+
+// The real tool against a real registry (crane's own, in memory): the digest must not change.
+describe('promote-image.sh: the same digest in the production registry, no rebuild', () => {
+  const wrapper = join(release, 'crane.mjs');
+  const crane = (args, env = {}) =>
+    spawnSync(process.execPath, [wrapper, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    });
+
+  it('copies by digest, tags the commit, is safe to repeat and needs no staging copy then', async (t) => {
+    const probe = crane(['version']);
+    if (probe.status !== 0 && !process.env.CI) return t.skip('crane cannot be downloaded here');
+    assert.equal(probe.status, 0, probe.stderr);
+
+    const home = mkdtempSync(join(tmp, 'crane-home-'));
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    const registry = spawn(
+      process.execPath,
+      [wrapper, 'registry', 'serve', '--address', `127.0.0.1:${port}`],
+      {
+        stdio: 'ignore',
+        detached: true,
+      },
+    );
+    after(() => process.kill(-registry.pid));
+    const host = `localhost:${port}`;
+    const layer = join(home, 'layer.tar');
+    writeFileSync(join(home, 'file'), 'synthetic');
+    assert.equal(spawnSync('tar', ['-cf', layer, '-C', home, 'file']).status, 0);
+    for (let i = 0; i < 100 && crane(['catalog', host], { HOME: home }).status !== 0; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    const source = `${host}/tahub-stg/tahub/backend`;
+    const target = `${host}/tahub-prod/tahub/backend`;
+    const pushed = crane(['append', '-f', layer, '-t', `${source}:${SHA}`], { HOME: home });
+    assert.equal(pushed.status, 0, pushed.stderr);
+    const digest = crane(['digest', `${source}:${SHA}`], { HOME: home }).stdout.trim();
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+
+    const stub = stubs({ gcloud: `echo canary-access-token` });
+    const promote = (command, dir, from = `${source}@${digest}`) =>
+      run(
+        'promote-image.sh',
+        [command, dir],
+        { HOME: home, SOURCE: from, TARGET: target, SHA },
+        stub,
+      );
+    const first = join(mkdtempSync(join(tmp, 'layout-')), 'oci');
+    for (const command of ['pull', 'push']) {
+      const r = promote(command, first);
+      assert.equal(r.code, 0, `${command}: ${r.all}`);
+    }
+    assert.equal(crane(['digest', `${target}:${SHA}`], { HOME: home }).stdout.trim(), digest);
+    assert.ok(!stub.calls().join('\n').includes('canary-access-token'));
+
+    // Again, when the staging registry no longer has the image (it keeps 3).
+    const empty = join(mkdtempSync(join(tmp, 'layout-')), 'oci');
+    const gone = `${host}/tahub-stg/other@${digest}`;
+    for (const command of ['pull', 'push']) {
+      const r = promote(command, empty, gone);
+      assert.equal(r.code, 0, `${command}: ${r.all}`);
+    }
+
+    // And never a silent success when neither has it.
+    const nowhere = `sha256:${'f'.repeat(64)}`;
+    const missing = join(mkdtempSync(join(tmp, 'layout-')), 'oci');
+    assert.equal(promote('pull', missing, `${source}@${nowhere}`).code, 0);
+    const r = promote('push', missing, `${source}@${nowhere}`);
+    assert.notEqual(r.code, 0, r.all);
+    assert.match(r.all, /neither registry/);
+  });
+});
+
+describe('deploy-production.yml', () => {
+  const workflow = () =>
+    readFileSync(join(root, '.github', 'workflows', 'deploy-production.yml'), 'utf8');
+  /** The text of one job. */
+  const job = (name) => {
+    const text = workflow();
+    const start = text.indexOf(`\n  ${name}:\n`);
+    assert.ok(start > 0, `job ${name}`);
+    const next = text.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
+    return next < 0 ? text.slice(start) : text.slice(start, start + 1 + next);
+  };
+  const inOrder = (text, steps) => {
+    let last = -1;
+    for (const step of steps) {
+      const at = text.indexOf(step);
+      assert.ok(at > last, `missing or out of order: ${step}`);
+      last = at;
+    }
+  };
+
+  it('is started by hand only, on main, one at a time', () => {
+    const text = workflow();
+    assert.match(text, /^on:\n {2}workflow_dispatch:\n/m);
+    assert.doesNotMatch(text, /^ {2}(push|pull_request|schedule|workflow_run):/m);
+    assert.match(text, /group: production\n {2}cancel-in-progress: false/);
+    assert.match(job('gate'), /if: github.ref == 'refs\/heads\/main'/);
+  });
+
+  it('checks the approval rule first, and every job that changes production needs it', () => {
+    assert.match(job('gate'), /check-approval\.sh/);
+    assert.doesNotMatch(job('gate'), /environment:|id-token/);
+    for (const name of ['deploy', 'rollback']) {
+      assert.match(job(name), /\n {4}needs: gate\n/);
+      assert.match(job(name), /\n {4}environment: production\n/);
+    }
+  });
+
+  it('never builds: it promotes the digest that passed staging', () => {
+    assert.doesNotMatch(workflow(), /docker build|buildx|build-push-action|frontend build/);
+    inOrder(job('deploy'), [
+      'verify-staging-passed.sh',
+      'workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}',
+      'promote-image.sh pull',
+      'workload_identity_provider: ${{ vars.PROD_GCP_WIF_PROVIDER }}',
+      'promote-image.sh push',
+      'prisma migrate deploy',
+      'cloud-run.sh deploy',
+      'cloud-run.sh smoke',
+      'cloud-run.sh shift',
+      'wrangler deploy --name tahub ',
+      'cloud-run.sh public-smoke',
+    ]);
+  });
+
+  it('migrates like staging, with the migration URL in that one step', () => {
+    const main = readFileSync(join(root, '.github', 'workflows', 'main.yml'), 'utf8');
+    for (const text of [main, job('deploy')]) {
+      assert.match(text, /working-directory: apps\/backend\n/);
+      assert.match(text, /pnpm exec prisma migrate deploy\n/);
+    }
+    assert.equal(workflow().match(/PROD_MIGRATION_DATABASE_URL \}\}/g).length, 1);
+    assert.equal(workflow().match(/DATABASE_URL_UNPOOLED:/g).length, 1);
+  });
+
+  it('reads production values under PROD_ names that github/settings.sh sets', () => {
+    const r = spawnSync(
+      'bash',
+      [
+        join(root, 'infra', 'github', 'settings.sh'),
+        '--dry-run',
+        '--env-file',
+        join(root, 'infra', 'env', 'prod.env.example'),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const set = (kind) =>
+      [...r.stdout.matchAll(new RegExp(`gh ${kind} set (\\S+)`, 'g'))].map((m) => m[1]);
+    const used = (kind) => [
+      ...new Set(
+        [...workflow().matchAll(new RegExp(`${kind}\\.(PROD_[A-Z0-9_]+)`, 'g'))].map((m) => m[1]),
+      ),
+    ];
+    assert.deepEqual(
+      used('vars').filter((v) => !set('variable').includes(v)),
+      ['PROD_DEPLOY_ENABLED'], // the switch the runbook turns on
+    );
+    assert.deepEqual(used('secrets').sort(), set('secret').sort());
+    // The only staging values it reads: where the tested image lies.
+    const staging = [...workflow().matchAll(/vars\.(?!PROD_)([A-Z0-9_]+)/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(staging)].sort(), [
+      'GCP_AR_REPOSITORY',
+      'GCP_DEPLOY_SERVICE_ACCOUNT',
+      'GCP_PROJECT_ID',
+      'GCP_WIF_PROVIDER',
+    ]);
+    assert.doesNotMatch(workflow(), /secrets\.(?!PROD_)/);
+  });
+
+  it('never puts an input into a script text', () => {
+    const blocks = [...workflow().matchAll(/\n( +)run: \|?\n?((?:\1 +.*\n|\s*\n)+|.*)/g)];
+    assert.ok(blocks.length > 5);
+    for (const [, , script] of blocks) assert.ok(!script.includes('${{'), script);
+  });
+
+  it('pins every action to a commit', () => {
+    for (const [, ref] of workflow().matchAll(/uses: (\S+)/g))
+      assert.match(ref, /^(\.\/|[^@]+@[0-9a-f]{40}$)/);
+  });
+
+  it('rolls back revisions, jobs and the Worker, then checks the public address', () => {
+    inOrder(job('rollback'), [
+      'cloud-run.sh rollback',
+      'wrangler rollback',
+      'cloud-run.sh public-smoke',
+    ]);
+    assert.doesNotMatch(job('rollback'), /prisma|MIGRATION/);
   });
 });
