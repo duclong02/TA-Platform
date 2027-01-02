@@ -3,7 +3,7 @@
 // (`confirmSignInLink`) only when the button is pressed, so a mail scanner that opens the link
 // cannot use it up. The token is taken out of the address bar and history as soon as the page reads
 // it. An invalid, expired or used link shows an error with "send a new link" (back to INT-001.1).
-import Link from 'next/link';
+import { AppLink } from '@/shell/AppLink';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/i18n';
@@ -38,9 +38,9 @@ function InvalidLink({ failure }: { failure?: ApiFailure }) {
         <p>{failure?.kind === 'http' && failure.body ? apiMessage : t('invalid')}</p>
       </div>
       <p>
-        <Link href={SIGN_IN_PATH} replace className="button-link" data-testid="request-new-link">
+        <AppLink href={SIGN_IN_PATH} replace className="button-link" data-testid="request-new-link">
           {t('sendNewLink')}
-        </Link>
+        </AppLink>
       </p>
     </section>
   );

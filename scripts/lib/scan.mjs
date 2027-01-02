@@ -70,6 +70,19 @@ export function findingsFromTrivy(report) {
         target: r.Target,
       });
     }
+    // TC-111: an embedded secret always blocks, whatever its severity, and is never "unfixed".
+    for (const x of r.Secrets ?? []) {
+      out.push({
+        ids: [x.RuleID ? `secret:${x.RuleID}` : 'secret'],
+        pkg: `${r.Target}:${x.StartLine ?? '?'}`,
+        severity: 'critical',
+        title: `embedded secret (${x.Category ?? x.Title ?? 'unknown'})`,
+        vulnerable: '',
+        patched: 'remove the secret',
+        target: r.Target,
+        secret: true,
+      });
+    }
   }
   return out;
 }

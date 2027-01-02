@@ -1,4 +1,5 @@
-// T-010: what infra/ gives the staging runtimes is accepted by this code. The environment is read
+// T-010, T-059: what infra/ gives the staging and production runtimes is accepted by this code. The
+// environment is read
 // from `infra/gcp/70-run.sh --dry-run`, the key names of each secret from `50-secrets.sh --dry-run`
 // (both run nothing in the cloud), then fed to the same loaders the processes start with. A renamed
 // or forgotten setting fails here instead of at the first deploy. Synthetic values only.
@@ -8,6 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProbeCli } from '../probes/cli.js';
 import { loadConfig, type Env } from './config.js';
+import {
+  checkJobSecrets,
+  checkOpsSecrets,
+  loadJobConfig,
+  loadOpsConfig,
+} from '../jobs/job-config.js';
 import { checkSecretsFor, checkStorageSecrets, parseSecrets } from './secrets.js';
 
 const infra = join(process.cwd(), '..', '..', 'infra');
@@ -15,9 +22,13 @@ const infra = join(process.cwd(), '..', '..', 'infra');
 let tmp: string;
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
-function dryRun(script: string, settings: Record<string, string>): string[] {
-  const file = join(tmp, 'stg.env');
-  let text = readFileSync(join(infra, 'env', 'stg.env.example'), 'utf8');
+function dryRun(
+  script: string,
+  settings: Record<string, string>,
+  name: 'stg' | 'prod' = 'stg',
+): string[] {
+  const file = join(tmp, `${name}.env`);
+  let text = readFileSync(join(infra, 'env', `${name}.env.example`), 'utf8');
   for (const [key, value] of Object.entries(settings))
     text = text.replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`);
   writeFileSync(file, text);
@@ -56,10 +67,14 @@ const SECRET_VALUES: Record<string, unknown> = {
   resendApiKey: 're_synthetic_0000000000',
   r2AccessKeyId: '00000000000000000000000000000000',
   r2SecretAccessKey: 'f'.repeat(64),
+  neonApiKey: 'napi_synthetic0000000000',
+  cloudflareApiToken: 'synthetic-analytics-token-0000000000',
+  opsR2AccessKeyId: '11111111111111111111111111111111',
+  opsR2SecretAccessKey: 'e'.repeat(64),
 };
 
-function secretFor(lines: string[], runtime: string): string {
-  const line = lines.find((l) => l.startsWith(`# tahub-${runtime}-stg keys: `)) ?? '';
+function secretFor(lines: string[], runtime: string, name = 'stg'): string {
+  const line = lines.find((l) => l.startsWith(`# tahub-${runtime}-${name} keys: `)) ?? '';
   const keys = line.split('keys: ')[1]?.split(' ') ?? [];
   expect(keys.length).toBeGreaterThan(0);
   return JSON.stringify(Object.fromEntries(keys.map((k) => [k, SECRET_VALUES[k]])));
@@ -134,4 +149,64 @@ describe('the staging environment that infra/ describes (T-010)', () => {
     });
     expect({ ran, printed: printed[0] }).toMatchObject({ ran: true });
   });
+});
+
+describe.each([
+  { name: 'stg' as const, appEnv: 'staging', origin: 'https://tahub-stg.synthetic.workers.dev' },
+  { name: 'prod' as const, appEnv: 'production', origin: 'https://tahub.synthetic.workers.dev' },
+])('every runtime of $name starts with what infra/ gives it (T-059)', (target) => {
+  const { name, appEnv } = target;
+  let run: string[];
+  let secrets: string[];
+  beforeAll(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'tahub-env-'));
+    const settings = { ...SETTINGS, PROJECT_ID: `tahub-${name}-synthetic` };
+    run = dryRun('70-run.sh', settings, name);
+    secrets = dryRun('50-secrets.sh', settings, name);
+  });
+
+  it.each(['api', 'worker'] as const)('the %s service', (role) => {
+    const config = loadConfig(serviceEnv(run, `tahub-${role}-${name}`));
+    expect(config).toMatchObject({
+      appEnv,
+      role,
+      storageAdapter: 'r2',
+      storageBucket: `tahub-${name}-cv`,
+      frontendOrigin: target.origin,
+      enableTestHooks: false,
+    });
+    const parsed = parseSecrets(secretFor(secrets, role, name));
+    checkSecretsFor(config, parsed);
+    checkStorageSecrets(config, parsed);
+  });
+
+  it('the ops job, hourly', () => {
+    const config = loadOpsConfig(serviceEnv(run, `tahub-ops-${name}`));
+    expect(config).toMatchObject({
+      appEnv,
+      opsBucket: `tahub-${name}-ops`,
+      gcpProjectId: `tahub-${name}-synthetic`,
+      enableTestHooks: false,
+    });
+    checkOpsSecrets(config, parseSecrets(secretFor(secrets, 'ops', name)), 'hourly');
+  });
+
+  it('the backup and restore-test jobs', () => {
+    const config = loadJobConfig(serviceEnv(run, `tahub-backup-${name}`));
+    expect(config).toMatchObject({
+      appEnv,
+      backupBucket: `tahub-${name}-backups`,
+      opsBucket: `tahub-${name}-ops`,
+      dateOverride: undefined,
+    });
+    checkJobSecrets(config, parseSecrets(secretFor(secrets, 'backup', name)));
+  });
+
+  if (name === 'prod')
+    it('has no test hook and refuses a backup date override', () => {
+      const env = serviceEnv(run, 'tahub-backup-prod');
+      expect(() => loadJobConfig({ ...env, BACKUP_DATE_OVERRIDE: '2020-01-01' })).toThrow(
+        /BACKUP_DATE_OVERRIDE/,
+      );
+    });
 });

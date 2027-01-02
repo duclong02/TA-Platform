@@ -1,7 +1,8 @@
 # Runbook: database backup, restore and Neon suspension (T-053)
 
 Design: `docs/adr/0012-daily-database-backup.md`. Replace `stg` with `prod` for production. `$P`, `$R`
-and `$R2_S3` are the project, region and R2 endpoint of `infra/env/<env>.env`.
+and `$R2_S3` are the project, region and R2 endpoint of `infra/env/<env>.env`. The restore and the
+Neon suspension are rehearsed on staging with `infra/rehearsal/` (`release.md` section 3).
 
 | Job | Schedule (Asia/Ho_Chi_Minh) | Run it by hand |
 |---|---|---|

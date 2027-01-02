@@ -3,14 +3,16 @@
 // for Recruiters; the backend enforces the role too, BE-003). The Admin types a short fixed word
 // shown in the dialog, then `deleteTalent` is sent; after 204 the app goes back to the talent list,
 // which loads again. `router.replace`, so Back does not return to the deleted talent's page.
+import { ActionButton } from '@/shell/ActionButton';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import { useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
 import { loadWithOneRetry, type Sleep } from '@/shell/api/useApiQuery';
 import { useSession } from '@/shell/session/session';
 import { TALENTS_PATH } from '@/shell/routes';
+import { useModalDialog } from '@/shell/useModalDialog';
 import { FailureAlert } from '@/features/users/FailureAlert';
 import { ServiceUnavailableBanner } from '@/states';
 import type { Talent } from './model';
@@ -31,9 +33,11 @@ export function DeleteTalent({ talent, sleep }: { talent: Talent; sleep?: Sleep 
 function DeleteSection({ talent, sleep }: { talent: Talent; sleep?: Sleep }) {
   const t = useTranslations('talentDelete');
   const [open, setOpen] = useState(false);
+  const openButton = useRef<HTMLButtonElement>(null);
   return (
     <div className="delete-talent">
       <button
+        ref={openButton}
         type="button"
         className="button-danger"
         data-testid="talent-delete"
@@ -41,7 +45,14 @@ function DeleteSection({ talent, sleep }: { talent: Talent; sleep?: Sleep }) {
       >
         {t('open')}
       </button>
-      {open && <DeleteDialog talent={talent} sleep={sleep} onClose={() => setOpen(false)} />}
+      {open && (
+        <DeleteDialog
+          talent={talent}
+          sleep={sleep}
+          returnTo={openButton}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -49,36 +60,23 @@ function DeleteSection({ talent, sleep }: { talent: Talent; sleep?: Sleep }) {
 function DeleteDialog({
   talent,
   sleep,
+  returnTo,
   onClose,
 }: {
   talent: Talent;
   sleep?: Sleep;
+  returnTo: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
   const t = useTranslations('talentDelete');
   const terms = useTerms();
   const router = useRouter();
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModalDialog(returnTo);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [failure, setFailure] = useState<ApiFailure>();
   const matches = sameWord(typed) === sameWord(t('phrase'));
-
-  // A modal dialog in the browser (focus kept inside, Escape closes); `open` where showModal is
-  // missing (jsdom).
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (typeof dialog.showModal === 'function') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      dialog.setAttribute('open', '');
-    }
-    return () => {
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-    };
-  }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -147,14 +145,14 @@ function DeleteDialog({
           >
             {t('cancel')}
           </button>
-          <button
+          <ActionButton
             type="submit"
             className="button-danger"
             data-testid="talent-delete-confirm"
-            disabled={!matches || busy}
+            unavailable={!matches || busy}
           >
             {busy ? t('deleting') : t('confirm')}
-          </button>
+          </ActionButton>
         </div>
       </form>
     </dialog>

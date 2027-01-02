@@ -7,7 +7,9 @@
 #                  change, the existing image is retagged instead of rebuilt.
 #   deploy-staging prisma migrate deploy (migration URL: environment secret, this step only) ->
 #                  api/worker revisions without traffic -> smoke -> shift traffic and move the jobs to
-#                  the same image -> Worker -> E2E @smoke
+#                  the same image -> Worker -> E2E @smoke -> record the digest that passed, which is
+#                  what deploy-production.yml releases (T-059)
+# The Cloud Run steps are scripts/ci/release/cloud-run.sh, shared with production.
 #
 # Until T-010 provisions staging, the steps that need GCP or Cloudflare skip cleanly:
 #   - no `GCP_WIF_PROVIDER` variable -> the image is built, scanned and cached, but not pushed;
@@ -159,9 +161,10 @@ jobs:
       contents: read
       id-token: write
     env:
-      IMAGE: ${{ needs.image.outputs.image }}
+      ENV_NAME: stg
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      BASE_URL: ${{ vars.STAGING_BASE_URL }}
       API_SERVICE: tahub-api-stg
-      WORKER_SERVICE: tahub-worker-stg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,6 +177,13 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      # Deploy by digest: what is tested here is exactly what production gets later.
+      - name: Image digest
+        id: resolve
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+        run: scripts/ci/release/cloud-run.sh resolve
+
       # The direct (non-pooled) migration URL is a GitHub Environment secret used by this step only
       # (ADR-0017, ADR-0013). No other step or job receives it.
       - name: Migrate staging database (prisma migrate deploy)
@@ -185,41 +195,17 @@ jobs:
           pnpm exec prisma migrate deploy
 
       - name: Deploy api and worker revisions without traffic
-        id: deploy
-        run: |
-          tag="sha-${SHA::12}"
-          echo "tag=$tag" >>"$GITHUB_OUTPUT"
-          # GIT_SHA is set here, not baked in: an image retagged for a new commit keeps its old layers.
-          for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
-            gcloud run deploy "$svc" --image "$IMAGE" --region "$REGION" --no-traffic --tag "$tag" \
-              --update-env-vars "GIT_SHA=$SHA" --quiet
-          done
-      - name: Smoke the new api revision (getHealth)
         env:
-          TAG: ${{ steps.deploy.outputs.tag }}
-          PROXY_AUTH_SECRET: ${{ vars.STAGING_PROXY_AUTH_SECRET }}
-        run: |
-          url="$(gcloud run services describe "$API_SERVICE" --region "$REGION" --format=json |
-            jq -r --arg t "$TAG" '.status.traffic[] | select(.tag == $t) | .url')"
-          [ -n "$url" ] || { echo "::error::no URL for revision tag $TAG"; exit 1; }
-          proxy_auth="$(gcloud secrets versions access latest --secret "$PROXY_AUTH_SECRET")"
-          echo "::add-mask::$proxy_auth"
-          body="$(curl -fsS --retry 5 --retry-all-errors -H "X-Proxy-Auth: $proxy_auth" "$url/api/v1/health")"
-          echo "$body" | jq -e '.status == "ok"' >/dev/null
+          IMAGE: ${{ steps.resolve.outputs.image }}
+        run: scripts/ci/release/cloud-run.sh deploy
+      - name: Smoke the new api revision (getHealth, sign-in link request)
+        env:
+          SMOKE_SECRET: ${{ vars.STAGING_PROXY_AUTH_SECRET }}
+        run: scripts/ci/release/cloud-run.sh smoke
       - name: Shift traffic to the new revisions and move the jobs to the same image
         env:
-          TAG: ${{ steps.deploy.outputs.tag }}
-          # Every job 70-run.sh runs on the backend image. They move only after the smoke check, with
-          # the services, so none is ahead of or behind them.
-          RUN_JOBS: tahub-ops-stg tahub-ops-refresh-stg tahub-backup-stg tahub-restore-test-stg
-        run: |
-          for svc in "$API_SERVICE" "$WORKER_SERVICE"; do
-            gcloud run services update-traffic "$svc" --region "$REGION" --to-tags "$TAG=100" --quiet
-          done
-          # shellcheck disable=SC2086 # one word per job name
-          for job in $RUN_JOBS; do
-            gcloud run jobs update "$job" --image "$IMAGE" --region "$REGION" --quiet
-          done
+          IMAGE: ${{ steps.resolve.outputs.image }}
+        run: scripts/ci/release/cloud-run.sh shift
 
       - name: Build and deploy the edge Worker (tahub-stg)
         env:
@@ -246,3 +232,17 @@ jobs:
         env:
           E2E_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: pnpm e2e -- --grep @smoke --project=desktop-chrome
+
+      # The evidence deploy-production.yml asks for. Written only when every step above passed.
+      - name: Record the digest that passed staging
+        env:
+          IMAGE: ${{ steps.resolve.outputs.image }}
+        run: |
+          mkdir -p promotion
+          jq -n --arg sha "$SHA" --arg digest "${IMAGE##*@}" '{sha: $sha, digest: $digest}' >promotion/staging-passed.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-passed-${{ env.SHA }}
+          path: promotion/staging-passed.json
+          if-no-files-found: error
+          retention-days: 30

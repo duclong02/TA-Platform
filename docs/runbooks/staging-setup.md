@@ -192,6 +192,8 @@ as ok with its version. Then check that the first Admin can request a sign-in li
 account's policy and the secrets (it keeps key names only, never values). `--record <file>` saves
 what it read, without values or addresses; `--from-file <file>` checks such a recording.
 
+Production, releases, rollback and the rehearsals: `release.md`.
+
 ## Later
 
 | Event | What to do |

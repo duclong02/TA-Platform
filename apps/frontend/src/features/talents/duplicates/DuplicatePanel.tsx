@@ -7,7 +7,7 @@
 //   fields to take from the submitted data; the other matches stay separate (Q-054).
 // A 400 VALIDATION_FAILED on `duplicateDecision.mergeIntoTalentId` (merge_target_missing /
 // merge_target_not_a_match) is shown here, as a panel message.
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { components } from '@tahub/contracts';
 import { useTranslations } from '@/i18n';
 import type { ApiFailure } from '@/shell/api/failure';
@@ -68,6 +68,12 @@ export function DuplicatePanel({
   const acknowledgedMatchIds = matches.map((m) => m.talentId);
   // The chosen target must still be one of the listed matches.
   const chosen = target && acknowledgedMatchIds.includes(target) ? target : null;
+  // The panel is locked while the decision is sent, which would drop the focus.
+  const heading = useRef<HTMLHeadingElement>(null);
+  function decide(decision: DuplicateDecision) {
+    heading.current?.focus();
+    onDecide(decision);
+  }
 
   return (
     <section
@@ -76,7 +82,9 @@ export function DuplicatePanel({
       data-testid="duplicate-panel"
       role="region"
     >
-      <h2 id={`${name}-title`}>{t('title', { count: matches.length })}</h2>
+      <h2 ref={heading} tabIndex={-1} id={`${name}-title`}>
+        {t('title', { count: matches.length })}
+      </h2>
       <p>{t('intro')}</p>
       <fieldset disabled={busy}>
         <legend className="visually-hidden">{t('matches')}</legend>
@@ -135,7 +143,7 @@ export function DuplicatePanel({
           <button
             type="button"
             data-testid="duplicate-keep-separate"
-            onClick={() => onDecide({ decision: 'KEEP_SEPARATE', acknowledgedMatchIds })}
+            onClick={() => decide({ decision: 'KEEP_SEPARATE', acknowledgedMatchIds })}
           >
             {t('keepSeparate')}
           </button>
@@ -146,7 +154,7 @@ export function DuplicatePanel({
             disabled={!chosen}
             onClick={() =>
               chosen &&
-              onDecide({
+              decide({
                 decision: 'MERGE',
                 acknowledgedMatchIds,
                 mergeIntoTalentId: chosen,

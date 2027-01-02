@@ -7,10 +7,10 @@
 // - AC4: getParseItem every 3 s, "Still processing…" after 2 minutes; a 503 on a poll is ignored.
 // - AC5: a duplicate file shows the existing item or talent.
 // - AC7: a 503 on create/complete shows the banner, one retry after Retry-After, then "Try again".
-import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { useLocale, useTerms, useTranslations } from '@/i18n';
 import type { Sleep } from '@/shell/api/useApiQuery';
+import { AppLink } from '@/shell/AppLink';
 import { FAILED_ITEM_PATH, REVIEW_ITEM_PATH, TALENT_VIEW_PATH, buildHref } from '@/shell/routes';
 import { ServiceUnavailableBanner, useFailureMessage } from '@/states';
 import { CONSENT_SOURCES } from '@/features/talents/consent';
@@ -149,8 +149,6 @@ function StatusView({ phase }: { phase: Exclude<Phase, { s: 'idle' }> }) {
       className={`upload-status upload-status-${phase.s.toLowerCase()}`}
       data-testid="upload-status"
       data-status={phase.s}
-      role="status"
-      aria-live="polite"
     >
       {busy && <span className="spinner" data-testid="upload-spinner" aria-hidden="true" />}
       <p className="upload-status-text">{t(`status.${phase.s}`)}</p>
@@ -166,25 +164,25 @@ function StatusView({ phase }: { phase: Exclude<Phase, { s: 'idle' }> }) {
               ))}
             </ul>
           )}
-          <Link
+          <AppLink
             data-testid="upload-result-link"
             href={buildHref(phase.s === 'PARSED' ? REVIEW_ITEM_PATH : FAILED_ITEM_PATH, {
               id: phase.item.id,
             })}
           >
             {phase.s === 'PARSED' ? t('openDraft') : t('openFailed')}
-          </Link>
+          </AppLink>
         </>
       )}
       {phase.s === 'DUPLICATE' &&
         (() => {
           const href = existingHref(phase.result);
           return href ? (
-            <Link data-testid="upload-existing-link" href={href}>
+            <AppLink data-testid="upload-existing-link" href={href}>
               {phase.result.existingTalentId
                 ? t('openExistingTalent', terms)
                 : t('openExistingItem')}
-            </Link>
+            </AppLink>
           ) : null;
         })()}
     </div>
@@ -360,9 +358,7 @@ export function UploadView({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
         >
-          <label htmlFor={inputId} className="button-like upload-choose">
-            {t('chooseFile')}
-          </label>
+          {/* The input comes first: its focus ring is drawn on the label after it. */}
           <input
             id={inputId}
             className="visually-hidden"
@@ -375,6 +371,9 @@ export function UploadView({
               e.target.value = '';
             }}
           />
+          <label htmlFor={inputId} className="button-like upload-choose">
+            {t('chooseFile')}
+          </label>
           <p className="upload-hint">{t('dropHint')}</p>
           <p className="upload-hint">{t('allowed')}</p>
           {file && (
@@ -395,7 +394,8 @@ export function UploadView({
 
       <PhotoCapture capture={capture} busy={busy} onDone={submitPhotos} />
 
-      <div className="upload-result">
+      {/* Always on the page, so that each new status inside it is announced (TC-117). */}
+      <div className="upload-result" aria-live="polite">
         {phase.s === 'uploading' && phase.unavailable && <ServiceUnavailableBanner />}
         {phase.s !== 'idle' && <StatusView phase={phase} />}
         {shownError && <ErrorMessage error={shownError} />}

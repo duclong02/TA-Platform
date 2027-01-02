@@ -92,22 +92,17 @@ if ((DRY_RUN)); then
   show psql -v ON_ERROR_STOP=1 -v VERBOSITY=terse --no-psqlrc -q -At -f -
   sql '***' '***' '***' | sed 's/^/#   /'
 else
-  # postgresql://user:password@host[:port]/database?...  -> libpq environment, not arguments.
-  url=$(<"$(secret_path db_migration_url)")
-  [[ $url =~ ^postgres(ql)?://([^:@/]+):([^@/]+)@([^:/?]+)(:([0-9]+))?/([^?]+) ]] ||
-    die "unexpected form of the connection URI"
-  owner=${BASH_REMATCH[2]} owner_password=${BASH_REMATCH[3]} host=${BASH_REMATCH[4]}
-  port=${BASH_REMATCH[6]:-5432} database=${BASH_REMATCH[7]}
+  parse_pg_url "$(secret_path db_migration_url)"
   sql "$(<"$(secret_path db_app_password)")" "$(<"$(secret_path db_ops_password)")" \
     "$(<"$(secret_path db_backup_password)")" |
-    PGHOST=$host PGPORT=$port PGUSER=$owner PGPASSWORD=$owner_password PGDATABASE=$database \
-      PGSSLMODE=require psql -v ON_ERROR_STOP=1 -v VERBOSITY=terse --no-psqlrc -q -At -f -
+    with_pg "" psql -v ON_ERROR_STOP=1 -v VERBOSITY=terse --no-psqlrc -q -At -f -
 fi
 
 # 5. Connection strings. The api and the worker use the pooled host (ADR-0004).
 if ((DRY_RUN)); then
   note "write $(secret_path db_app_url) (pooled), db_ops_url, db_backup_url (direct), sslmode=verify-full"
 else
+  host=$PG_URL_HOST port=$PG_URL_PORT database=$PG_URL_DB
   first=${host%%.*}
   pooled="${first%-pooler}-pooler.${host#*.}"
   direct="${first%-pooler}.${host#*.}"

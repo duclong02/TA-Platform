@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useFormatter, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import { useApiQuery, type Sleep } from '@/shell/api/useApiQuery';
+import { TableScroll } from '@/shell/TableScroll';
 import { Empty, QueryStateView } from '@/states';
 
 export const HISTORY_PAGE_SIZE = 25;
@@ -49,7 +50,7 @@ function HistoryPage({
         const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
         return (
           <>
-            <div className="table-scroll">
+            <TableScroll label={t('history')}>
               <table className="data-table" data-testid="history-table">
                 <caption className="visually-hidden">{t('history')}</caption>
                 <thead>
@@ -86,7 +87,7 @@ function HistoryPage({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroll>
             {pages > 1 && (
               <nav aria-label={t('historyPages')} className="pager">
                 <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>

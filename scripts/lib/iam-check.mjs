@@ -434,8 +434,14 @@ export function evaluate(expectedFile, snapshot, settings) {
     if (name.endsWith(`-${env}`) && !(name in expected.scheduler))
       findings.push(`EXTRA Scheduler job: ${name}`);
 
-  // 5. Federation (ADR-0017): main branch of this repository only, and no JSON keys anywhere.
-  const condition = `assertion.repository=='${settings.GITHUB_REPO}' && assertion.ref=='refs/heads/main'`;
+  // 5. Federation (ADR-0017, CTO #58): exactly this repository and the environment's required
+  // claims, and no JSON keys anywhere.
+  const condition = Object.entries({
+    repository: settings.GITHUB_REPO,
+    ...expected.federation[env],
+  })
+    .map(([claim, value]) => `assertion.${claim}=='${value}'`)
+    .join(' && ');
   const providers = snapshot.wifProviders ?? [];
   if (providers.length !== 1)
     findings.push(`workload identity pool: ${providers.length} providers (want 1)`);

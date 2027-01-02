@@ -7,9 +7,10 @@
 // Both: the duplicate panel of T-029 (Merge into one chosen talent or Keep separate, Q-054)
 // before anything is saved; a 409 VERSION_CONFLICT names who was first. The queue / list is
 // never reloaded by the page itself: Back opens it (one list call).
-import Link from 'next/link';
+import { ActionButton } from '@/shell/ActionButton';
+import { AppLink } from '@/shell/AppLink';
 import { useSearchParams } from 'next/navigation';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTerms, useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
@@ -48,8 +49,15 @@ export function CvPreview({ cvFileId, sleep }: { cvFileId: string; sleep?: Sleep
     () => apiClient().GET('/cv-files/{cvFileId}/link', { params: { path: { cvFileId } } }),
     { sleep },
   );
-  if (state.status === 'loading') return <Loading />;
-  if (state.status === 'unavailable') return <ServiceUnavailableBanner />;
+  // The preview's height is held while the link is fetched: on a phone it is above the form, which
+  // would otherwise be pushed off the screen as it appears (CLS, P-06).
+  if (state.status === 'loading' || state.status === 'unavailable') {
+    return (
+      <div className="cv-preview cv-preview-loading">
+        {state.status === 'loading' ? <Loading /> : <ServiceUnavailableBanner />}
+      </div>
+    );
+  }
   if (state.status === 'success' && state.data.previewable && state.data.url) {
     return (
       <iframe
@@ -93,6 +101,11 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
   );
   const [conflict, setConflict] = useState<{ by: string | null } | null>(null);
   const [done, setDone] = useState<ParseItemOutcome | null>(null);
+  // Once the item is closed the button is gone: its focus goes to what was answered.
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if ((done || conflict) && document.activeElement === document.body) result.current?.focus();
+  }, [done, conflict]);
 
   async function send(duplicateDecision?: DuplicateDecision) {
     if (busy || done || conflict) return;
@@ -200,6 +213,8 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
         {failure && <ErrorState failure={failure} />}
         {conflict && (
           <div
+            ref={result}
+            tabIndex={-1}
             role="alert"
             className="state state-error"
             data-testid={kind === 'review' ? 'review-conflict' : 'resolve-conflict'}
@@ -213,6 +228,8 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
         )}
         {done && (
           <div
+            ref={result}
+            tabIndex={-1}
             className="notice notice-success"
             data-testid={kind === 'review' ? 'review-approved' : 'resolve-done'}
           >
@@ -223,32 +240,32 @@ function Editor({ kind, item, sleep }: { kind: Kind; item: ParseItem; sleep?: Sl
                   ? t('approved', terms)
                   : t('resolved', terms)}
             </p>
-            <Link
+            <AppLink
               href={buildHref(TALENT_VIEW_PATH, { id: done.talentId })}
               data-testid={kind === 'review' ? 'review-talent-link' : 'resolve-talent-link'}
             >
               {t('openTalent', terms)}
-            </Link>
+            </AppLink>
           </div>
         )}
         {duplicates && !closed && <p className="hint">{tc('decideFirst')}</p>}
         <div className="form-actions">
-          <Link
+          <AppLink
             href={backPath}
             className="button-link"
             data-testid={kind === 'review' ? 'review-back' : 'failed-back'}
           >
             {kind === 'review' ? t('backToQueue') : t('backToFailed')}
-          </Link>
+          </AppLink>
           {!closed && (
-            <button
+            <ActionButton
               type="submit"
               className="button-primary"
               data-testid={kind === 'review' ? 'review-approve' : 'resolve-save'}
-              disabled={busy || Boolean(duplicates)}
+              unavailable={busy || Boolean(duplicates)}
             >
               {busy ? tp('saving') : kind === 'review' ? t('approve') : t('save', terms)}
-            </button>
+            </ActionButton>
           )}
         </div>
       </div>
@@ -264,13 +281,13 @@ function ItemClosed({ kind, item }: { kind: Kind; item: ParseItem }) {
     <div className="state state-empty" data-testid="parse-item-closed">
       <p>{t(`closed.${item.status}`)}</p>
       {item.talentId && (
-        <Link href={buildHref(TALENT_VIEW_PATH, { id: item.talentId })}>
+        <AppLink href={buildHref(TALENT_VIEW_PATH, { id: item.talentId })}>
           {t('openTalent', terms)}
-        </Link>
+        </AppLink>
       )}{' '}
-      <Link href={kind === 'review' ? REVIEW_PATH : FAILED_PATH}>
+      <AppLink href={kind === 'review' ? REVIEW_PATH : FAILED_PATH}>
         {kind === 'review' ? t('backToQueue') : t('backToFailed')}
-      </Link>
+      </AppLink>
     </div>
   );
 }
@@ -311,9 +328,9 @@ function ItemPage({ kind, id, sleep }: { kind: Kind; id: string | null; sleep?: 
     body = (
       <div className="state state-empty" data-testid="parse-item-not-found">
         <p>{t('notFound')}</p>
-        <Link href={kind === 'review' ? REVIEW_PATH : FAILED_PATH}>
+        <AppLink href={kind === 'review' ? REVIEW_PATH : FAILED_PATH}>
           {kind === 'review' ? t('backToQueue') : t('backToFailed')}
-        </Link>
+        </AppLink>
       </div>
     );
   } else {

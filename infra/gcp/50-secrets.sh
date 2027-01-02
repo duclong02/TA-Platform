@@ -5,8 +5,8 @@
 # added only when the content changed; older ones are then destroyed (ADR-0012). Safe to re-run:
 # run it again after a value arrives (T-068 Neon key, T-070 Cloudflare analytics token).
 #
-# Plus tahub-smoke-<env>: the current proxy key alone, for the smoke step of main.yml
-# (GitHub variable STAGING_PROXY_AUTH_SECRET), readable by the deploy account only.
+# Plus tahub-smoke-<env>: the current proxy key alone, for the smoke step after a deploy (main.yml,
+# deploy-production.yml; decision #55), readable by the deploy account only.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 init "$@"
@@ -28,6 +28,10 @@ BACKUP_KEYS=(databaseUrl=db_backup_url resendApiKey=resend_api_key
   opsR2AccessKeyId=r2_backup_opsro_access_key_id
   opsR2SecretAccessKey=r2_backup_opsro_secret_access_key)
 }
+
+# The hourly ops job of production refuses to start without the Cloudflare token, and its schedule
+# is on from the first day there.
+if [[ $ENV_NAME == prod ]]; then OPS_KEYS=("${OPS_KEYS[@]/cloudflareApiToken\?=/cloudflareApiToken=}"); fi
 
 # build_json OUT ENTRY...: values are read by jq from the files (--rawfile), never from arguments.
 build_json() {

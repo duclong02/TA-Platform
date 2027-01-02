@@ -293,3 +293,14 @@ describe('manual entry (FE-022 AC2-AC5, INT-008.2-.3)', () => {
     expect(screen.queryByTestId('resolve-save')).toBeNull();
   });
 });
+
+describe('the lists on a phone (T-075, P-07)', () => {
+  it('a wide table scrolls inside a named, focusable region, not the page', async () => {
+    renderWith(<FailedListView />);
+    const region = (await screen.findByTestId('failed-table')).parentElement!;
+    expect(region.className).toBe('table-scroll');
+    expect(region.getAttribute('role')).toBe('region');
+    expect(region.getAttribute('tabindex')).toBe('0');
+    expect(region.getAttribute('aria-label')).toBeTruthy();
+  });
+});

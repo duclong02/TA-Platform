@@ -60,7 +60,7 @@ init() {
 }
 
 load_env() {
-  [[ -f $ENV_FILE ]] || die "no env file $ENV_FILE (copy infra/env/stg.env.example)"
+  [[ -f $ENV_FILE ]] || die "no env file $ENV_FILE (copy infra/env/stg.env.example or prod.env.example)"
   local line key image_tag=${IMAGE_TAG:-}
   for key in $ENV_KEYS; do printf -v "$key" '%s' ''; done
   while IFS= read -r line || [[ -n $line ]]; do
@@ -75,10 +75,29 @@ load_env() {
   if [[ -n $image_tag ]]; then IMAGE_TAG=$image_tag; fi
   ENV_NAME=${ENV_NAME:-stg}
   [[ $ENV_NAME == stg || $ENV_NAME == prod ]] || die "ENV_NAME must be stg or prod"
+  check_environment
   SECRETS_DIR=${SECRETS_DIR:-$HOME/.tahub-secrets/$ENV_NAME}
   case "$SECRETS_DIR/" in
     "$REPO_ROOT"/*) die "SECRETS_DIR must be outside the repository" ;;
   esac
+}
+
+# A settings file copied from the other environment and only partly edited must not create or
+# overwrite anything over there (T-059).
+check_environment() {
+  local app_env=staging other=prod key sibling
+  if [[ $ENV_NAME == prod ]]; then app_env=production other=stg; fi
+  [[ -z $APP_ENV || $APP_ENV == "$app_env" ]] ||
+    die "APP_ENV must be $app_env when ENV_NAME is $ENV_NAME"
+  for key in R2_BUCKET_CV R2_BUCKET_BACKUPS R2_BUCKET_OPS WORKER_NAME NEON_PROJECT_NAME; do
+    [[ ! ${!key} =~ -$other($|-) ]] || die "$key names the other environment: ${!key}"
+  done
+  # The queue parse-cv and the channel slots are not named per environment, so each environment
+  # has its own project. Compared with the other settings file when it is next to this one.
+  sibling="$(dirname "$ENV_FILE")/$other.env"
+  if [[ -n $PROJECT_ID && -f $sibling ]] && grep -qxF "PROJECT_ID=$PROJECT_ID" "$sibling"; then
+    die "PROJECT_ID is the project of $other.env: production and staging need their own projects"
+  fi
 }
 
 # require KEY...: fails on an empty setting; a dry run shows <KEY> instead.
@@ -154,7 +173,7 @@ secret_path() { printf '%s/%s' "$SECRETS_DIR" "$1"; }
 
 require_secret_file() {
   ((DRY_RUN)) && return 0
-  [[ -s $(secret_path "$1") ]] || die "missing $(secret_path "$1") (docs/runbooks/staging-setup.md)"
+  [[ -s $(secret_path "$1") ]] || die "missing $(secret_path "$1") (docs/runbooks/staging-setup.md; production: release.md)"
 }
 
 # generate_secret FILE SUFFIX: a random value, written once and kept.
@@ -174,6 +193,32 @@ write_secret_file() {
   mkdir -p "$SECRETS_DIR"
   printf '%s' "$2" >"$(secret_path "$1")"
   chmod 600 "$(secret_path "$1")" # umask does not change the mode of an existing file
+}
+
+staging_only() {
+  [[ $ENV_NAME == stg ]] || die "rehearsals run on staging only, never on $ENV_NAME"
+}
+
+# parse_pg_url FILE: postgresql://user:password@host[:port]/database[?sslmode=...] into PG_URL_*,
+# to reach libpq through the environment and never through arguments.
+parse_pg_url() {
+  local url
+  url=$(<"$1")
+  [[ $url =~ ^postgres(ql)?://([^:@/]+):([^@/]+)@([^:/?]+)(:([0-9]+))?/([^?]+) ]] ||
+    die "unexpected form of the connection URL in $1"
+  PG_URL_USER=${BASH_REMATCH[2]} PG_URL_PASSWORD=${BASH_REMATCH[3]} PG_URL_HOST=${BASH_REMATCH[4]}
+  PG_URL_PORT=${BASH_REMATCH[6]:-5432} PG_URL_DB=${BASH_REMATCH[7]}
+  PG_URL_SSLMODE=require
+  if [[ $url =~ [?\&]sslmode=([a-z-]+) ]]; then PG_URL_SSLMODE=${BASH_REMATCH[1]}; fi
+}
+
+# with_pg DATABASE CMD...: CMD with the parsed connection in its environment ("" = the URL's own
+# database). Standard input is passed through.
+with_pg() {
+  local database=$1
+  shift
+  PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD \
+    PGDATABASE=${database:-$PG_URL_DB} PGSSLMODE=$PG_URL_SSLMODE "$@"
 }
 
 # auth_curl TOKEN_FILE_OR_DASH CURL_ARGS...: a bearer token given to curl on stdin (-K -), so it is

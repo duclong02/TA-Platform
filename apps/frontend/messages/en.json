@@ -311,7 +311,8 @@
     "saving": "Saving…",
     "saved": "Saved: {title}.",
     "cancel": "Cancel",
-    "reload": "Reload the positions"
+    "reload": "Reload the positions",
+    "tableCaption": "Table of positions"
   },
   "adminLists": {
     "title": "Status and channel lists",
@@ -454,7 +455,9 @@
       "FAILED": "This item is in the failed list.",
       "APPROVED": "This draft was already approved.",
       "RESOLVED_MANUALLY": "This item was already entered by hand."
-    }
+    },
+    "reviewTable": "Table of drafts waiting for review",
+    "failedTable": "Table of unreadable CVs"
   },
   "talentDelete": {
     "open": "Delete permanently",

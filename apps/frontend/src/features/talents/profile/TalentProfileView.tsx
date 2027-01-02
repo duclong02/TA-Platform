@@ -5,7 +5,8 @@
 // History tab opens (INT-004.4), `listUsers` only when the owner picker opens (INT-004.5, TC-133).
 // The form's value lists and provinces (INT-010.0) and positions (INT-010.1) come from the
 // app-session caches (ambient). Any signed-in user may edit (BR-003).
-import Link from 'next/link';
+import { ActionButton } from '@/shell/ActionButton';
+import { AppLink } from '@/shell/AppLink';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { components } from '@tahub/contracts';
@@ -41,7 +42,7 @@ export function TalentProfileView({ talentId, sleep }: { talentId: string | null
       <section className="state state-empty" data-testid="talent-not-found">
         <h1>{t('notFoundTitle', terms)}</h1>
         <p>{t('notFound', terms)}</p>
-        <Link href={TALENTS_PATH}>{t('backToList', terms)}</Link>
+        <AppLink href={TALENTS_PATH}>{t('backToList', terms)}</AppLink>
       </section>
     );
   }
@@ -206,7 +207,7 @@ function TalentProfile({
   return (
     <article aria-labelledby="talent-title" className="talent-profile">
       <p>
-        <Link href={TALENTS_PATH}>{t('backToList', terms)}</Link>
+        <AppLink href={TALENTS_PATH}>{t('backToList', terms)}</AppLink>
       </p>
       <ConsentWithdrawnBanner talent={talent} />
 
@@ -268,25 +269,24 @@ function TalentProfile({
               )}
               {dirty && <span className="hint">{t('unsaved')}</span>}
               <div className="form-actions">
-                <button
-                  type="button"
+                <ActionButton
                   data-testid="talent-discard"
-                  disabled={!dirty || busy}
+                  unavailable={!dirty || busy}
                   onClick={() => {
                     setDraft(toDraft(talent));
                     setError(undefined);
                   }}
                 >
                   {t('discard')}
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
                   type="submit"
                   className="button-primary"
                   data-testid="talent-save"
-                  disabled={!dirty || busy}
+                  unavailable={!dirty || busy}
                 >
                   {busy ? t('saving') : t('save')}
-                </button>
+                </ActionButton>
               </div>
             </div>
           </form>

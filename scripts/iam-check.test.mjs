@@ -23,28 +23,36 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const PROJECT = 'tahub-stg-test';
 const DEPLOYER = 'user:deployer@example.test';
 const CTO = 'user:cto@example.test';
-const sa = (name) => `tahub-${name}-stg@${PROJECT}.iam.gserviceaccount.com`;
+const sa = (name, env = 'stg', project = PROJECT) =>
+  `tahub-${name}-${env}@${project}.iam.gserviceaccount.com`;
 const member = (name) => `serviceAccount:${sa(name)}`;
 
-const envFile = join(tmp, 'stg.env');
-{
-  const values = {
-    PROJECT_ID: PROJECT,
-    BILLING_ACCOUNT: '000000-000000-000000',
-    DEPLOYER_MEMBER: DEPLOYER,
-    CTO_STAGING_MEMBER: CTO,
-    CF_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
-    CF_WORKERS_SUBDOMAIN: 'synthetic',
-    NEON_PROJECT_ID: 'synthetic-project-000000',
-    EMAIL_FROM: 'sender',
-    IMAGE_TAG: 'abc123',
-    SECRETS_DIR: join(tmp, 'secrets'),
-  };
-  let text = readFileSync(join(root, 'infra', 'env', 'stg.env.example'), 'utf8');
+function writeSettings(example, file, values) {
+  let text = readFileSync(join(root, 'infra', 'env', example), 'utf8');
   for (const [k, v] of Object.entries(values))
     text = text.replace(new RegExp(`^${k}=.*$`, 'm'), `${k}=${v}`);
-  writeFileSync(envFile, text);
+  writeFileSync(file, text);
 }
+const VALUES = {
+  BILLING_ACCOUNT: '000000-000000-000000',
+  DEPLOYER_MEMBER: DEPLOYER,
+  CF_ACCOUNT_ID: '0123456789abcdef0123456789abcdef',
+  CF_WORKERS_SUBDOMAIN: 'synthetic',
+  NEON_PROJECT_ID: 'synthetic-project-000000',
+  EMAIL_FROM: 'sender',
+  IMAGE_TAG: 'abc123',
+  SECRETS_DIR: join(tmp, 'secrets'),
+};
+const envFile = join(tmp, 'stg.env');
+writeSettings('stg.env.example', envFile, {
+  ...VALUES,
+  PROJECT_ID: PROJECT,
+  CTO_STAGING_MEMBER: CTO,
+});
+// Production has its own project (T-059) and no staging identity.
+const PROD_PROJECT = 'tahub-prod-test';
+const prodEnvFile = join(tmp, 'prod.env');
+writeSettings('prod.env.example', prodEnvFile, { ...VALUES, PROJECT_ID: PROD_PROJECT });
 
 // --- the project that the scripts describe -------------------------------------------------------
 
@@ -77,6 +85,7 @@ function describedProject(env = 'stg', file = envFile) {
     schedulers: {},
     providers: [],
     keys: {},
+    projectId: env === 'prod' ? PROD_PROJECT : PROJECT,
   };
   const flag = (words, name) => {
     const joined = words.find((w) => w.startsWith(`${name}=`));
@@ -167,11 +176,11 @@ function describedProject(env = 'stg', file = envFile) {
   state.secrets[`tahub-smoke-${env}`].value = 'canary-proxy';
   for (const s of Object.values(state.secrets)) s.versions = ['ENABLED'];
   state.r2 = {
-    'id-api': { 'tahub-stg-cv': 'rw' },
-    'id-worker': { 'tahub-stg-cv': 'rw' },
-    'id-ops': { 'tahub-stg-ops': 'rw' },
-    'id-backup': { 'tahub-stg-backups': 'rw' },
-    'id-opsro': { 'tahub-stg-ops': 'r' },
+    'id-api': { [`tahub-${env}-cv`]: 'rw' },
+    'id-worker': { [`tahub-${env}-cv`]: 'rw' },
+    'id-ops': { [`tahub-${env}-ops`]: 'rw' },
+    'id-backup': { [`tahub-${env}-backups`]: 'rw' },
+    'id-opsro': { [`tahub-${env}-ops`]: 'r' },
   };
   return state;
 }
@@ -215,7 +224,7 @@ function fakeGcloud(state) {
     if (c.startsWith('iam service-accounts list'))
       return json(
         Object.keys(state.accounts).map((n) => ({
-          email: `${n}@${PROJECT}.iam.gserviceaccount.com`,
+          email: `${n}@${state.projectId}.iam.gserviceaccount.com`,
         })),
       );
     if (c.startsWith('iam service-accounts get-iam-policy'))
@@ -350,16 +359,7 @@ describe('iam:check', () => {
   // Decision #55: the smoke secret, read by the deploy account, in staging and in production.
   for (const env of ['stg', 'prod'])
     it(`expects the smoke secret and its one reader in ${env}`, async () => {
-      let file = envFile;
-      if (env === 'prod') {
-        file = join(tmp, 'prod.env');
-        writeFileSync(
-          file,
-          readFileSync(envFile, 'utf8')
-            .replace('ENV_NAME=stg', 'ENV_NAME=prod')
-            .replace('APP_ENV=staging', 'APP_ENV=production'),
-        );
-      }
+      const file = env === 'prod' ? prodEnvFile : envFile;
       const state = describedProject(env, file);
       const ok = await check(state, [], env, file);
       assert.equal(ok.code, 0, ok.text);
@@ -371,6 +371,95 @@ describe('iam:check', () => {
       assert.match(gone.text, new RegExp(`MISSING secret: tahub-smoke-${env}`));
       assert.match(gone.text, new RegExp(`MISSING right: tahub-deploy.* on ${secret}`));
     });
+
+  // CTO decision #58: production also requires the GitHub environment; staging must not.
+  const MAIN = "assertion.repository=='duclong02/TA-Platform' && assertion.ref=='refs/heads/main'";
+  const PRODUCTION = `${MAIN} && assertion.environment=='production'`;
+  for (const [name, env, condition] of [
+    ['production without the environment condition', 'prod', MAIN],
+    [
+      'production open to another environment',
+      'prod',
+      `${MAIN} && assertion.environment=='staging'`,
+    ],
+    [
+      'production with the environment as an alternative',
+      'prod',
+      PRODUCTION.replace(/&& (?=assertion\.env)/, '|| '),
+    ],
+    [
+      'production from any branch',
+      'prod',
+      PRODUCTION.replace("assertion.ref=='refs/heads/main' && ", ''),
+    ],
+    ['staging tied to an environment', 'stg', `${MAIN} && assertion.environment=='staging'`],
+  ])
+    it(`fails on ${name} (#58)`, async () => {
+      const file = env === 'prod' ? prodEnvFile : envFile;
+      const state = describedProject(env, file);
+      assert.equal(state.providers[0].attributeCondition, env === 'prod' ? PRODUCTION : MAIN);
+      state.providers[0].attributeCondition = condition;
+      const r = await check(state, [], env, file);
+      assert.equal(r.code, 1, r.text);
+      assert.match(r.text, /the condition is not/);
+    });
+
+  // T-059: `pnpm iam:check -- --env prod` without a cloud account, on a recording.
+  it('checks a recording of production from a file, through the command line (--env prod)', async () => {
+    const state = describedProject('prod', prodEnvFile);
+    const file = join(tmp, 'recording-prod.json');
+    const live = await check(state, ['--record', file], 'prod', prodEnvFile);
+    assert.equal(live.code, 0, live.text);
+    const recording = readFileSync(file, 'utf8');
+    assert.ok(!PERSONAL.test(recording), recording.match(PERSONAL)?.[0]);
+    assert.doesNotMatch(recording, /-stg\b|probe|TokenCreator/, 'nothing of staging');
+    const cli = () =>
+      spawnSync(
+        process.execPath,
+        [
+          join(root, 'scripts', 'iam-check.mjs'),
+          '--',
+          '--env',
+          'prod',
+          '--env-file',
+          prodEnvFile,
+        ].concat(['--from-file', file]),
+        { encoding: 'utf8' },
+      );
+    const ok = cli();
+    assert.equal(ok.status, 0, ok.stderr);
+    for (const line of [
+      'tahub-scheduler',
+      'roles/run.invoker on job:tahub-restore-test-prod',
+      'roles/secretmanager.secretAccessor on secret:tahub-smoke-prod',
+      'iam:check prod: OK',
+    ])
+      assert.ok(ok.stdout.includes(line), line);
+    assert.equal(ok.stdout.match(/exception +tahub-deploy-prod may override job:/g)?.length, 4);
+    assert.doesNotMatch(ok.stdout, /CTO staging identity/);
+
+    // A staging identity that may act as a runtime account in production is a finding.
+    const bad = JSON.parse(recording);
+    bad.accountPolicies['tahub-api-prod'].push({
+      role: 'roles/iam.serviceAccountTokenCreator',
+      members: ['user:***'],
+    });
+    writeFileSync(file, JSON.stringify(bad));
+    const r = cli();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /EXTRA right: user:\*\*\* has roles\/iam\.serviceAccountTokenCreator/);
+
+    // A recording of a provider that any workflow on main could use (#58).
+    const open = JSON.parse(recording);
+    open.wifProviders[0].condition = open.wifProviders[0].condition.replace(
+      " && assertion.environment=='production'",
+      '',
+    );
+    writeFileSync(file, JSON.stringify(open));
+    const o = cli();
+    assert.equal(o.status, 1);
+    assert.match(o.stderr, /the condition is not .*assertion\.environment=='production'/);
+  });
 
   it('refuses overrides to anyone else even when the rights table is edited to grant them', async () => {
     const file = join(tmp, 'overrides.json');

@@ -74,6 +74,8 @@ export interface SimpleCv {
   phone: string | null;
   email: string | null;
   pages?: number;
+  /** Extra lines under the experience heading of page 1 (TC-110: hostile text in a CV). */
+  extraLines?: string[];
 }
 
 /** A synthetic phone unique per `key` (synthetic subscriber shape `000dddd`, TC-120). */
@@ -99,6 +101,7 @@ function cvPages(cv: SimpleCv, tag: string): Page[] {
     }
     line('Kinh nghiệm làm việc', 13);
     line('Công ty Cổ phần Mẫu Beta, chuyên viên tuyển dụng, từ 01/2021 đến nay.');
+    if (p === 0) for (const extra of cv.extraLines ?? []) line(extra);
     line('Phụ trách tuyển dụng nhân sự khối văn phòng và sản xuất cho nhà máy mẫu.');
     line('Phỏng vấn ứng viên, lập báo cáo tuần và phối hợp với các phòng ban liên quan.');
     line('Học vấn', 13);

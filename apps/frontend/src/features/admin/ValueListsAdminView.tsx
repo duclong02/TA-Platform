@@ -6,11 +6,13 @@
 // the version, and the app-session cache is updated so the pickers follow at once.
 // CTO decision #25: the default status NEW can be renamed but never removed or hidden (no Remove
 // control, the Hidden box is disabled; the backend answers 409 VALUE_IN_USE details.codes ["NEW"]).
-import { useId, useState, type FormEvent } from 'react';
+import { ActionButton } from '@/shell/ActionButton';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from '@/i18n';
 import { apiClient } from '@/shell/api/client';
 import type { ApiFailure } from '@/shell/api/failure';
 import { loadWithOneRetry, type Sleep } from '@/shell/api/useApiQuery';
+import { TableScroll } from '@/shell/TableScroll';
 import { QueryStateView, ServiceUnavailableBanner } from '@/states';
 import {
   useValueLists,
@@ -96,6 +98,11 @@ function ListEditor({
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [failure, setFailure] = useState<ApiFailure>();
+  // A save redraws the whole editor, button and all: the focus it had goes to "Saved".
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved && document.activeElement === document.body) notice.current?.focus();
+  }, [saved]);
 
   const update = (key: string, changes: Partial<Row>) => {
     setSaved(false);
@@ -150,7 +157,7 @@ function ListEditor({
       onSubmit={(e) => void submit(e)}
     >
       <h2 id={headingId}>{t(kind)}</h2>
-      <div className="table-scroll">
+      <TableScroll label={t(kind)}>
         <table className="data-table">
           <thead>
             <tr>
@@ -206,15 +213,17 @@ function ListEditor({
                     />
                   </td>
                   <td>
-                    <input
-                      type="checkbox"
-                      data-testid="value-hidden"
-                      aria-label={t('hideFor', { code: r.code || '…' })}
-                      checked={r.hidden}
-                      disabled={isDefault}
-                      aria-describedby={isDefault ? `${headingId}-default` : undefined}
-                      onChange={(e) => update(r._key, { hidden: e.target.checked })}
-                    />
+                    <label className="check-target">
+                      <input
+                        type="checkbox"
+                        data-testid="value-hidden"
+                        aria-label={t('hideFor', { code: r.code || '…' })}
+                        checked={r.hidden}
+                        disabled={isDefault}
+                        aria-describedby={isDefault ? `${headingId}-default` : undefined}
+                        onChange={(e) => update(r._key, { hidden: e.target.checked })}
+                      />
+                    </label>
                   </td>
                   <td>
                     {isDefault ? (
@@ -248,7 +257,7 @@ function ListEditor({
             })}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {invalidCode && <p className="hint">{t('codeRule')}</p>}
       {duplicateCode && <p className="hint">{t('codeDuplicate')}</p>}
       {unavailable && <ServiceUnavailableBanner />}
@@ -272,7 +281,7 @@ function ListEditor({
       )}
       <div aria-live="polite">
         {saved && (
-          <p role="status" className="notice" data-testid="list-saved">
+          <p ref={notice} tabIndex={-1} role="status" className="notice" data-testid="list-saved">
             {t('saved')}
           </p>
         )}
@@ -299,14 +308,14 @@ function ListEditor({
         >
           {t('addValue')}
         </button>
-        <button
+        <ActionButton
           type="submit"
           className="button-primary"
           data-testid="value-list-save"
-          disabled={busy || !valid}
+          unavailable={busy || !valid}
         >
           {busy ? t('saving') : t('save')}
-        </button>
+        </ActionButton>
       </div>
     </form>
   );

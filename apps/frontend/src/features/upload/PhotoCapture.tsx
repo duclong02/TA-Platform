@@ -7,6 +7,7 @@
 // read, is marked on its thumbnail and Done waits until it is removed (AC6, Default (CTO)); a
 // backend refusal that names a photo (`details.photoIndex`) marks that thumbnail the same way.
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { components } from '@tahub/contracts';
 import { useLocale, useTranslations } from '@/i18n';
 import { MAX_FILE_BYTES, MAX_PHOTOS } from './upload-flow';
@@ -46,6 +47,9 @@ export function usePhotoCapture({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [photos, setPhotosState] = useState<Photo[]>([]);
+  // The controls that appear and disappear: the focus moves to what took the pressed one's place.
+  const addInput = useRef<HTMLInputElement>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
   const ref = useRef<Photo[]>([]);
   const nextId = useRef(1);
 
@@ -111,6 +115,7 @@ export function usePhotoCapture({
       if (gone) revoke(gone);
       return prev.filter((_, i) => i !== index);
     });
+    addInput.current?.focus();
   }
 
   function clear() {
@@ -119,9 +124,15 @@ export function usePhotoCapture({
     setOpen(false);
   }
 
+  function start() {
+    flushSync(() => setOpen(true));
+    addInput.current?.focus();
+  }
+
   function cancel() {
     onChange();
-    clear();
+    flushSync(clear);
+    startButton.current?.focus();
   }
 
   /** A refusal of the backend that names one photo of the capture just sent. */
@@ -144,7 +155,9 @@ export function usePhotoCapture({
   return {
     open,
     photos,
-    start: () => setOpen(true),
+    addInput,
+    startButton,
+    start,
     add,
     moveUp: (i: number) => move(i, -1),
     moveDown: (i: number) => move(i, 1),
@@ -179,6 +192,7 @@ export function PhotoCapture({
     return (
       <div className="photo-start">
         <button
+          ref={capture.startButton}
           type="button"
           className="touch-target"
           data-testid="take-photos"
@@ -195,10 +209,9 @@ export function PhotoCapture({
     <section className="photo-capture" aria-labelledby={`${inputId}-title`}>
       <h2 id={`${inputId}-title`}>{t('title')}</h2>
       <p className="upload-hint">{t('hint')}</p>
-      <label htmlFor={inputId} className="button-like touch-target photo-add">
-        {t('addPage')}
-      </label>
+      {/* The input comes first: its focus ring is drawn on the label after it (globals.css). */}
       <input
+        ref={capture.addInput}
         id={inputId}
         className="visually-hidden"
         type="file"
@@ -211,6 +224,9 @@ export function PhotoCapture({
           e.target.value = '';
         }}
       />
+      <label htmlFor={inputId} className="button-like touch-target photo-add">
+        {t('addPage')}
+      </label>
       <p className="photo-count">{t('count', { count: photos.length, max: MAX_PHOTOS })}</p>
       {photos.length > 0 && (
         <ol className="photo-thumbs">

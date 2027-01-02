@@ -299,3 +299,7 @@ Answer: "I wanted to be admin with my email" (address omitted: real personal dat
 ## Q-068 Image scan: High/Critical with no fix yet   (asked 2026-12-25)
 Answer: "Block only fixable (Recommended)"
 Chosen option: the image scan blocks on any High/Critical that has a fixed version; OS findings with no fix are listed as UNFIXED in every scan report and re-checked by the nightly scan; npm dependency advisories still block either way
+
+## Q-069 Repository visibility and production approval   (asked 2027-01-02)
+Answer: "Keep it public (Recommended)"
+Chosen option: the repository stays public (GitHub Free). Production deploys need the user's approval through the `production` environment's required reviewer, and `main` gets branch protection; no personal data or secrets are in the code

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # T-010: Workload Identity Federation for GitHub Actions (ADR-0017): no JSON key exists. Only a
-# workflow of GITHUB_REPO running on refs/heads/main gets a token. Safe to re-run.
+# workflow of GITHUB_REPO running on refs/heads/main gets a token; in production only a job of the
+# GitHub environment `production` (CTO decision #58; `pnpm iam:check` verifies both). Safe to re-run.
 # https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -13,6 +14,9 @@ POOL=github
 PROVIDER=github
 MAPPING="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref"
 CONDITION="assertion.repository=='$GITHUB_REPO' && assertion.ref=='refs/heads/main'"
+# GitHub puts the claim only into the token of a job that names an environment; without it the
+# condition refuses the token. https://docs.github.com/en/actions/reference/security/oidc
+if [[ $ENV_NAME == prod ]]; then CONDITION+=" && assertion.environment=='production'"; fi
 
 if ! exists gc iam workload-identity-pools describe "$POOL" --location global; then
   run_gc iam workload-identity-pools create "$POOL" --location global --display-name "GitHub Actions"

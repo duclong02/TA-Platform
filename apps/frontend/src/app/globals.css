@@ -39,7 +39,9 @@ a {
 button,
 select {
   font: inherit;
-  min-height: 2.5rem;
+  /* 44px: the smallest touch target (P-07, TC-117). */
+  min-height: 2.75rem;
+  min-width: 2.75rem;
   padding: 0.25rem 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -48,7 +50,9 @@ select {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'],
+select[aria-disabled='true'] {
   cursor: progress;
   opacity: 0.7;
 }
@@ -83,6 +87,9 @@ button:disabled {
 }
 
 .app-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
   font-weight: 700;
   text-decoration: none;
   color: var(--color-text);
@@ -106,18 +113,61 @@ button:disabled {
   flex-direction: column;
 }
 
+/* Every item stays on screen: on a phone the menu wraps into rows, it never scrolls sideways. */
 .app-nav ul {
   display: flex;
-  gap: var(--space);
+  flex-wrap: wrap;
+  gap: 0.375rem;
   list-style: none;
   margin: 0;
-  padding: var(--space) calc(var(--space) * 2);
-  overflow-x: auto;
+  padding: var(--space);
+}
+
+.app-nav li {
+  flex: 1 0 auto;
+  display: flex;
+}
+
+.app-nav a {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
 }
 
 .app-nav a[aria-current='page'] {
+  border-color: var(--color-accent);
   font-weight: 700;
   text-decoration: none;
+}
+
+/* Links that stand alone (table cells, "back to ...") are touch targets too (P-07). */
+.app-main a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+/*
+ * On a phone the header is two rows from the start. "Sign out" appears once the session is known;
+ * if that added a row, the whole page would jump down (CLS, P-06).
+ */
+@media (max-width: 47.99rem) {
+  .app-header {
+    padding-inline: var(--space);
+  }
+
+  .app-name,
+  .app-header-actions {
+    flex-basis: 100%;
+  }
 }
 
 .app-main {
@@ -139,6 +189,17 @@ button:disabled {
 
   .app-nav ul {
     flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .app-nav li {
+    flex: none;
+  }
+
+  .app-nav a {
+    justify-content: flex-start;
+    border-color: transparent;
+    background: none;
   }
 }
 
@@ -165,6 +226,26 @@ button:disabled {
   gap: 0.5rem;
   align-items: center;
   color: var(--color-muted);
+}
+
+.app-main[data-settling] {
+  visibility: hidden;
+  animation: settle-reveal 0s linear 3s forwards;
+}
+
+@keyframes settle-reveal {
+  to {
+    visibility: visible;
+  }
+}
+
+.session-loading {
+  position: fixed;
+  top: 40%;
+  left: var(--space);
+  right: var(--space);
+  max-width: 20rem;
+  margin-inline: auto;
 }
 
 .spinner {
@@ -627,7 +708,7 @@ input[type='search'] {
 .admin-list input[type='text'] {
   font: inherit;
   font-size: max(1rem, 16px);
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -713,8 +794,6 @@ input[type='search'] {
 
 .duplicate-match input {
   margin-top: 0.3rem;
-  width: 1.25rem;
-  height: 1.25rem;
 }
 
 .duplicate-take {
@@ -791,9 +870,35 @@ input[type='search'] {
   cursor: pointer;
 }
 
-.button-like:focus-within {
+/* The visually hidden file input has the focus; its label, next to it, shows it. */
+input[type='file']:focus-visible + .button-like {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
+}
+
+/* Checkboxes and radios are pressed through their label. */
+input[type='checkbox'],
+input[type='radio'] {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.check-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.field-check label,
+label.field-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
 }
 
 .touch-target {
@@ -958,6 +1063,12 @@ input[type='search'] {
   background: var(--color-surface);
 }
 
+.cv-preview-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .failed-reasons {
   margin: 0;
   padding-left: 1.25rem;
@@ -994,7 +1105,8 @@ input[type='search'] {
   color: #ffffff;
 }
 
-.button-danger:disabled {
+.button-danger:disabled,
+.button-danger[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
 }

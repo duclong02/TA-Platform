@@ -1,33 +1,47 @@
 #!/usr/bin/env bash
-# T-010: the GitHub variables and `staging` environment secrets that main.yml reads
+# T-010, T-059: the GitHub variables and environment secrets that the release workflows read
 # (docs/harness/BRANCH-PROTECTION.md sections 4-5). Needs `gh auth login` with admin on the
-# repository and the environment `staging` restricted to main. Secrets go to gh on stdin.
-# STAGING_DEPLOY_ENABLED is set by hand at the end of the runbook. Safe to re-run.
+# repository and the environment (`staging` or `production`) already made. Secrets go to gh on
+# stdin. Safe to re-run.
+#   stg   repository variables and `staging` secrets (main.yml); STAGING_DEPLOY_ENABLED by hand
+#   prod  `production` variables and secrets, all named PROD_* (deploy-production.yml): that job
+#         also reads the staging variables, and a missing value must never fall back to staging's.
+#         PROD_DEPLOY_ENABLED by hand (docs/runbooks/release.md).
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 init "$@"
 require PROJECT_ID REGION AR_REPOSITORY GITHUB_REPO CF_ACCOUNT_ID CF_WORKERS_SUBDOMAIN WORKER_NAME
 need_tools gh gcloud
-[[ $ENV_NAME == stg ]] || die "staging only (production has its own workflow, T-059)"
 require_secret_file db_migration_url
 
 number=$(lookup '<PROJECT_NUMBER>' gcloud projects describe "$PROJECT_ID" --format 'value(projectNumber)')
-variable() { run gh variable set "$1" --repo "$GITHUB_REPO" --body "$2"; }
+if [[ $ENV_NAME == prod ]]; then
+  environment=production prefix=PROD_ variable_scope=(--env production)
+else
+  environment=staging prefix='' variable_scope=()
+fi
+variable() { run gh variable set "$prefix$1" --repo "$GITHUB_REPO" "${variable_scope[@]}" --body "$2"; }
 
 variable GCP_WIF_PROVIDER "projects/$number/locations/global/workloadIdentityPools/github/providers/github"
 variable GCP_DEPLOY_SERVICE_ACCOUNT "$(sa_email deploy)"
 variable GCP_PROJECT_ID "$PROJECT_ID"
 variable GCP_REGION "$REGION"
 variable GCP_AR_REPOSITORY "$AR_REPOSITORY"
-variable STAGING_PROXY_AUTH_SECRET "tahub-smoke-$ENV_NAME"
-variable STAGING_BASE_URL "https://$WORKER_NAME.$CF_WORKERS_SUBDOMAIN.workers.dev"
+base_url="https://$WORKER_NAME.$CF_WORKERS_SUBDOMAIN.workers.dev"
+if [[ $ENV_NAME == prod ]]; then
+  variable BASE_URL "$base_url" # the smoke secret's name, tahub-smoke-prod, is in the workflow
+else
+  variable STAGING_PROXY_AUTH_SECRET "tahub-smoke-$ENV_NAME"
+  variable STAGING_BASE_URL "$base_url"
+fi
 variable CLOUDFLARE_ACCOUNT_ID "$CF_ACCOUNT_ID"
 
 # secret NAME FILE
 secret() {
-  show gh secret set "$1" --repo "$GITHUB_REPO" --env staging
+  show gh secret set "$prefix$1" --repo "$GITHUB_REPO" --env "$environment"
   if ((!DRY_RUN)); then
-    printf '%s' "$(<"$(secret_path "$2")")" | gh secret set "$1" --repo "$GITHUB_REPO" --env staging
+    printf '%s' "$(<"$(secret_path "$2")")" |
+      gh secret set "$prefix$1" --repo "$GITHUB_REPO" --env "$environment"
   fi
 }
 secret MIGRATION_DATABASE_URL db_migration_url
@@ -36,5 +50,5 @@ secret MIGRATION_DATABASE_URL db_migration_url
 if ((DRY_RUN)) || [[ -s $(secret_path cf_deploy_token) ]]; then
   secret CLOUDFLARE_API_TOKEN cf_deploy_token
 else
-  note "CLOUDFLARE_API_TOKEN not set yet ($(secret_path cf_deploy_token) is missing): add it and re-run"
+  note "${prefix}CLOUDFLARE_API_TOKEN not set yet ($(secret_path cf_deploy_token) is missing): add it and re-run"
 fi
