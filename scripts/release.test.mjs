@@ -608,6 +608,21 @@ describe('deploy-production.yml', () => {
     assert.doesNotMatch(workflow(), /secrets\.(?!PROD_)/);
   });
 
+  // CTO decision #58: Google gives production's identity only to a job of that environment.
+  it('signs in to production only from jobs of the environment production', () => {
+    const signsIn = /workload_identity_provider: \$\{\{ vars\.PROD_GCP_WIF_PROVIDER \}\}/;
+    const workflows = join(root, '.github', 'workflows');
+    const using = readdirSync(workflows).filter((f) =>
+      readFileSync(join(workflows, f), 'utf8').includes('PROD_GCP_WIF_PROVIDER'),
+    );
+    assert.deepEqual(using, ['deploy-production.yml']);
+    for (const name of ['deploy', 'rollback']) {
+      assert.match(job(name), signsIn);
+      assert.match(job(name), /^ {4}environment: production$/m, name);
+    }
+    assert.doesNotMatch(job('gate'), signsIn);
+  });
+
   it('never puts an input into a script text', () => {
     const blocks = [...workflow().matchAll(/\n( +)run: \|?\n?((?:\1 +.*\n|\s*\n)+|.*)/g)];
     assert.ok(blocks.length > 5);

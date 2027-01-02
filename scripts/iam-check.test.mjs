@@ -372,6 +372,38 @@ describe('iam:check', () => {
       assert.match(gone.text, new RegExp(`MISSING right: tahub-deploy.* on ${secret}`));
     });
 
+  // CTO decision #58: production also requires the GitHub environment; staging must not.
+  const MAIN = "assertion.repository=='duclong02/TA-Platform' && assertion.ref=='refs/heads/main'";
+  const PRODUCTION = `${MAIN} && assertion.environment=='production'`;
+  for (const [name, env, condition] of [
+    ['production without the environment condition', 'prod', MAIN],
+    [
+      'production open to another environment',
+      'prod',
+      `${MAIN} && assertion.environment=='staging'`,
+    ],
+    [
+      'production with the environment as an alternative',
+      'prod',
+      PRODUCTION.replace(/&& (?=assertion\.env)/, '|| '),
+    ],
+    [
+      'production from any branch',
+      'prod',
+      PRODUCTION.replace("assertion.ref=='refs/heads/main' && ", ''),
+    ],
+    ['staging tied to an environment', 'stg', `${MAIN} && assertion.environment=='staging'`],
+  ])
+    it(`fails on ${name} (#58)`, async () => {
+      const file = env === 'prod' ? prodEnvFile : envFile;
+      const state = describedProject(env, file);
+      assert.equal(state.providers[0].attributeCondition, env === 'prod' ? PRODUCTION : MAIN);
+      state.providers[0].attributeCondition = condition;
+      const r = await check(state, [], env, file);
+      assert.equal(r.code, 1, r.text);
+      assert.match(r.text, /the condition is not/);
+    });
+
   // T-059: `pnpm iam:check -- --env prod` without a cloud account, on a recording.
   it('checks a recording of production from a file, through the command line (--env prod)', async () => {
     const state = describedProject('prod', prodEnvFile);
@@ -416,6 +448,17 @@ describe('iam:check', () => {
     const r = cli();
     assert.equal(r.status, 1);
     assert.match(r.stderr, /EXTRA right: user:\*\*\* has roles\/iam\.serviceAccountTokenCreator/);
+
+    // A recording of a provider that any workflow on main could use (#58).
+    const open = JSON.parse(recording);
+    open.wifProviders[0].condition = open.wifProviders[0].condition.replace(
+      " && assertion.environment=='production'",
+      '',
+    );
+    writeFileSync(file, JSON.stringify(open));
+    const o = cli();
+    assert.equal(o.status, 1);
+    assert.match(o.stderr, /the condition is not .*assertion\.environment=='production'/);
   });
 
   it('refuses overrides to anyone else even when the rights table is edited to grant them', async () => {

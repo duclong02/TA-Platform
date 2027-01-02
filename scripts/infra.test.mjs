@@ -584,6 +584,24 @@ describe('--dry-run for production (T-059)', () => {
     }
   });
 
+  // CTO decision #58: only a job of the GitHub environment `production` may act as production.
+  it('gives the production identity only to jobs of the environment production (#58)', () => {
+    const condition =
+      "assertion.repository=='duclong02/TA-Platform' && assertion.ref=='refs/heads/main'";
+    const required = `${condition} && assertion.environment=='production'`;
+    for (const [runs, verb] of [
+      [prod, 'create-oidc'],
+      [prodAgain, 'update-oidc'], // a re-run tightens a provider made without it
+    ]) {
+      const l = line('gcp/40-wif.sh', new RegExp(`providers ${verb}`), runs);
+      assert.ok(l.replaceAll("'\\''", "'").includes(`--attribute-condition '${required}'`), l);
+    }
+    // Staging is unchanged: repository and main.
+    const stg = line('gcp/40-wif.sh', /providers create-oidc/).replaceAll("'\\''", "'");
+    assert.ok(stg.includes(`--attribute-condition '${condition}'`), stg);
+    assert.doesNotMatch(stg, /assertion\.environment/);
+  });
+
   it('has its own accounts, secrets, services and jobs under -prod names (#54, #55)', () => {
     const named = (script, re) => lines(script, re, prod).map((l) => re.exec(l)[1]);
     assert.deepEqual(

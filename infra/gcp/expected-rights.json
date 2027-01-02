@@ -1,5 +1,10 @@
 {
   "source": "docs/adr/0012 (rights table, review 3) and TEST_PLAN TC-148; written from the ADR, not from the scripts. {env} is stg or prod. Resources: project, billing, secret:, service:, job:, queue:, repository:, account:.",
+  "federation": {
+    "source": "ADR-0017: this repository (GITHUB_REPO) and these token claims, all required. CTO decision #58: production also requires the GitHub environment.",
+    "stg": { "ref": "refs/heads/main" },
+    "prod": { "ref": "refs/heads/main", "environment": "production" }
+  },
   "identities": {
     "tahub-api": {
       "member": "serviceAccount:tahub-api-{env}",

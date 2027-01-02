@@ -24,7 +24,7 @@ SHA=<full commit SHA of the release>
 
 | # | Who | What |
 |---|---|---|
-| 0.1 | **USER** | **Decide how production is approved.** The workflow asks the GitHub environment `production` for a required reviewer. On GitHub Free, Pro and Team that exists [only for public repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments); on Free, environment secrets do too (this also concerns `staging`). For a private repository the choices are a plan that has both (Enterprise for the reviewer), a public repository, or another approval rule, which needs a new decision (ADR-0017) and a change of `deploy-production.yml`. Until then `scripts/ci/release/check-approval.sh` stops every run |
+| 0.1 | **USER** | **Decide how production is approved.** The workflow asks the GitHub environment `production` for a required reviewer. On GitHub Free, Pro and Team that exists [only for public repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments); on Free, environment secrets do too (this also concerns `staging`). For a private repository the choices are a plan that has both (Enterprise for the reviewer), a public repository, or another approval rule, which needs a new decision (ADR-0017) and a change of `deploy-production.yml`. Until then `scripts/ci/release/check-approval.sh` stops every run. Whatever is chosen, the `deploy` and `rollback` jobs keep `environment: production`: the production identity asks for it (1.3) |
 | 0.2 | **USER** | Name the owner of the transfer impact assessment and vendor agreements (R-003). No production data before that |
 | 0.3 | **USER** | Confirm that the R-002 acceptance (failed and unapproved files are kept, Q-045) still holds |
 | 0.4 | **USER** | R-005: the company verifies the sending domain in Resend (DNS records, T-058). TC-013: a sign-in link reaches a real mailbox that is not the Resend owner's |
@@ -43,8 +43,8 @@ Every script can be previewed with `--dry-run` and re-run safely. Keep `infra/en
    both): `gcloud projects create $P && gcloud billing projects link $P --billing-account=$BILLING`.
 2. Cloudflare: the account with R2 and the `workers.dev` subdomain. Neon: the organisation. Resend:
    the verified domain of 0.4.
-3. GitHub: the environment `production` with the user as **required reviewer** and `main` as the
-   only deployment branch (Settings, Environments).
+3. GitHub: the environment `production` (this exact spelling) with the user as **required
+   reviewer** and `main` as the only deployment branch (Settings, Environments).
 
 ### 1.2 Settings and secret files (USER for the values)
 
@@ -64,6 +64,10 @@ section 3, **all new**: no key or token is copied from staging. Bucket tokens ar
 ```bash
 for s in 10-apis 20-artifact-registry 30-service-accounts 40-wif; do infra/gcp/$s.sh $E; done
 ```
+
+In production `40-wif` gives a token only to a job of this repository, on `main`, that names the
+GitHub environment `production` (CTO decision #58); staging asks for repository and `main` only.
+`pnpm iam:check` (2.1) fails on any other condition.
 
 ### 1.4 Neon and R2
 
