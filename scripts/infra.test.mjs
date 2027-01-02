@@ -697,13 +697,16 @@ describe('--dry-run for production (T-059)', () => {
 describe('main.yml against the scripts', () => {
   const workflow = readFileSync(join(root, '.github', 'workflows', 'main.yml'), 'utf8');
 
+  const release = readFileSync(join(root, 'scripts', 'ci', 'release', 'cloud-run.sh'), 'utf8');
+
   it('deploys to the services and the Worker that the scripts create', () => {
-    for (const [key, name] of [
-      ['API_SERVICE', 'tahub-api-stg'],
-      ['WORKER_SERVICE', 'tahub-worker-stg'],
+    assert.match(workflow, /API_SERVICE: tahub-api-stg$/m);
+    for (const [variable, name] of [
+      ['API', 'tahub-api'],
+      ['WORKER', 'tahub-worker'],
     ]) {
-      assert.match(workflow, new RegExp(`${key}: ${name}$`, 'm'));
-      line('gcp/70-run.sh', new RegExp(`run deploy ${name} `));
+      has(release, `${variable}="${name}-$ENV_NAME"`);
+      line('gcp/70-run.sh', new RegExp(`run deploy ${name}-stg `));
     }
     // wrangler.jsonc has no env section: `--env stg` would publish "tahub-local-stg" on localhost.
     const deploy = workflow.match(/wrangler deploy[^\n]*/g) ?? [];
@@ -730,14 +733,9 @@ describe('main.yml against the scripts', () => {
       'tahub-ops-stg',
       'tahub-restore-test-stg',
     ]);
-    const listed = /^ +RUN_JOBS: (tahub-.+)$/m.exec(workflow)?.[1].split(' ');
-    assert.deepEqual(listed?.sort(), names());
-    const shift = workflow.slice(
-      workflow.indexOf('- name: Shift traffic'),
-      workflow.indexOf('- name: Build and deploy the edge Worker'),
-    );
-    has(shift, 'update-traffic', 'gcloud run jobs update "$job" --image "$IMAGE"');
-    assert.equal(workflow.match(/run jobs update/g).length, 1);
+    const listed = /^JOBS=\(([^)]*)\)/m.exec(release)?.[1].match(/tahub-[a-z-]+(?=-\$ENV_NAME)/g);
+    assert.deepEqual(listed?.map((j) => `${j}-stg`).sort(), names());
+    assert.ok(workflow.indexOf('cloud-run.sh smoke') < workflow.indexOf('cloud-run.sh shift'));
   });
 
   it('gives the deploy account what updating exactly those jobs needs', () => {

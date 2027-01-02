@@ -31,7 +31,7 @@
     "security:platform-logs": "node tests/e2e/src/security/platform-logs-cli.ts",
     "neon:usage": "node scripts/stub.mjs T-068",
     "iam:check": "node scripts/iam-check.mjs",
-    "infra:test": "node --test scripts/infra.test.mjs scripts/iam-check.test.mjs",
+    "infra:test": "node --test scripts/infra.test.mjs scripts/iam-check.test.mjs scripts/release.test.mjs",
     "perf:seed": "node tests/e2e/src/perf/seed.ts",
     "perf:search": "node tests/e2e/src/perf/search.ts",
     "perf:db-size": "node tests/e2e/src/perf/db-size.ts",
