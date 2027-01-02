@@ -28,7 +28,16 @@ else
   IMAGE=$(lookup "$IMAGE_REPO:<IMAGE_TAG>" gcloud run services describe "$API" --region "$REGION" \
     --project "$PROJECT_ID" --format 'value(spec.template.spec.containers[0].image)' 2>/dev/null || true)
   [[ -n $IMAGE ]] || die "no image yet: set IMAGE_TAG to the git SHA that main.yml pushed"
-  IMAGE_TAG=${IMAGE##*:}
+  if [[ $IMAGE == *@sha256:* ]]; then
+    # The release workflows deploy by digest, which says nothing about the commit: keep GIT_SHA.
+    described=$(lookup '{}' gcloud run services describe "$API" --region "$REGION" \
+      --project "$PROJECT_ID" --format json)
+    IMAGE_TAG=$(jq -r '[.spec.template.spec.containers[0].env[]? | select(.name == "GIT_SHA") | .value][0] // ""' \
+      <<<"$described")
+    [[ -n $IMAGE_TAG ]] || die "no GIT_SHA on $API: set IMAGE_TAG to the git SHA of its image"
+  else
+    IMAGE_TAG=${IMAGE##*:}
+  fi
 fi
 
 # env_file OUT SERVICE KEY=VALUE...: the service's whole environment as YAML (JSON is YAML).

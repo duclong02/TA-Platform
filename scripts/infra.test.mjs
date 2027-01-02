@@ -27,6 +27,7 @@ import { flagsOf } from './lib/gcloud-help.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const infra = join(root, 'infra');
 const example = join(infra, 'env', 'stg.env.example');
+const prodExample = join(infra, 'env', 'prod.env.example');
 const SCRIPTS = [
   'gcp/10-apis.sh',
   'gcp/20-artifact-registry.sh',
@@ -401,15 +402,8 @@ describe('--dry-run', () => {
         `--args=--probe=${r}`,
         '--max-retries 0',
       );
-    const prod = join(tmp, 'prod.env');
-    writeFileSync(
-      prod,
-      readFileSync(example, 'utf8')
-        .replace('ENV_NAME=stg', 'ENV_NAME=prod')
-        .replace('APP_ENV=staging', 'APP_ENV=production'),
-    );
     for (const s of ['gcp/70-run.sh', 'gcp/80-iam.sh']) {
-      const r = runScript(s, { args: ['--dry-run', '--env-file', prod], path: tripwire });
+      const r = runScript(s, { args: ['--dry-run', '--env-file', prodExample], path: tripwire });
       assert.equal(r.code, 0, r.all);
       assert.ok(!/probe|serviceAccountTokenCreator/.test(r.out), `${s}: staging-only rights`);
     }
@@ -523,6 +517,180 @@ describe('--dry-run', () => {
     has(line(s, /wrangler deploy/), '--name tahub-stg', 'API_ORIGIN:https://tahub-api-stg-');
     has(line(s, /secret put/), 'secret put PROXY_AUTH_SECRET --name tahub-stg');
   });
+});
+
+// T-059: the same scripts with infra/env/prod.env.example. Nothing is forked per environment.
+describe('--dry-run for production (T-059)', () => {
+  const prodDry = (script, env = {}) =>
+    runScript(script, { args: ['--dry-run', '--env-file', prodExample], env, path: tripwire });
+  const prod = Object.fromEntries(SCRIPTS.map((s) => [s, prodDry(s)]));
+  const prodAgain = Object.fromEntries(
+    SCRIPTS.map((s) => [s, prodDry(s, { DRY_RUN_EXISTS: '1' })]),
+  );
+  const setting = (key) => new RegExp(`^${key}=(.*)$`, 'm').exec(readFileSync(prodExample, 'utf8'));
+
+  it('the example holds the production values of the plan and no real account or person', () => {
+    const want = {
+      ENV_NAME: 'prod',
+      APP_ENV: 'production',
+      REGION: 'asia-southeast1',
+      WORKER_NAME: 'tahub', // plan section 7.1: tahub.<account>.workers.dev
+      R2_BUCKET_CV: 'tahub-prod-cv',
+      R2_BUCKET_BACKUPS: 'tahub-prod-backups',
+      R2_BUCKET_OPS: 'tahub-prod-ops',
+      NEON_PROJECT_NAME: 'tahub-prod',
+      NEON_REGION_ID: 'aws-ap-southeast-1',
+      ENABLED_SCHEDULES: 'maintenance-hourly ops-hourly backup-daily restore-test-monthly',
+    };
+    for (const [key, value] of Object.entries(want)) assert.equal(setting(key)?.[1], value, key);
+    for (const key of [
+      'PROJECT_ID',
+      'BILLING_ACCOUNT',
+      'DEPLOYER_MEMBER',
+      'NOTIFY_EMAIL_01',
+      'CF_ACCOUNT_ID',
+      'CF_WORKERS_SUBDOMAIN',
+      'NEON_ORG_ID',
+      'NEON_PROJECT_ID',
+      'EMAIL_FROM',
+      'IMAGE_TAG',
+    ])
+      assert.equal(setting(key)?.[1], '', key);
+    assert.equal(setting('CTO_STAGING_MEMBER'), null, 'a staging-only setting');
+    const ignored = spawnSync('git', ['check-ignore', '-q', 'infra/env/prod.env'], { cwd: root });
+    assert.equal(ignored.status, 0, 'infra/env/prod.env must be gitignored');
+  });
+
+  it('every script succeeds, new and re-run, calls nothing and names nothing of staging', () => {
+    for (const s of SCRIPTS) {
+      assert.equal(prod[s].code, 0, `${s}: ${prod[s].all}`);
+      assert.equal(prodAgain[s].code, 0, `${s} (re-run): ${prodAgain[s].all}`);
+      for (const r of [prod[s], prodAgain[s]])
+        assert.doesNotMatch(r.out, /-stg\b|tahub-probe|serviceAccountTokenCreator/, s);
+    }
+    assert.equal(existsSync(touched), false, existsSync(touched) && readFileSync(touched, 'utf8'));
+  });
+
+  it('has its own accounts, secrets, services and jobs under -prod names (#54, #55)', () => {
+    const named = (script, re) => lines(script, re, prod).map((l) => re.exec(l)[1]);
+    assert.deepEqual(
+      named('gcp/30-service-accounts.sh', /service-accounts create (\S+)/),
+      ['api', 'worker', 'ops', 'backup', 'scheduler', 'tasks', 'deploy'].map(
+        (n) => `tahub-${n}-prod`,
+      ),
+    );
+    assert.deepEqual(
+      named('gcp/50-secrets.sh', /secrets create (\S+)/),
+      ['api', 'worker', 'ops', 'backup', 'smoke'].map((n) => `tahub-${n}-prod`),
+    );
+    has(
+      line('gcp/50-secrets.sh', /add-iam-policy-binding tahub-smoke-prod/, prod),
+      'tahub-deploy-prod@',
+    );
+    assert.deepEqual(named('gcp/70-run.sh', / run deploy (\S+)/), [
+      'tahub-worker-prod',
+      'tahub-api-prod',
+    ]);
+    assert.deepEqual(named('gcp/70-run.sh', / run jobs deploy (\S+)/), [
+      'tahub-ops-prod',
+      'tahub-ops-refresh-prod',
+      'tahub-backup-prod',
+      'tahub-restore-test-prod',
+    ]);
+    const out = prod['gcp/70-run.sh'].out;
+    assert.match(out, /env tahub-api-prod APP_ENV=production$/m);
+    assert.match(out, /env tahub-api-prod FRONTEND_ORIGIN=https:\/\/tahub\./);
+    // All four schedules run, so the api may start the refresh job.
+    assert.match(out, /env tahub-api-prod OPS_REFRESH_JOB=.*\/jobs\/tahub-ops-refresh-prod$/m);
+    has(line('gcp/80-iam.sh', /queues add-iam-policy-binding parse-cv/, prod), 'tahub-api-prod@');
+  });
+
+  it('creates the 4 Scheduler jobs ENABLED under tahub-scheduler-prod', () => {
+    const s = 'gcp/85-scheduler.sh';
+    const created = lines(s, /jobs create http/, prod);
+    assert.deepEqual(
+      created.map((l) => / create http (\S+)/.exec(l)[1]),
+      ['maintenance-hourly', 'ops-hourly', 'backup-daily', 'restore-test-monthly'].map(
+        (n) => `${n}-prod`,
+      ),
+    );
+    for (const l of created) has(l, 'tahub-scheduler-prod@');
+    for (const runs of [prod, prodAgain]) assert.equal(lines(s, /jobs pause/, runs).length, 0);
+  });
+
+  it('uses Neon at a fixed 0.25 CU, the 45-day backups backstop, US$5 and the slots', () => {
+    has(
+      line('neon/setup.sh', /-X POST .*api\/v2\/projects$/, prod),
+      '"name":"tahub-prod"',
+      '"autoscaling_limit_min_cu":0.25',
+      '"autoscaling_limit_max_cu":0.25',
+    );
+    has(
+      line('r2/setup.sh', /lifecycle-configuration .*backups-lifecycle\.json/, prod),
+      '--bucket tahub-prod-backups',
+    );
+    has(line('gcp/90-budget.sh', /budgets create/, prod), '--budget-amount 5USD');
+    assert.equal(lines('gcp/90-budget.sh', /-X POST .*notificationChannels/, prod).length, 10);
+    assert.match(prod['gcp/95-observability.sh'].out, /policy tahub-prod-backup:/);
+    has(line('cloudflare/worker.sh', /wrangler deploy/, prod), '--name tahub ', 'tahub-api-prod-');
+    has(line('cloudflare/worker.sh', /secret put/, prod), '--name tahub');
+  });
+
+  it('github/settings writes PROD_ names into the production environment only', () => {
+    const variables = lines('github/settings.sh', /gh variable set /, prod);
+    assert.ok(variables.length >= 7);
+    for (const l of variables) {
+      assert.match(l, / set PROD_[A-Z_]+ /);
+      has(l, '--env production');
+    }
+    assert.deepEqual(
+      lines('github/settings.sh', /gh secret set /, prod).map((l) => l.slice(2)),
+      ['PROD_MIGRATION_DATABASE_URL', 'PROD_CLOUDFLARE_API_TOKEN'].map(
+        (n) => `gh secret set ${n} --repo duclong02/TA-Platform --env production`,
+      ),
+    );
+    for (const l of lines('github/settings.sh', /gh (variable|secret) set /))
+      assert.doesNotMatch(l, /PROD_|--env production/);
+  });
+
+  // A copy of the staging file with only a few values changed must not create or overwrite
+  // anything in staging.
+  const refused = (name, change, message, extra = {}) =>
+    it(`refuses ${name}`, () => {
+      const dir = mkdtempSync(join(tmp, 'guard-'));
+      const file = join(dir, 'prod.env');
+      writeFileSync(file, change(readFileSync(prodExample, 'utf8')));
+      for (const [other, text] of Object.entries(extra)) writeFileSync(join(dir, other), text);
+      const r = runScript('gcp/10-apis.sh', {
+        args: ['--dry-run', '--env-file', file],
+        path: tripwire,
+      });
+      assert.notEqual(r.code, 0, r.all);
+      has(r.err, message);
+    });
+  refused(
+    'APP_ENV=staging with ENV_NAME=prod',
+    (t) => t.replace('APP_ENV=production', 'APP_ENV=staging'),
+    'APP_ENV must be production',
+  );
+  for (const key of [
+    'R2_BUCKET_CV',
+    'R2_BUCKET_BACKUPS',
+    'R2_BUCKET_OPS',
+    'WORKER_NAME',
+    'NEON_PROJECT_NAME',
+  ])
+    refused(
+      `a staging name in ${key}`,
+      (t) => t.replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=tahub-stg`),
+      `${key} names the other environment`,
+    );
+  refused(
+    'the project of stg.env (the queue and the channel slots are not named per environment)',
+    (t) => t.replace(/^PROJECT_ID=.*$/m, 'PROJECT_ID=tahub-synthetic'),
+    'PROJECT_ID is the project of stg.env',
+    { 'stg.env': 'PROJECT_ID=tahub-synthetic\n' },
+  );
 });
 
 // main.yml deploys onto what the scripts create; the two must name the same things.
@@ -859,6 +1027,80 @@ if [[ "$*" == *"-X POST"* ]]; then echo '{"name":"projects/p/channels/new'$n'"}'
       .split('\n')
       .find((l) => l.includes('budgets create'));
     has(budget, 'projects/p/channels/two', '--budget-amount 5USD');
+  });
+
+  // One budget serves both environments: a staging re-run must not take the alerts away from the
+  // production Admins (T-059).
+  it('90-budget: a staging re-run keeps channels that belong to another project', () => {
+    for (const [current, sent] of [
+      ['projects/tahub-prod-test/notificationChannels/9', false],
+      ['projects/tahub-stg-test/notificationChannels/1', true],
+    ]) {
+      const w = world();
+      const dir = mkdtempSync(join(tmp, 'rec-'));
+      const rec = recorder(dir, {
+        gcloud: `
+case "$*" in
+  *print-access-token*) echo canary-access-token ;;
+  *"budgets list"*) echo 'billingAccounts/000000-000000-000000/budgets/b1' ;;
+  *"budgets describe"*) echo '${current}' ;;
+esac
+exit 0`,
+        curl: `
+if [[ "$*" == *"-X POST"* ]]; then echo '{"name":"projects/tahub-stg-test/notificationChannels/n'$n'"}'; else echo '{}'; fi`,
+      });
+      const r = runScript('gcp/90-budget.sh', { args: ['--env-file', w.env], path: rec.path });
+      assert.equal(r.code, 0, r.all);
+      const update = rec
+        .argv()
+        .split('\n')
+        .find((l) => l.includes('budgets update'));
+      has(update, '--budget-amount 5USD');
+      assert.equal(update.includes('notification-channels'), sent, update);
+    }
+  });
+
+  it('50-secrets: production does not go out without the Cloudflare analytics token', () => {
+    const w = world();
+    const prodEnv = readFileSync(w.env, 'utf8')
+      .replace('ENV_NAME=stg', 'ENV_NAME=prod')
+      .replace('APP_ENV=staging', 'APP_ENV=production')
+      .replaceAll('tahub-stg', 'tahub-prod');
+    rmSync(w.env); // the two environments may not share a project
+    w.env = join(w.dir, 'prod.env');
+    writeFileSync(w.env, prodEnv);
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    const rec = recorder(dir, { gcloud: gcloudSecrets(dir) });
+    const run = () =>
+      runScript('gcp/50-secrets.sh', { args: ['--env-file', w.env], path: rec.path });
+    const missing = run();
+    assert.notEqual(missing.code, 0, missing.all);
+    has(missing.err, 'cf_analytics_token');
+    writeFileSync(join(w.secrets, 'cf_analytics_token'), 'canary-cf-analytics-000000000000\n');
+    const ok = run();
+    assert.equal(ok.code, 0, ok.all);
+    assert.ok(!rec.argv().includes('canary-cf-analytics') && !ok.all.includes('canary-cf'));
+  });
+
+  // The production workflow deploys by digest (T-059); a later re-run of 70-run.sh must not take
+  // the digest for a git SHA.
+  it('70-run without IMAGE_TAG keeps a digest-pinned image and its GIT_SHA', () => {
+    const w = world();
+    writeFileSync(w.env, readFileSync(w.env, 'utf8').replace(/^IMAGE_TAG=.*$/m, 'IMAGE_TAG='));
+    const dir = mkdtempSync(join(tmp, 'rec-'));
+    const image = `registry.example.test/p/tahub/backend@sha256:${'a'.repeat(64)}`;
+    const rec = recorder(dir, {
+      gcloud: `
+[[ "$*" == *".image)"* ]] && echo "${image}"
+[[ "$*" == *"value(status.url)"* ]] && echo "https://svc-synthetic.a.run.app"
+[[ "$*" == *"services describe tahub-api-stg"*"--format json"* ]] &&
+  echo '{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"GIT_SHA","value":"0a1b2c3d"}]}]}}}}'
+exit 0`,
+    });
+    const r = runScript('gcp/70-run.sh', { args: ['--env-file', w.env], path: rec.path });
+    assert.equal(r.code, 0, r.all);
+    has(rec.argv(), `run deploy tahub-api-stg --image ${image} `);
+    assert.match(r.out, /^# env tahub-api-stg GIT_SHA=0a1b2c3d$/m);
   });
 
   it('neon/setup: the key goes to curl on stdin, the passwords to psql on stdin', () => {

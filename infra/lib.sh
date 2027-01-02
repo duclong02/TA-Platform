@@ -60,7 +60,7 @@ init() {
 }
 
 load_env() {
-  [[ -f $ENV_FILE ]] || die "no env file $ENV_FILE (copy infra/env/stg.env.example)"
+  [[ -f $ENV_FILE ]] || die "no env file $ENV_FILE (copy infra/env/stg.env.example or prod.env.example)"
   local line key image_tag=${IMAGE_TAG:-}
   for key in $ENV_KEYS; do printf -v "$key" '%s' ''; done
   while IFS= read -r line || [[ -n $line ]]; do
@@ -75,10 +75,29 @@ load_env() {
   if [[ -n $image_tag ]]; then IMAGE_TAG=$image_tag; fi
   ENV_NAME=${ENV_NAME:-stg}
   [[ $ENV_NAME == stg || $ENV_NAME == prod ]] || die "ENV_NAME must be stg or prod"
+  check_environment
   SECRETS_DIR=${SECRETS_DIR:-$HOME/.tahub-secrets/$ENV_NAME}
   case "$SECRETS_DIR/" in
     "$REPO_ROOT"/*) die "SECRETS_DIR must be outside the repository" ;;
   esac
+}
+
+# A settings file copied from the other environment and only partly edited must not create or
+# overwrite anything over there (T-059).
+check_environment() {
+  local app_env=staging other=prod key sibling
+  if [[ $ENV_NAME == prod ]]; then app_env=production other=stg; fi
+  [[ -z $APP_ENV || $APP_ENV == "$app_env" ]] ||
+    die "APP_ENV must be $app_env when ENV_NAME is $ENV_NAME"
+  for key in R2_BUCKET_CV R2_BUCKET_BACKUPS R2_BUCKET_OPS WORKER_NAME NEON_PROJECT_NAME; do
+    [[ ! ${!key} =~ -$other($|-) ]] || die "$key names the other environment: ${!key}"
+  done
+  # The queue parse-cv and the channel slots are not named per environment, so each environment
+  # has its own project. Compared with the other settings file when it is next to this one.
+  sibling="$(dirname "$ENV_FILE")/$other.env"
+  if [[ -n $PROJECT_ID && -f $sibling ]] && grep -qxF "PROJECT_ID=$PROJECT_ID" "$sibling"; then
+    die "PROJECT_ID is the project of $other.env: production and staging need their own projects"
+  fi
 }
 
 # require KEY...: fails on an empty setting; a dry run shows <KEY> instead.
@@ -154,7 +173,7 @@ secret_path() { printf '%s/%s' "$SECRETS_DIR" "$1"; }
 
 require_secret_file() {
   ((DRY_RUN)) && return 0
-  [[ -s $(secret_path "$1") ]] || die "missing $(secret_path "$1") (docs/runbooks/staging-setup.md)"
+  [[ -s $(secret_path "$1") ]] || die "missing $(secret_path "$1") (docs/runbooks/staging-setup.md; production: release.md)"
 }
 
 # generate_secret FILE SUFFIX: a random value, written once and kept.
