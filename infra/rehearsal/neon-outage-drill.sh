@@ -135,4 +135,5 @@ stamp "the last backup runs"
 sql <<'SQL'
 SELECT run_date, kind, result, started_at FROM backup_runs ORDER BY started_at DESC LIMIT 3;
 SQL
-stamp "drill done. Check by hand: exactly one outage mail reached each active Admin (TC-136)"
+stamp "drill done. Check by hand: exactly one outage mail reaches each active Admin (TC-136), by the"
+stamp "next ops-hourly run at the latest (the log-based metric lags by a few minutes)"

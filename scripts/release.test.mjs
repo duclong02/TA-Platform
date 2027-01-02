@@ -628,3 +628,27 @@ describe('deploy-production.yml', () => {
     assert.doesNotMatch(job('rollback'), /prisma|MIGRATION/);
   });
 });
+
+describe('docs/runbooks/release.md', () => {
+  const runbook = () => readFileSync(join(root, 'docs', 'runbooks', 'release.md'), 'utf8');
+
+  it('names only scripts that exist', () => {
+    const text = runbook();
+    const named = [...text.matchAll(/(?:infra|scripts)\/[a-z0-9/-]+\.(?:sh|sql|example|mjs)\b/g)];
+    const loop = /^for s in ([\w -]+); do infra\/gcp\/\$s\.sh/m.exec(text)[1].split(' ');
+    const paths = [...named.map(([p]) => p), ...loop.map((s) => `infra/gcp/${s}.sh`)];
+    assert.ok(paths.length > 15, `${paths.length} paths`);
+    for (const path of paths) assert.ok(existsSync(join(root, path)), path);
+  });
+
+  it('starts the production workflow only with inputs that it has', () => {
+    const workflow = readFileSync(
+      join(root, '.github', 'workflows', 'deploy-production.yml'),
+      'utf8',
+    );
+    const inputs = [...workflow.matchAll(/^ {6}([a-z_]+):\n {8}description:/gm)].map((m) => m[1]);
+    const used = [...runbook().matchAll(/ -f ([a-z_]+)=/g)].map((m) => m[1]);
+    assert.ok(used.includes('sha') && used.includes('worker_version'), used.join());
+    for (const name of used) assert.ok(inputs.includes(name), `${name} is not in ${inputs}`);
+  });
+});
