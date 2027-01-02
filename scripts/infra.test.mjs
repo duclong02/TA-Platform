@@ -45,7 +45,12 @@ const SCRIPTS = [
   'r2/setup.sh',
   'cloudflare/worker.sh',
   'github/settings.sh',
+  'rehearsal/rollback.sh',
+  'rehearsal/restore-drill.sh',
+  'rehearsal/migration-dry-run.sh',
+  'rehearsal/neon-outage-drill.sh',
 ];
+const isRehearsal = (s) => s.startsWith('rehearsal/'); // staging only (T-059)
 const CLOUD_TOOLS = ['gcloud', 'aws', 'curl', 'psql', 'gh', 'pnpm', 'wrangler'];
 
 const tmp = mkdtempSync(join(tmpdir(), 'tahub-infra-'));
@@ -101,7 +106,7 @@ describe('static checks', () => {
   });
 
   it('lists every script of infra/ and each is executable', () => {
-    const onDisk = ['gcp', 'neon', 'r2', 'cloudflare', 'github'].flatMap((d) =>
+    const onDisk = ['gcp', 'neon', 'r2', 'cloudflare', 'github', 'rehearsal'].flatMap((d) =>
       readdirSync(join(infra, d))
         .filter((f) => f.endsWith('.sh'))
         .map((f) => `${d}/${f}`),
@@ -562,13 +567,21 @@ describe('--dry-run for production (T-059)', () => {
   });
 
   it('every script succeeds, new and re-run, calls nothing and names nothing of staging', () => {
-    for (const s of SCRIPTS) {
+    for (const s of SCRIPTS.filter((x) => !isRehearsal(x))) {
       assert.equal(prod[s].code, 0, `${s}: ${prod[s].all}`);
       assert.equal(prodAgain[s].code, 0, `${s} (re-run): ${prodAgain[s].all}`);
       for (const r of [prod[s], prodAgain[s]])
         assert.doesNotMatch(r.out, /-stg\b|tahub-probe|serviceAccountTokenCreator/, s);
     }
     assert.equal(existsSync(touched), false, existsSync(touched) && readFileSync(touched, 'utf8'));
+  });
+
+  it('the rehearsals refuse production, dry run included', () => {
+    for (const s of SCRIPTS.filter(isRehearsal)) {
+      assert.notEqual(prod[s].code, 0, s);
+      has(prod[s].err, 'rehearsals run on staging only');
+      assert.equal(prod[s].out, '', s);
+    }
   });
 
   it('has its own accounts, secrets, services and jobs under -prod names (#54, #55)', () => {
@@ -1226,6 +1239,7 @@ const GCLOUD_COMMANDS = [
   'run services add-iam-policy-binding',
   'run jobs deploy',
   'run jobs add-iam-policy-binding',
+  'run jobs execute',
   'projects add-iam-policy-binding',
   'scheduler jobs create http',
   'scheduler jobs update http',

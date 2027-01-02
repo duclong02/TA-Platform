@@ -137,6 +137,21 @@ describe('cloud-run.sh: the release path of staging and production', () => {
     return { ...run('cloud-run.sh', [command], { ...PROD, ...env }, stub), stub };
   };
 
+  it('waits a moment for the new commit to answer after a traffic move', () => {
+    // The old revision answers twice before the move has reached the address asked.
+    const slow = `
+if [[ "$*" == *api/v1/health* ]]; then
+  asked="$(dirname "$0")/asked"
+  echo x >>"$asked"
+  if (($(wc -l <"$asked") < 3)); then echo '{"status":"ok","version":"${OLD_SHA}"}'; exit 0; fi
+fi
+${curlOk()}`;
+    const r = cloudRun('public-smoke', {}, { gcloud, curl: slow });
+    assert.equal(r.code, 0, r.all);
+    assert.equal(r.stub.calls(/^curl .*api\/v1\/health/).length, 3);
+    assert.equal(r.stub.calls(/^sleep/).length, 2);
+  });
+
   it('resolves the tag that was tested to its digest', () => {
     const r = cloudRun('resolve', {
       IMAGE: `registry.example.test/p/tahub/backend:${SHA}`,

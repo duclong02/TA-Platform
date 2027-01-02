@@ -59,10 +59,13 @@ fetch() { curl -sS --retry 5 --retry-all-errors --max-time 60 -K - "$@"; }
 # check BASE_URL ORIGIN [CURL_CONFIG]: getHealth answers for SHA (no database call), and a sign-in
 # link request, which writes to the database, is accepted.
 check() {
-  local base=$1 origin=$2 config=${3:-} body status
-  body=$(fetch -f "$base/api/v1/health" <<<"$config") || die "getHealth did not answer"
-  jq -e --arg sha "$SHA" '.status == "ok" and .version == $sha' <<<"$body" >/dev/null ||
-    die "getHealth is not ok for $SHA: $body"
+  local base=$1 origin=$2 config=${3:-} body="" status tries=0
+  # A traffic move takes a moment to reach every request: ask again for about a minute.
+  until body=$(fetch -f "$base/api/v1/health" <<<"$config") &&
+    jq -e --arg sha "$SHA" '.status == "ok" and .version == $sha' <<<"$body" >/dev/null; do
+    ((++tries < 10)) || die "getHealth is not ok for $SHA: ${body:-no answer}"
+    sleep 6
+  done
   status=$(fetch -o /dev/null -w '%{http_code}' -H "Origin: $origin" \
     -H 'Content-Type: application/json' --data "$NOBODY" "$base/api/v1/auth/sign-in-links" \
     <<<"$config") || true

@@ -195,6 +195,32 @@ write_secret_file() {
   chmod 600 "$(secret_path "$1")" # umask does not change the mode of an existing file
 }
 
+staging_only() {
+  [[ $ENV_NAME == stg ]] || die "rehearsals run on staging only, never on $ENV_NAME"
+}
+
+# parse_pg_url FILE: postgresql://user:password@host[:port]/database[?sslmode=...] into PG_URL_*,
+# to reach libpq through the environment and never through arguments.
+parse_pg_url() {
+  local url
+  url=$(<"$1")
+  [[ $url =~ ^postgres(ql)?://([^:@/]+):([^@/]+)@([^:/?]+)(:([0-9]+))?/([^?]+) ]] ||
+    die "unexpected form of the connection URL in $1"
+  PG_URL_USER=${BASH_REMATCH[2]} PG_URL_PASSWORD=${BASH_REMATCH[3]} PG_URL_HOST=${BASH_REMATCH[4]}
+  PG_URL_PORT=${BASH_REMATCH[6]:-5432} PG_URL_DB=${BASH_REMATCH[7]}
+  PG_URL_SSLMODE=require
+  if [[ $url =~ [?\&]sslmode=([a-z-]+) ]]; then PG_URL_SSLMODE=${BASH_REMATCH[1]}; fi
+}
+
+# with_pg DATABASE CMD...: CMD with the parsed connection in its environment ("" = the URL's own
+# database). Standard input is passed through.
+with_pg() {
+  local database=$1
+  shift
+  PGHOST=$PG_URL_HOST PGPORT=$PG_URL_PORT PGUSER=$PG_URL_USER PGPASSWORD=$PG_URL_PASSWORD \
+    PGDATABASE=${database:-$PG_URL_DB} PGSSLMODE=$PG_URL_SSLMODE "$@"
+}
+
 # auth_curl TOKEN_FILE_OR_DASH CURL_ARGS...: a bearer token given to curl on stdin (-K -), so it is
 # not in the process list. With "-" the token comes from `gcloud auth print-access-token`.
 auth_curl() {
