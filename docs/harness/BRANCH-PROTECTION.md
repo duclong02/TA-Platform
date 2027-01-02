@@ -67,7 +67,7 @@ of `@smoke` on desktop. Every label event re-runs CI, so add other labels before
 
 ### `production` (used by the production deploy workflow, a later task)
 
-Required reviewers: the user. Deployment branches: `main` only. Same secret names with production values.
+Required reviewers: the user. Deployment branches: `main` only. Production variables and secrets are named `PROD_*` and are set by `infra/github/settings.sh --env-file infra/env/prod.env`; the production identity also requires this environment (decision #58). Works on GitHub Free because the repository is public (Q-069).
 
 ## 5. Repository variables (Settings → Secrets and variables → Actions → Variables)
 
