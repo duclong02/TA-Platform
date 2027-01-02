@@ -34,7 +34,8 @@ if ((!DRY_RUN)); then
   fi
 fi
 
-shape() { with_pg "" "${PSQL[@]}" -f "$INFRA_DIR/rehearsal/schema-shape.sql" >"$1"; }
+# comm needs byte order, whatever the database collation and the shell locale are.
+shape() { with_pg "" "${PSQL[@]}" -f "$INFRA_DIR/rehearsal/schema-shape.sql" | LC_ALL=C sort >"$1"; }
 counts() { with_pg "" "${PSQL[@]}" -f "$INFRA_DIR/rehearsal/row-counts.sql"; }
 apply() {
   show "${PSQL[@]}" -1 -f "$1"
@@ -44,8 +45,8 @@ apply() {
 breaking() {
   local tables
   tables=$(awk -F'\t' '$1 == "column" { print $2 }' "$1" | sort -u)
-  comm -23 "$1" "$2" | sed 's/^/gone or changed: /'
-  comm -13 "$1" "$2" | awk -F'\t' -v tables="$tables" '
+  LC_ALL=C comm -23 "$1" "$2" | sed 's/^/gone or changed: /'
+  LC_ALL=C comm -13 "$1" "$2" | awk -F'\t' -v tables="$tables" '
     BEGIN { split(tables, t, "\n"); for (i in t) known[t[i]] = 1 }
     !($2 in known) { next }
     $1 != "column" { print "new " $1 " on " $2 ": " $3 }
